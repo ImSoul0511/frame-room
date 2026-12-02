@@ -218,6 +218,16 @@ export const projectSchema = projectInputSchema.extend({
   createdAt: z.string(),
   updatedAt: z.string(),
 });
+export const projectMemberSchema = z.object({
+  userId: idSchema,
+  userName: z.string(),
+  displayName: z.string(),
+  role: z.enum(['owner', 'member']),
+});
+export const projectMemberInputSchema = z.object({
+  userName: profileInputSchema.shape.userName,
+});
+export type ProjectMember = z.infer<typeof projectMemberSchema>;
 const bookingRequestFields = z.object({
   serviceId: idSchema.optional(),
   quoteId: idSchema.optional(),
@@ -284,6 +294,7 @@ export const completionHoldInputSchema = z.object({
 export const bookingSchema = z.object({
   id: idSchema,
   clientId: idSchema,
+  clientName: z.string().optional(),
   projectId: idSchema,
   serviceId: idSchema.nullable(),
   quoteId: idSchema.nullable().optional(),

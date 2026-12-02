@@ -1,0 +1,272 @@
+import { expect, test, type Page } from '@playwright/test';
+
+const ownerId = '11111111-1111-4111-8111-111111111111';
+const projectId = '22222222-2222-4222-8222-222222222222';
+const memberId = '33333333-3333-4333-8333-333333333333';
+const owner = { userId: ownerId, userName: 'owner', displayName: 'Minh', role: 'owner' };
+const member = { userId: memberId, userName: 'linh', displayName: 'Linh', role: 'member' };
+const projectPath = `/v1/creative-projects/${projectId}`;
+
+async function prepare(page: Page, actorId = ownerId) {
+  const projectUrl = process.env.VITE_SUPABASE_URL?.replace(/\/$/, '');
+  test.skip(!projectUrl, 'Requires public Auth configuration; all requests use isolated fixtures.');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const now = Math.floor(Date.now() / 1000);
+  const user = {
+    id: actorId,
+    email: 'project@example.test',
+    aud: 'authenticated',
+    role: 'authenticated',
+    app_metadata: { provider: 'email' },
+    user_metadata: { registration_role: 'client' },
+    created_at: new Date().toISOString(),
+    email_confirmed_at: new Date().toISOString(),
+  };
+  const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
+  const token = `${encode({ alg: 'HS256', typ: 'JWT' })}.${encode({ sub: actorId, aud: 'authenticated', exp: now + 3600, iat: now })}.fixture`;
+  await page.addInitScript(
+    ({ key, session }) => {
+      localStorage.setItem('frameroom.language', 'vi');
+      localStorage.setItem(key, JSON.stringify(session));
+    },
+    {
+      key: `sb-${new URL(projectUrl!).hostname.split('.')[0]}-auth-token`,
+      session: {
+        access_token: token,
+        refresh_token: 'fixture',
+        token_type: 'bearer',
+        expires_at: now + 3600,
+        expires_in: 3600,
+        user,
+      },
+    },
+  );
+  await page.route(`${projectUrl}/**`, (route) => route.fulfill({ json: user }));
+  let members = [owner, ...(actorId === memberId ? [member] : [])];
+  const requests: string[] = [];
+  await page.route('**/v1/**', async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    requests.push(`${request.method()} ${path}`);
+    if (path === `${projectPath}/members` && request.method() === 'POST') {
+      const input = request.postDataJSON() as { userName: string };
+      if (input.userName !== 'linh')
+        return route.fulfill({
+          status: 404,
+          json: {
+            error: {
+              code: 'NOT_FOUND',
+              message: 'Account not found',
+              details: [{ reason: 'project_member_not_found' }],
+            },
+          },
+        });
+      members = [owner, member];
+      return route.fulfill({ json: { data: member } });
+    }
+    if (path === `${projectPath}/members/${memberId}` && request.method() === 'DELETE') {
+      members = [owner];
+      return route.fulfill({ json: { data: { deleted: true } } });
+    }
+    const data =
+      path === '/v1/me'
+        ? { id: actorId, displayName: 'Minh', userName: 'owner', roles: ['client'] }
+        : path === projectPath
+          ? {
+              id: projectId,
+              ownerId,
+              title: 'Bộ ảnh Đà Lạt',
+              idea: 'Chụp kỷ niệm tại Đà Lạt với tông phim ấm.',
+              bookingId: null,
+              referencePaths: [],
+              selectedArtifactIds: [],
+              brief: null,
+              version: 1,
+            }
+          : path === `${projectPath}/members`
+            ? members
+            : [];
+    return route.fulfill({ json: { data } });
+  });
+  await page.goto(`/projects/${projectId}`);
+  await expect(page.getByRole('heading', { name: 'Bộ ảnh Đà Lạt', exact: true })).toBeVisible();
+  return requests;
+}
+
+test('existing projects show details and manage members without the creative forms', async ({
+  page,
+}) => {
+  const requests = await prepare(page);
+  await expect(
+    page.getByText('Chụp kỷ niệm tại Đà Lạt với tông phim ấm.', { exact: true }),
+  ).toBeVisible();
+  for (const label of [
+    'Bảng cảm hứng',
+    'Bạn muốn khám phá điều gì?',
+    'Trợ lý sáng tạo',
+    'Tên dự án',
+    'Ý tưởng tổng thể',
+    'Mỗi dòng một mục',
+    'Soạn kế hoạch bằng AI',
+  ])
+    await expect(page.getByText(label, { exact: false })).toHaveCount(0);
+  await page.getByRole('tab', { name: 'Cài đặt dự án', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Thành viên dự án', exact: true })).toBeVisible();
+  await expect(page.locator('.project-member-list')).toContainText('Chủ dự án');
+  await expect(page.getByRole('button', { name: 'Gỡ thành viên', exact: true })).toHaveCount(0);
+
+  await page.getByRole('textbox', { name: 'Tên tài khoản', exact: true }).fill('@Linh');
+  await page.getByRole('textbox', { name: 'Tên tài khoản', exact: true }).press('Enter');
+  await expect(page.locator('.project-member-list')).toContainText('@linh');
+  await page.reload();
+  await page.getByRole('tab', { name: 'Cài đặt dự án', exact: true }).click();
+  await expect(page.locator('.project-member-list')).toContainText('@linh');
+
+  for (const width of [1280, 375]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(page.getByRole('button', { name: 'Thêm thành viên', exact: true })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+    await page.screenshot({ path: `.artifacts/project-settings-${width}.png`, fullPage: true });
+  }
+  await page.getByRole('button', { name: 'Gỡ thành viên', exact: true }).click();
+  const modal = page.getByRole('dialog');
+  await expect(modal).toContainText('Gỡ Linh khỏi dự án?');
+  await modal.getByRole('button', { name: 'Gỡ thành viên', exact: true }).click();
+  await expect(modal).toHaveCount(0);
+  await expect(page.locator('.project-member-list')).not.toContainText('@linh');
+  expect(requests.some((request) => /ai-jobs|assistant|artifacts|\/chat/.test(request))).toBe(
+    false,
+  );
+});
+
+test('member errors preserve the entered username and existing access list', async ({ page }) => {
+  await prepare(page);
+  await page.getByRole('tab', { name: 'Cài đặt dự án', exact: true }).click();
+  const input = page.getByRole('textbox', { name: 'Tên tài khoản', exact: true });
+  await input.fill('missing');
+  await page.getByRole('button', { name: 'Thêm thành viên', exact: true }).click();
+  await expect(page.locator('.project-members').getByRole('alert')).toContainText(
+    'Không tìm thấy tài khoản này.',
+  );
+  await expect(input).toHaveValue('missing');
+  await expect(page.locator('.project-member')).toHaveCount(1);
+  await input.fill('ab');
+  await page.getByRole('button', { name: 'Thêm thành viên', exact: true }).click();
+  await expect(
+    page.locator('.project-members').getByText('Tên tài khoản cần có 3–30 ký tự', { exact: false }),
+  ).toBeVisible();
+});
+
+test('members can view existing project information without management controls', async ({
+  page,
+}) => {
+  await prepare(page, memberId);
+  await expect(page.locator('.project-member')).toHaveCount(2);
+  await expect(page.getByRole('tab', { name: 'Cài đặt dự án', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Thêm thành viên', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Gỡ thành viên', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Xóa dự án', exact: true })).toHaveCount(0);
+});
+
+test('booking agreement edits reuse the existing project title and concept', async ({ page }) => {
+  await prepare(page);
+  const bookingId = '44444444-4444-4444-8444-444444444444';
+  const briefId = '55555555-5555-4555-8555-555555555555';
+  const content = {
+    title: 'Bộ ảnh Đà Lạt',
+    concept: 'Tông phim ấm đã thống nhất',
+    shotList: [],
+    lighting: [],
+    checklist: [],
+    milestones: [],
+    requirements: {
+      genre: 'portrait',
+      locationType: 'studio',
+      location: 'Đà Lạt',
+      people: 1,
+      photoCount: 20,
+      retouchedCount: 5,
+      revisionLimit: 2,
+      budget: 1500000,
+      crew: '',
+      notes: '',
+      referencePaths: [],
+      scheduledStart: '2030-12-07T01:00:00Z',
+      scheduledEnd: '2030-12-07T03:00:00Z',
+    },
+  };
+  const brief = {
+    id: briefId,
+    version: 1,
+    content,
+    clientApproved: true,
+    providerApproved: true,
+    status: 'open',
+  };
+  await page.route(`**/v1/bookings/${bookingId}/workspace`, (route) =>
+    route.fulfill({
+      json: {
+        data: {
+          booking: {
+            id: bookingId,
+            projectId,
+            clientId: ownerId,
+            serviceName: 'Chụp chân dung',
+            status: 'confirmed',
+            scheduledStart: content.requirements.scheduledStart,
+            scheduledEnd: content.requirements.scheduledEnd,
+            totalPrice: 1500000,
+            agreedBriefVersion: 1,
+            version: 1,
+          },
+          project: {
+            id: projectId,
+            title: content.title,
+            idea: content.concept,
+            referencePaths: [],
+          },
+          isClient: true,
+          canManage: false,
+          isProvider: false,
+          room: null,
+          briefs: [brief],
+          cancellation: null,
+          gallery: null,
+          review: null,
+          proofing: { quota: 5, revisions: 2 },
+          messages: [],
+          decisions: [],
+          milestones: [],
+          photoFeedback: [],
+          images: [],
+          selections: [],
+          deliveries: [],
+          resources: [],
+        },
+      },
+    }),
+  );
+  await page.route(`**/v1/bookings/${bookingId}/brief-versions`, (route) =>
+    route.fulfill({
+      json: { data: { ...brief, version: 2, content: route.request().postDataJSON() } },
+    }),
+  );
+  await page.goto(`/bookings/${bookingId}`);
+  await expect(page.getByRole('heading', { name: 'Chụp chân dung', exact: true })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Trợ lý sáng tạo', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('textbox', { name: /^Tên dự án/ })).toHaveCount(0);
+  await expect(page.getByRole('textbox', { name: 'Ý tưởng tổng thể', exact: true })).toHaveCount(0);
+  const submitted = page.waitForRequest(
+    (request) =>
+      request.method() === 'POST' &&
+      request.url().endsWith(`/bookings/${bookingId}/brief-versions`),
+  );
+  await page.getByRole('button', { name: 'Lưu bản nháp', exact: true }).click();
+  expect((await submitted).postDataJSON()).toMatchObject({
+    title: content.title,
+    concept: content.concept,
+    requirements: { people: 1, photoCount: 20 },
+  });
+});

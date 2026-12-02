@@ -163,6 +163,11 @@ erDiagram
     timestamptz updated_at
     uuid__ selected_artifact_ids
   }
+  project_members {
+    uuid project_id PK, FK
+    uuid user_id PK, FK
+    timestamptz created_at
+  }
   bookings {
     uuid id
     uuid client_id
@@ -452,6 +457,8 @@ erDiagram
   portfolio_images ||--o{ image_tags : "portfolio_image_id"
   tags ||--o{ image_tags : "tag_id"
   profiles ||--o{ creative_projects : "owner_id"
+  creative_projects ||--o{ project_members : "project_id"
+  profiles ||--o{ project_members : "user_id"
   profiles ||--o{ bookings : "client_id"
   creative_projects ||--o| bookings : "project_id"
   services ||--o{ bookings : "service_id"
@@ -515,3 +522,7 @@ erDiagram
 ```
 
 See [relationships.md](relationships.md) for exact referenced columns and table specifications for nullability.
+
+`project_members` is introduced by migration `20261203000100_project_members.sql`.
+Cloud replay and direct RLS verification for this addition are pending a designated
+disposable test project; the diagram describes the checked-in migration.

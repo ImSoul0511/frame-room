@@ -20,16 +20,18 @@ import {
   Status,
 } from '../components/ui';
 import { BriefEditor } from '../features/projects/BriefEditor';
-import { ChatPanel } from '../features/projects/ChatPanel';
 import { BookingControls } from '../features/booking/BookingControls';
 import { RoomPanel } from '../features/booking/RoomPanel';
 import { GalleryPanel } from '../features/booking/GalleryPanel';
 import { CompletionStatus } from '../features/booking/CompletionStatus';
 import { BookingCalendar } from '../features/booking/BookingCalendar';
+import { BookingTimeRange } from '../features/booking/BookingTimeRange';
+import { confirmedBookings } from '../features/booking/booking-schedule';
 
 export function BookingsPage() {
   const t = useStrings();
   const list = useApi<Booking[]>('/v1/bookings');
+  const bookings = confirmedBookings(list.data ?? []);
   return (
     <>
       <PageHeading
@@ -41,30 +43,30 @@ export function BookingsPage() {
           </Link>
         }
       />
-      <QueryState query={list} empty={list.data?.length === 0} />
-      <div className="booking-list">
-        {list.data?.map((b) => (
-          <Link
-            key={b.id}
-            to={`/bookings/${b.id}`}
-            className="booking-card"
-            aria-disabled={isOptimisticId(b.id)}
-            tabIndex={isOptimisticId(b.id) ? -1 : undefined}
-          >
-            <div className="booking-date">
-              <strong>{new Date(b.scheduledStart).getDate()}</strong>
-              <small>{dateTime(b.scheduledStart)}</small>
-            </div>
-            <div>
-              <h2>{b.serviceName}</h2>
-              <span>{currency(b.totalPrice)}</span>
-            </div>
-            <Status status={b.status} />
-            <span className="text-button">{t.design.viewBooking}</span>
-          </Link>
+      <QueryState query={list} empty={bookings.length === 0} emptyMessage={t.booking.empty} />
+      <ol className="booking-list">
+        {bookings.map((b, index) => (
+          <li key={b.id} className="booking-list-item">
+            <Link
+              to={`/bookings/${b.id}`}
+              className="booking-card"
+              aria-disabled={isOptimisticId(b.id)}
+              tabIndex={isOptimisticId(b.id) ? -1 : undefined}
+            >
+              <span className="booking-order" aria-hidden="true">
+                {index + 1}
+              </span>
+              <div className="booking-details">
+                <h2>{b.serviceName}</h2>
+                <span>{b.clientName ? `${t.client}: ${b.clientName}` : t.client}</span>
+                <BookingTimeRange start={b.scheduledStart} end={b.scheduledEnd} />
+              </div>
+              <span className="text-button">{t.design.viewBooking}</span>
+            </Link>
+          </li>
         ))}
-      </div>
-      {list.isSuccess ? <BookingCalendar bookings={list.data} /> : null}
+      </ol>
+      {list.isSuccess ? <BookingCalendar bookings={bookings} /> : null}
     </>
   );
 }
@@ -104,7 +106,7 @@ export function BookingPage() {
   const b = w.booking;
   const hasRoom = Boolean(w.room) && ['confirmed', 'in_progress'].includes(b.status);
   const canProof = ['in_progress', 'proofing', 'delivered', 'completed'].includes(b.status);
-  const tabs = (['brief', 'room', 'gallery', 'delivery', 'assistant'] as const).filter((key) =>
+  const tabs = (['brief', 'room', 'gallery', 'delivery'] as const).filter((key) =>
     key === 'room' ? hasRoom : key === 'gallery' || key === 'delivery' ? canProof : true,
   );
   const selected = tabs.find((key) => key === tab) ?? 'brief';
@@ -120,7 +122,7 @@ export function BookingPage() {
       <div className="tabs" role="tablist">
         {tabs.map((k) => (
           <button role="tab" key={k} aria-selected={selected === k} onClick={() => setTab(k)}>
-            {k === 'assistant' ? t.project.assistant : t.booking[k]}
+            {t.booking[k]}
           </button>
         ))}
       </div>
@@ -135,8 +137,6 @@ export function BookingPage() {
           key={w.review?.reassessmentRequestedAt ?? String(w.review?.isHidden)}
           workspace={w}
         />
-      ) : selected === 'assistant' ? (
-        <ChatPanel projectId={b.projectId} />
       ) : null}
     </>
   );

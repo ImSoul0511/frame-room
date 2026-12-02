@@ -1274,6 +1274,34 @@ details summary {
   gap: 24px;
   margin: 25px 0 40px;
 }
+.project-content {
+  display: grid;
+  gap: 24px;
+}
+.project-description {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.project-member-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.project-member {
+  flex-wrap: wrap;
+}
+.project-member-identity {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.project-member-actions {
+  margin-left: auto;
+}
+.project-members .form-stack {
+  margin-bottom: 16px;
+}
 .project-card {
   border: 1px solid var(--fr-line);
   border-radius: 10px;

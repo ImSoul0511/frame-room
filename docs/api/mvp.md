@@ -63,6 +63,25 @@ Only the owner may delete a project. Projects linked to a booking or with a
 queued or running AI job are rejected with a conflict. Deletion hides the project
 and its associated content from project access; records and stored files remain.
 
+Project membership requires migration `20261203000100_project_members.sql`.
+GET `/v1/creative-projects/:id/members` lists the owner and explicit members for
+authorized project readers. Only the owner can POST `{ userName }` to the same
+endpoint or DELETE `/v1/creative-projects/:id/members/:userId`. Adding an existing
+member is idempotent; the owner cannot be removed or added as a member. Members
+can read the project and its project-scoped reference content. Membership does
+not grant project mutation, booking, agreement, or shoot-room permissions.
+The project page shows existing details and members; project settings manage
+access and deletion. Concept generation, the planning form, and the creative
+assistant are no longer shown in the project page.
+
+`GET /v1/bookings` includes `clientName` from the client's profile alongside each
+authorized booking. Other booking responses may omit this additive field. The
+shoot calendar displays only `confirmed` bookings, ordered by start time with
+sequential numbering, the client name, and both endpoints of the scheduled range.
+Calendar days and displayed times use Vietnam time (GMT+7); overnight shoots are
+marked on every day they overlap, excluding a day starting exactly at the end time.
+Other booking statuses remain available through the API and booking workspaces.
+
 `GET /v1/bookings/:id/workspace` aggregates the authorized booking, project, room,
 briefs, messages, decisions, milestones, gallery, selection, delivery, and review.
 The workspace includes pending cancellation, gallery quota, revision limit and

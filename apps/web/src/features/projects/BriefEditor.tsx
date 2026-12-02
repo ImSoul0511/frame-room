@@ -37,17 +37,21 @@ export function BriefEditor({
         if (result.success) onSave(result.data);
       }}
     >
-      <Field
-        label={t.project.name}
-        value={value.title}
-        onChange={(title) => setValue({ ...value, title })}
-        required
-      />
-      <Area
-        label={t.project.concept}
-        value={value.concept}
-        onChange={(concept) => setValue({ ...value, concept })}
-      />
+      {!booking ? (
+        <>
+          <Field
+            label={t.project.name}
+            value={value.title}
+            onChange={(title) => setValue({ ...value, title })}
+            required
+          />
+          <Area
+            label={t.project.concept}
+            value={value.concept}
+            onChange={(concept) => setValue({ ...value, concept })}
+          />
+        </>
+      ) : null}
       {value.requirements ? (
         <ScopeFields
           value={value.requirements}

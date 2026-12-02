@@ -956,8 +956,24 @@ body {
   box-shadow: 0 10px 25px #35456814;
   border-color: #929bb1;
 }
+.booking-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.booking-list-item {
+  position: relative;
+}
+.booking-list-item + .booking-list-item::before {
+  content: '';
+  position: absolute;
+  top: -15px;
+  left: 48px;
+  height: 15px;
+  border-left: 1px solid var(--fr-line);
+}
 .booking-card {
-  grid-template-columns: 150px minmax(0, 1fr) auto auto;
+  grid-template-columns: 48px minmax(0, 1fr) auto;
   padding: 24px;
   margin-bottom: 15px;
   border: 1px solid var(--fr-line);
@@ -965,6 +981,30 @@ body {
 }
 .booking-card h2 {
   overflow-wrap: anywhere;
+  margin-bottom: 0;
+}
+.booking-order {
+  align-self: start;
+  font:
+    400 2.0625rem/1.2 Georgia,
+    serif;
+  text-align: center;
+}
+.booking-details,
+.agenda-details {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
+.booking-time-range {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  font-size: 0.8125rem;
+  color: var(--fr-muted);
 }
 .gallery-photo {
   background: var(--fr-surface);
@@ -1114,6 +1154,24 @@ body {
   font-size: 0.875rem;
 }
 .agenda-event > span:not(.status) {
+  color: var(--fr-muted);
+  font-size: 0.8125rem;
+}
+.agenda-shoot {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  gap: 12px;
+}
+.agenda-order {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--fr-line);
+  border-radius: 50%;
+  color: var(--fr-ink);
+}
+.agenda-details > span {
   color: var(--fr-muted);
   font-size: 0.8125rem;
 }
@@ -1326,13 +1384,12 @@ body {
     padding: 22px 15px;
   }
   .booking-card {
-    grid-template-columns: 80px minmax(0, 1fr);
+    grid-template-columns: 32px minmax(0, 1fr);
     gap: 15px;
     padding: 20px;
   }
-  .booking-card > .status {
-    grid-column: 2;
-    justify-self: start;
+  .booking-list-item + .booking-list-item::before {
+    left: 36px;
   }
   .booking-card > .text-button {
     grid-column: 2;

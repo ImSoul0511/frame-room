@@ -249,6 +249,9 @@
   grid-row: 1;
   min-width: 0;
 }
+.photographer-account-content > .page-heading:first-child {
+  margin-top: 0;
+}
 .photographer-account-sidebar {
   grid-column: 1;
   grid-row: 1;

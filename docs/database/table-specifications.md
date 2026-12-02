@@ -203,6 +203,21 @@ Table constraints: `primary key(portfolio_image_id,tag_id)`.
 | `created_at`      | `created_at timestamptz not null default now()`                     |
 | `updated_at`      | `updated_at timestamptz not null default now()`                     |
 
+## `public.project_members`
+
+Added by `20261203000100_project_members.sql`; Cloud replay is pending.
+
+| Column       | SQL declaration                                                           |
+| ------------ | ------------------------------------------------------------------------- |
+| `project_id` | `uuid not null references public.creative_projects(id) on delete cascade` |
+| `user_id`    | `uuid not null references public.profiles(id) on delete cascade`          |
+| `created_at` | `timestamptz not null default now()`                                      |
+
+The composite primary key `(project_id, user_id)` identifies this immutable join;
+membership is added or deleted, without an independent business UUID or update
+timestamp. An index on `user_id` supports project access checks. The owner remains
+in `creative_projects.owner_id`; the API prevents owner membership changes.
+
 ## `public.bookings`
 
 | Column                                 | SQL declaration                                                                                                                                                           |

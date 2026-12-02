@@ -2,6 +2,8 @@ import {
   artifactSchema,
   idSchema,
   projectInputSchema,
+  projectMemberInputSchema,
+  projectMemberSchema,
   projectPatchSchema,
   projectSchema,
 } from '@frameroom/shared';
@@ -10,12 +12,50 @@ import { defineRoute, type ApiModule } from '../plugins/route.js';
 import { MediaService } from '../services/media.js';
 import * as repo from '../repositories/projects.js';
 import { deleteProject, patchProject } from '../services/projects.js';
+import { access } from '../services/access.js';
+import {
+  addProjectMember,
+  listProjectMembers,
+  removeProjectMember,
+} from '../services/project-members.js';
 
 export const projectsModule: ApiModule = {
   name: 'projects',
   register(app, deps) {
     const media = new MediaService(deps.env);
     const params = z.object({ id: idSchema });
+    defineRoute(app, deps, {
+      method: 'GET',
+      url: '/v1/creative-projects/:id/members',
+      summary: 'List the owner and members of an accessible project.',
+      access: 'verified',
+      params,
+      response: z.array(projectMemberSchema),
+      handler: ({ params, transaction }) => transaction((tx) => listProjectMembers(tx, params.id)),
+    });
+    defineRoute(app, deps, {
+      method: 'POST',
+      url: '/v1/creative-projects/:id/members',
+      summary: 'Add an existing user to an owned project by username.',
+      access: 'verified',
+      params,
+      body: projectMemberInputSchema,
+      response: projectMemberSchema,
+      errors: [409],
+      handler: ({ actor, params, body, transaction }) =>
+        transaction((tx) => addProjectMember(tx, actor.id, params.id, body.userName)),
+    });
+    defineRoute(app, deps, {
+      method: 'DELETE',
+      url: '/v1/creative-projects/:id/members/:userId',
+      summary: 'Remove a member from an owned project without removing its owner.',
+      access: 'verified',
+      params: params.extend({ userId: idSchema }),
+      response: z.object({ deleted: z.literal(true) }),
+      errors: [409],
+      handler: ({ actor, params, transaction }) =>
+        transaction((tx) => removeProjectMember(tx, actor.id, params.id, params.userId)),
+    });
     defineRoute(app, deps, {
       method: 'DELETE',
       url: '/v1/creative-projects/:id',
@@ -93,7 +133,7 @@ export const projectsModule: ApiModule = {
       response: z.array(artifactSchema),
       handler: ({ params, transaction }) =>
         transaction(async (tx) => {
-          await repo.findProject(tx, params.id);
+          await access(tx, 'project', params.id);
           const rows = await tx.rows<z.input<typeof artifactSchema>>(
             'select * from ai_artifacts where project_id=$1 order by created_at desc,id',
             [params.id],

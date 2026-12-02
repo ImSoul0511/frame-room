@@ -5,9 +5,11 @@ import { useAuth } from '../../lib/auth';
 import { isOptimisticId } from '../../lib/optimistic-cache';
 import { useApi, useTask } from '../../lib/hooks';
 import { useLanguage, useStrings } from '../../lib/i18n';
-import { api, dateTime } from '../../lib/api';
-import { Action, Feedback, QueryState, Status } from '../../components/ui';
+import { api } from '../../lib/api';
+import { Action, Feedback, QueryState } from '../../components/ui';
 import { UnavailableTimeForm } from './UnavailableTimeForm';
+import { BookingTimeRange } from './BookingTimeRange';
+import { confirmedBookings, overlapsShootDay, shootDateKey } from './booking-schedule';
 
 type Block = {
   id: string;
@@ -18,10 +20,7 @@ type Block = {
 };
 const dateKey = (date: Date) =>
   `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-function overlaps(start: string, end: string, day: Date) {
-  const next = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1);
-  return Date.parse(start) < next.getTime() && Date.parse(end) > day.getTime();
-}
+const shootToday = () => new Date(`${shootDateKey(new Date())}T00:00:00`);
 export function BookingCalendar({ bookings }: { bookings: Booking[] }) {
   const t = useStrings();
   const { language } = useLanguage();
@@ -33,22 +32,26 @@ export function BookingCalendar({ bookings }: { bookings: Booking[] }) {
   const blocks = useApi<Block[]>('/v1/me/schedule', professional, 30000);
   const [creatingBlock, setCreatingBlock] = useState(false);
   const [month, setMonth] = useState(
-    () => new Date(new Date().getFullYear(), new Date().getMonth(), 1),
+    () => new Date(shootToday().getFullYear(), shootToday().getMonth(), 1),
   );
-  const [selected, setSelected] = useState(() => dateKey(new Date()));
-  const today = dateKey(new Date());
+  const [selected, setSelected] = useState(() => shootDateKey(new Date()));
+  const today = shootDateKey(new Date());
   const offset = (new Date(month.getFullYear(), month.getMonth(), 1).getDay() + 6) % 7;
   const total = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
   const weeks = Math.ceil((offset + total) / 7);
-  const available = bookings.filter(
-    (booking) => !['cancelled', 'rejected'].includes(booking.status),
-  );
+  const available = confirmedBookings(bookings);
   const busy = blocks.data?.filter((block) => !block.bookingId) ?? [];
   const day = new Date(`${selected}T00:00:00`);
   const shoots = available.filter((booking) =>
-    overlaps(booking.scheduledStart, booking.scheduledEnd, day),
+    overlapsShootDay(booking.scheduledStart, booking.scheduledEnd, selected),
   );
-  const dayBlocks = busy.filter((block) => overlaps(block.startsAt, block.endsAt, day));
+  const dayBlocks = busy.filter((block) =>
+    overlapsShootDay(block.startsAt, block.endsAt, selected),
+  );
+  const events = [
+    ...shoots.map((booking) => ({ startsAt: booking.scheduledStart, booking, block: null })),
+    ...dayBlocks.map((block) => ({ startsAt: block.startsAt, booking: null, block })),
+  ].sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
   const changeMonth = (delta: number) => {
     const next = new Date(month.getFullYear(), month.getMonth() + delta, 1);
     setMonth(next);
@@ -68,7 +71,7 @@ export function BookingCalendar({ bookings }: { bookings: Booking[] }) {
           <button
             className="text-button"
             onClick={() => {
-              const now = new Date();
+              const now = shootToday();
               setMonth(new Date(now.getFullYear(), now.getMonth(), 1));
               setSelected(dateKey(now));
             }}
@@ -132,10 +135,10 @@ export function BookingCalendar({ bookings }: { bookings: Booking[] }) {
                   const date = new Date(month.getFullYear(), month.getMonth(), number);
                   const key = dateKey(date);
                   const events = available.filter((booking) =>
-                    overlaps(booking.scheduledStart, booking.scheduledEnd, date),
+                    overlapsShootDay(booking.scheduledStart, booking.scheduledEnd, key),
                   );
                   const blocked = busy.some((block) =>
-                    overlaps(block.startsAt, block.endsAt, date),
+                    overlapsShootDay(block.startsAt, block.endsAt, key),
                   );
                   return (
                     <td key={weekday}>
@@ -165,6 +168,7 @@ export function BookingCalendar({ bookings }: { bookings: Booking[] }) {
               weekday: 'long',
               day: 'numeric',
               month: 'long',
+              year: 'numeric',
             }).format(day)}
           </h3>
           {professional ? <QueryState query={blocks} /> : null}
@@ -172,29 +176,41 @@ export function BookingCalendar({ bookings }: { bookings: Booking[] }) {
           {!shoots.length && !dayBlocks.length && (!professional || blocks.isSuccess) ? (
             <p className="muted">{t.design.noEvents}</p>
           ) : null}
-          {shoots.map((booking) => (
-            <Link className="agenda-event" key={booking.id} to={`/bookings/${booking.id}`}>
-              <strong>{booking.serviceName}</strong>
-              <span>{dateTime(booking.scheduledStart)}</span>
-              <Status status={booking.status} />
-            </Link>
-          ))}
-          {dayBlocks.map((block) => (
-            <div className="agenda-event busy-event" key={block.id}>
-              <strong>{block.label || t.design.busy}</strong>
-              <span>
-                {dateTime(block.startsAt)} – {dateTime(block.endsAt)}
-              </span>
-              <Action
-                secondary
-                disabled={remove.isPending || isOptimisticId(block.id)}
-                pending={remove.isPending && remove.variables === block.id}
-                onClick={() => remove.mutate(block.id)}
+          {events.map(({ booking, block }) =>
+            booking ? (
+              <Link
+                className="agenda-event agenda-shoot"
+                key={booking.id}
+                to={`/bookings/${booking.id}`}
+                aria-disabled={isOptimisticId(booking.id)}
+                tabIndex={isOptimisticId(booking.id) ? -1 : undefined}
               >
-                {t.delete}
-              </Action>
-            </div>
-          ))}
+                <span className="agenda-order" aria-hidden="true">
+                  {available.findIndex((item) => item.id === booking.id) + 1}
+                </span>
+                <div className="agenda-details">
+                  <strong>{booking.serviceName}</strong>
+                  <span>
+                    {booking.clientName ? `${t.client}: ${booking.clientName}` : t.client}
+                  </span>
+                  <BookingTimeRange start={booking.scheduledStart} end={booking.scheduledEnd} />
+                </div>
+              </Link>
+            ) : block ? (
+              <div className="agenda-event busy-event" key={block.id}>
+                <strong>{block.label || t.design.busy}</strong>
+                <BookingTimeRange start={block.startsAt} end={block.endsAt} />
+                <Action
+                  secondary
+                  disabled={remove.isPending || isOptimisticId(block.id)}
+                  pending={remove.isPending && remove.variables === block.id}
+                  onClick={() => remove.mutate(block.id)}
+                >
+                  {t.delete}
+                </Action>
+              </div>
+            ) : null,
+          )}
           {professional ? (
             <Action secondary onClick={() => setCreatingBlock(true)}>
               {t.studio.newBlock}

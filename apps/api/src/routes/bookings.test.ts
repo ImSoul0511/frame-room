@@ -150,6 +150,22 @@ describe('booking routes (105a)', () => {
     await app.close();
   });
 
+  it('includes client display names without narrowing the authorized booking list', async () => {
+    const { app, tx } = createTestApp();
+    const listed = { ...SAMPLE_BOOKING, clientName: 'Schedule Client' };
+    tx.rows.mockResolvedValueOnce([listed]);
+    const res = await app.inject({
+      method: 'GET',
+      url: '/v1/bookings',
+      headers: { authorization: 'Bearer provider-token' },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().data).toEqual([listed]);
+    expect(tx.rows.mock.calls[0][0]).toContain('p.display_name as client_name');
+    expect(tx.rows.mock.calls[0][0]).toContain('private.can_read_booking(b.id)');
+    await app.close();
+  });
+
   it('creates a booking with snapshotted service/add-ons and bumps project version', async () => {
     const { app, tx } = createTestApp();
     tx.one

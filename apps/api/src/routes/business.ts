@@ -187,7 +187,9 @@ function registerBusiness(app: FastifyInstance, deps: ApiDependencies) {
 
   route('GET', '/v1/bookings', empty, (_c, tx) =>
     tx.rows(
-      'select * from bookings where private.can_read_booking(id) order by scheduled_start desc limit 100',
+      `select b.*, p.display_name as client_name from bookings b
+       join profiles p on p.id=b.client_id
+       where private.can_read_booking(b.id) order by b.scheduled_start desc limit 100`,
     ),
   );
   route('POST', '/v1/bookings', schemas.bookingInputSchema, (c, tx, i) =>
