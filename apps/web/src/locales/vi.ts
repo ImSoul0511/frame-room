@@ -3,6 +3,12 @@ import { workspaceVietnamese } from './workspace';
 import { designVietnamese } from './design';
 import { curationVietnamese } from './curation';
 export const vietnamese = {
+  sync: {
+    label: 'Thay đổi',
+    pending: 'Đang lưu thay đổi…',
+    failed: 'Không thể lưu. Thay đổi chưa lưu đã được hoàn tác.',
+    dismiss: 'Đóng',
+  },
   site: siteVietnamese,
   curation: curationVietnamese,
   design: designVietnamese,
@@ -76,6 +82,7 @@ export const vietnamese = {
     searchResults: 'Kết quả tìm kiếm',
     resultType: 'Khám phá theo',
     photographers: 'Nhiếp ảnh gia',
+    photographersAndStudios: 'Nhiếp ảnh gia & Studio',
     styles: 'Phong cách',
     style: 'Phong cách',
     filters: 'Thu hẹp tìm kiếm',
@@ -384,6 +391,8 @@ export const vietnamese = {
     locationRequired: 'Chọn loại địa điểm.',
     retouchedExceedsPhotos: 'Số ảnh chỉnh sửa không được vượt quá tổng số ảnh.',
     futureStartRequired: 'Chọn thời điểm bắt đầu trong tương lai.',
+    startRequired: 'Vui lòng chọn ngày và giờ bắt đầu.',
+    endRequired: 'Vui lòng chọn ngày và giờ kết thúc.',
     reopen: 'Mở vòng chọn mới',
     requestRevision: 'Yêu cầu mở lại vòng chọn ảnh',
     requestBriefRevision: 'Yêu cầu chỉnh sửa brief',

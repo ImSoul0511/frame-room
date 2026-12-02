@@ -1,12 +1,106 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-vi.mock('@supabase/supabase-js', () => ({
-  createClient: () => ({ auth: { getSession: async () => ({ data: { session: null } }) } }),
+const auth = vi.hoisted(() => ({ userId: undefined as string | undefined }));
+vi.mock('./env', () => ({
+  env: {
+    VITE_API_URL: 'http://api.test',
+    VITE_SUPABASE_URL: 'http://auth.test',
+    VITE_SUPABASE_ANON_KEY: 'fixture',
+  },
 }));
-import { api, RequestError } from './api';
+vi.mock('@supabase/supabase-js', () => ({
+  createClient: () => ({
+    auth: {
+      getSession: async () => ({
+        data: {
+          session: auth.userId ? { user: { id: auth.userId }, access_token: 'fixture' } : null,
+        },
+      }),
+    },
+  }),
+}));
+import { api, patch, RequestError } from './api';
+import { optimisticCache, queryClient } from './query-client';
 import { languageStore } from './locale-store';
 afterEach(() => {
+  optimisticCache.clear();
+  queryClient.clear();
+  auth.userId = undefined;
   vi.unstubAllGlobals();
   languageStore.setLanguage('en');
+});
+
+describe('optimistic API boundary', () => {
+  const key = ['api', 'alice', '/v1/me/services'];
+  function prepare() {
+    auth.userId = 'alice';
+    queryClient.setQueryData(key, [{ id: 'service', name: 'Original' }]);
+    let release!: (response: Response) => void;
+    const response = new Promise<Response>((resolve) => {
+      release = resolve;
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => response),
+    );
+    return release;
+  }
+
+  it('changes cache before fetch finishes and adopts the server result', async () => {
+    const release = prepare();
+    const pending = patch('/v1/services/service', { name: 'Edited' });
+    await vi.waitFor(() =>
+      expect(queryClient.getQueryData(key)).toEqual([{ id: 'service', name: 'Edited' }]),
+    );
+    expect(optimisticCache.getSnapshot().pending).toBe(1);
+    release(Response.json({ data: { id: 'service', name: 'Normalized' } }));
+    await pending;
+    expect(queryClient.getQueryData(key)).toEqual([{ id: 'service', name: 'Normalized' }]);
+    expect(optimisticCache.getSnapshot().pending).toBe(0);
+  });
+
+  it('rolls back a server rejection and preserves its machine error', async () => {
+    const release = prepare();
+    const pending = patch('/v1/services/service', { name: 'Edited' });
+    const rejected = expect(pending).rejects.toMatchObject({ reason: 'stale_version' });
+    await vi.waitFor(() => expect(optimisticCache.getSnapshot().pending).toBe(1));
+    release(
+      Response.json(
+        {
+          error: { code: 'CONFLICT', message: 'Rejected', details: [{ reason: 'stale_version' }] },
+        },
+        { status: 409 },
+      ),
+    );
+    await rejected;
+    expect(queryClient.getQueryData(key)).toEqual([{ id: 'service', name: 'Original' }]);
+    expect(optimisticCache.getSnapshot().error).toMatchObject({ reason: 'stale_version' });
+  });
+
+  it('rolls back malformed success responses instead of accepting unsaved state', async () => {
+    const release = prepare();
+    const pending = patch('/v1/services/service', { name: 'Edited' });
+    const rejected = expect(pending).rejects.toMatchObject({ reason: 'invalid_response' });
+    await vi.waitFor(() => expect(optimisticCache.getSnapshot().pending).toBe(1));
+    release(Response.json({ unexpected: true }));
+    await rejected;
+    expect(queryClient.getQueryData(key)).toEqual([{ id: 'service', name: 'Original' }]);
+  });
+
+  it('rolls back a network failure', async () => {
+    auth.userId = 'alice';
+    queryClient.setQueryData(key, [{ id: 'service', name: 'Original' }]);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new TypeError('Offline');
+      }),
+    );
+    await expect(patch('/v1/services/service', { name: 'Edited' })).rejects.toMatchObject({
+      reason: 'network_unavailable',
+    });
+    expect(queryClient.getQueryData(key)).toEqual([{ id: 'service', name: 'Original' }]);
+    expect(optimisticCache.getSnapshot().pending).toBe(0);
+  });
 });
 describe('localized API boundary', () => {
   it('handles successful 204 responses for delete actions', async () => {

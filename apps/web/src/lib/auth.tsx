@@ -6,6 +6,7 @@ import { Navigate, useLocation } from 'react-router-dom';
 import { api, RequestError, supabase } from './api';
 import { useStrings } from '../lib/i18n';
 import { hotSingleton } from './hot-singleton';
+import { optimisticCache } from './query-client';
 
 type AuthState = {
   session: Session | null;
@@ -35,7 +36,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!supabase) return;
     const { data } = supabase.auth.onAuthStateChange((_event, current) => {
-      if (previousUser.current !== current?.user.id) client.clear();
+      if (previousUser.current !== current?.user.id) {
+        optimisticCache.clear();
+        client.clear();
+      }
       previousUser.current = current?.user.id;
       setSession(current);
       setLoading(false);

@@ -55,7 +55,10 @@ export const exploreQuerySchema = paginationSchema.extend({
   genre: genreSchema.optional(),
   city: optionalFilterText,
   district: optionalFilterText,
+  q: optionalFilterText,
   priceMax: z.coerce.number().int().min(0).optional(),
+  ratingMin: z.coerce.number().min(1).max(5).optional(),
+  sort: z.enum(['price', 'rating']).optional(),
 });
 
 /** Query parameters for GET /v1/photographers and GET /v1/studios. */

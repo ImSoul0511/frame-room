@@ -5,6 +5,7 @@ import type { Service, Booking, OwnPhotographer } from '@frameroom/shared';
 import type { Studio, Member, Resource } from '../lib/types';
 import { api, post, patch, currency, dateTime, RequestError } from '../lib/api';
 import { useAuth } from '../lib/auth';
+import { isOptimisticId } from '../lib/optimistic-cache';
 import { useApi, useTask } from '../lib/hooks';
 import { useStrings } from '../lib/i18n';
 import {
@@ -37,30 +38,43 @@ export function StudioPage() {
   const [selectedGenres, setSelectedGenres] = useState<OwnPhotographer['genres']>(['portrait']);
   const nav = useNavigate();
   const client = useQueryClient();
-  const create = useTask(async () => {
-    const studio = await post<Studio>('/v1/studios', {
-      name,
-      description,
-      city,
-      address,
-      contactEmail,
-      genres: selectedGenres,
-    });
-    await client.invalidateQueries({ queryKey: ['api'] });
-    await client.invalidateQueries({ queryKey: ['profile'] });
-    nav(`/studio/${studio.id}`);
-  });
+  const create = useTask(
+    async () => {
+      const studio = await post<Studio>('/v1/studios', {
+        name,
+        description,
+        city,
+        address,
+        contactEmail,
+        genres: selectedGenres,
+      });
+      await client.invalidateQueries({ queryKey: ['api'] });
+      await client.invalidateQueries({ queryKey: ['profile'] });
+      nav(`/studio/${studio.id}`);
+    },
+    { onMutate: () => setOpen(false), onError: () => setOpen(true) },
+  );
   return (
     <>
       <PageHeading
         title={t.studio.title}
         subtitle={t.studio.subtitle}
-        action={<Action onClick={() => setOpen(true)}>{t.studio.new}</Action>}
+        action={
+          <Action pending={create.isPending} onClick={() => setOpen(true)}>
+            {t.studio.new}
+          </Action>
+        }
       />
       <QueryState query={studios} empty={studios.data?.length === 0} />
       <div className="project-grid">
         {studios.data?.map((s) => (
-          <Link key={s.id} to={`/studio/${s.id}`} className="studio-card">
+          <Link
+            key={s.id}
+            to={`/studio/${s.id}`}
+            className="studio-card"
+            aria-disabled={isOptimisticId(s.id)}
+            tabIndex={isOptimisticId(s.id) ? -1 : undefined}
+          >
             <span className="studio-monogram">{s.name.slice(0, 1)}</span>
             <h2>{s.name}</h2>
             <p>{s.city}</p>
@@ -199,10 +213,12 @@ function StudioManager({ studio }: { studio: Studio }) {
       ? patch(`/v1/studios/${studio.id}/members/${v.id}`, { role: v.role })
       : api(`/v1/studios/${studio.id}/members/${v.id}`, { method: 'DELETE' }),
   );
-  const leave = useTask(async () => {
-    await api(`/v1/studios/${studio.id}/members/${session!.user.id}`, { method: 'DELETE' });
-    nav('/studio');
-  });
+  const leave = useTask(
+    async () => {
+      await api(`/v1/studios/${studio.id}/members/${session!.user.id}`, { method: 'DELETE' });
+    },
+    { onMutate: () => nav('/studio') },
+  );
   const removalBlocked =
     change.error instanceof RequestError &&
     ['active_booking_assignments', 'active_assignment'].includes(change.error.reason);
@@ -481,7 +497,12 @@ function ResourceToggle({ resource: r }: { resource: Resource }) {
   );
   return (
     <>
-      <Action secondary pending={task.isPending} onClick={() => task.mutate()}>
+      <Action
+        secondary
+        pending={task.isPending}
+        disabled={isOptimisticId(r.id)}
+        onClick={() => task.mutate()}
+      >
         {r.isActive ? t.studio.active : t.studio.inactive}
       </Action>
       <Feedback error={task.error} />

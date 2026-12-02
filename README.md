@@ -142,6 +142,9 @@ Use `pnpm test:db` to verify real transactions and RLS on a disposable Cloud pro
 with synthetic accounts on that project. `pnpm db:types:cloud` generates shared
 database types after replay. See the [Cloud verification setup](docs/infrastructure/supabase-cloud-preview.md#verification).
 
+Web writes use shared [optimistic updates](docs/frontend/optimistic-updates.md)
+with rollback, concurrent-change protection, and background revalidation.
+
 Before enabling paid AI, configure a Gateway key with a $30 monthly cap and no
 automatic refill, then add it to ignored `.env` and restart API/worker. The app
 reserves spend transactionally, limits generated/edited output to 100 per month,

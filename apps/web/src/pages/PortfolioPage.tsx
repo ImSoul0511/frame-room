@@ -1,11 +1,11 @@
 import { PortfolioCard } from '../features/catalog/PortfolioCard';
 import { useEffect, useRef, useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import type { Service } from '@frameroom/shared';
 import type { Portfolio, Image, Tag } from '../lib/types';
 import { api, post, patch, upload, currency } from '../lib/api';
 import { useAuth } from '../lib/auth';
+import { isOptimisticId } from '../lib/optimistic-cache';
 import { useApi, useTask } from '../lib/hooks';
 import { useStrings } from '../lib/i18n';
 import {
@@ -86,7 +86,12 @@ export function PortfolioPage() {
                       {t.studio.duration}: {s.durationMinutes}
                     </span>
                   </div>
-                  <Link className="button-link" to={`/portfolio/services/${s.id}/edit`}>
+                  <Link
+                    className="button-link"
+                    to={`/portfolio/services/${s.id}/edit`}
+                    aria-disabled={isOptimisticId(s.id)}
+                    tabIndex={isOptimisticId(s.id) ? -1 : undefined}
+                  >
                     {t.workspaceUi.edit}
                   </Link>
                 </article>
@@ -105,8 +110,7 @@ export function PortfolioPage() {
 export function PortfolioDetailPage() {
   const t = useStrings();
   const { id = '' } = useParams();
-  const { profile, session } = useAuth();
-  const client = useQueryClient();
+  const { profile } = useAuth();
   const [params] = useSearchParams();
   const canEdit = Boolean(profile && params.get('edit') === '1');
   const detail = useApi<{ portfolio: Portfolio; images: Image[] }>(
@@ -149,28 +153,14 @@ export function PortfolioDetailPage() {
       genre: p.genre,
       status: status || p.status,
     };
-    const key = ['api', session?.user.id ?? 'public', '/v1/me/portfolios'];
-    await client.cancelQueries({ queryKey: key });
-    const previous = client.getQueryData<Portfolio[]>(key)?.find((item) => item.id === id);
-    client.setQueryData<Portfolio[]>(key, (items) =>
-      items?.map((item) => (item.id === id ? { ...item, status: input.status } : item)),
-    );
-    try {
-      await patch(`/v1/portfolios/${id}`, input);
-    } catch (error) {
-      client.setQueryData<Portfolio[]>(key, (items) =>
-        items?.map((item) =>
-          item.id === id && item.status === input.status && previous ? previous : item,
-        ),
-      );
-      await client.invalidateQueries({ queryKey: key });
-      throw error;
-    }
+    await patch(`/v1/portfolios/${id}`, input);
   });
-  const remove = useTask(async () => {
-    await api(`/v1/portfolios/${id}`, { method: 'DELETE' });
-    nav('/portfolio');
-  });
+  const remove = useTask(
+    async () => {
+      await api(`/v1/portfolios/${id}`, { method: 'DELETE' });
+    },
+    { onMutate: () => nav('/portfolio') },
+  );
   if (!detail.data) return <QueryState query={detail} />;
   const p = detail.data.portfolio;
   return (

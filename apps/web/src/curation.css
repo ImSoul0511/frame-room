@@ -1693,12 +1693,10 @@
 }
 .directory-featured {
   min-width: 0;
-  padding: 0.7rem;
-  background: var(--fr-surface);
 }
 .directory-featured .media-card {
-  max-width: 26.25rem;
-  margin-inline: auto;
+  max-width: none;
+  margin: 0;
 }
 .directory-no-photo {
   min-height: 12rem;

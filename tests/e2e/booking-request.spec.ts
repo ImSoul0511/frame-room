@@ -1,0 +1,175 @@
+import { test, expect, type Page } from '@playwright/test';
+
+test.use({ timezoneId: 'America/New_York' });
+
+const userId = '11111111-1111-4111-8111-111111111111';
+const providerId = '22222222-2222-4222-8222-222222222222';
+const serviceId = '33333333-3333-4333-8333-333333333333';
+const quoteId = '44444444-4444-4444-8444-444444444444';
+const conversationId = '55555555-5555-4555-8555-555555555555';
+const terms = {
+  name: 'Two-hour shoot',
+  description: 'A service with a fixed duration.',
+  genre: 'portrait',
+  durationMinutes: 120,
+  price: 1500000,
+  photoCount: 20,
+  retouchedCount: 5,
+  revisionLimit: 2,
+  billingUnit: 'hour',
+  quantity: 1,
+};
+const bookingPath = `/bookings/new?providerType=photographer&providerId=${providerId}&service=${serviceId}`;
+
+async function prepare(page: Page, language = 'vi') {
+  const projectUrl = process.env.VITE_SUPABASE_URL?.replace(/\/$/, '');
+  test.skip(!projectUrl, 'Requires Auth configuration; all requests use isolated fixtures.');
+  const now = Math.floor(Date.now() / 1000);
+  const user = {
+    id: userId,
+    email: 'booking@example.test',
+    aud: 'authenticated',
+    role: 'authenticated',
+    app_metadata: { provider: 'email' },
+    user_metadata: { registration_role: 'client' },
+    created_at: new Date().toISOString(),
+    email_confirmed_at: new Date().toISOString(),
+  };
+  const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
+  const token = `${encode({ alg: 'HS256', typ: 'JWT' })}.${encode({ sub: userId, aud: 'authenticated', role: 'authenticated', exp: now + 3600, iat: now })}.isolated-signature`;
+  await page.addInitScript(
+    ({ key, session, language }) => {
+      localStorage.setItem('frameroom.language', language);
+      localStorage.setItem(key, JSON.stringify(session));
+    },
+    {
+      language,
+      key: `sb-${new URL(projectUrl!).hostname.split('.')[0]}-auth-token`,
+      session: {
+        access_token: token,
+        refresh_token: 'test-refresh',
+        token_type: 'bearer',
+        expires_in: 3600,
+        expires_at: now + 3600,
+        user,
+      },
+    },
+  );
+  await page.route(`${projectUrl}/**`, (route) => route.fulfill({ json: user }));
+  const submissions: Record<string, unknown>[] = [];
+  await page.route('**/v1/**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/v1/booking-requests') {
+      submissions.push(route.request().postDataJSON());
+      // Keep the form open after recording the payload; no real booking is created.
+      return route.fulfill({ status: 503, json: {} });
+    }
+    const data =
+      path === '/v1/me'
+        ? { id: userId, displayName: 'Booking Check', userName: 'booking', roles: ['client'] }
+        : path === `/v1/photographers/${providerId}`
+          ? {
+              provider: { id: providerId, displayName: 'Booking Photographer' },
+              services: [{ ...terms, id: serviceId }],
+            }
+          : path === `/v1/conversations/${conversationId}/quotes`
+            ? [{ id: quoteId, bookingId: null, version: 1, terms }]
+            : [];
+    return route.fulfill({ json: { data } });
+  });
+  return submissions;
+}
+
+test('missing dates show required markers, inline errors and a focused summary', async ({
+  page,
+}) => {
+  const submissions = await prepare(page);
+  await page.goto(bookingPath);
+  const start = page.getByLabel('Bắt đầu', { exact: true });
+  const end = page.getByLabel('Kết thúc', { exact: true });
+  await expect(start).toHaveAttribute('required', '');
+  await expect(end).toHaveAttribute('required', '');
+  await expect(page.locator('.required-marker')).toHaveCount(3);
+  await expect(page.locator('.required-marker').first()).toHaveCSS('color', 'rgb(180, 35, 24)');
+  await expect(page.locator('.fr-required-field')).toHaveCount(2);
+  expect(
+    await page
+      .locator('.fr-required-field label')
+      .first()
+      .evaluate((label) => getComputedStyle(label, '::after').content),
+  ).toBe('" *"');
+  await page.getByRole('button', { name: 'Gửi yêu cầu đặt lịch', exact: true }).click();
+  await expect(start).toHaveAttribute('aria-invalid', 'true');
+  await expect(end).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.locator('.native-field').filter({ has: start }).getByRole('alert')).toHaveText(
+    'Vui lòng chọn ngày và giờ bắt đầu.',
+  );
+  await expect(page.locator('.native-field').filter({ has: end }).getByRole('alert')).toHaveText(
+    'Vui lòng chọn ngày và giờ kết thúc.',
+  );
+  await expect(page.locator('.notice.error[tabindex="-1"]')).toBeFocused();
+  expect(submissions).toHaveLength(0);
+});
+
+test('service duration fills the end across midnight and submits UTC+7 times', async ({ page }) => {
+  const submissions = await prepare(page);
+  await page.goto(bookingPath);
+  await page.getByLabel(/^Tên dự án/).fill('Chụp qua nửa đêm');
+  await page.getByLabel(/^Ý tưởng/).fill('Chụp chân dung với ánh sáng tự nhiên.');
+  const start = page.getByLabel('Bắt đầu', { exact: true });
+  const end = page.getByLabel('Kết thúc', { exact: true });
+  await start.fill('2040-12-31T23:30');
+  await expect(end).toHaveValue('2041-01-01T01:30');
+  await end.fill('2041-01-01T02:00');
+  await expect(end).toHaveValue('2041-01-01T02:00');
+  await start.fill('2040-12-31T23:45');
+  await expect(end).toHaveValue('2041-01-01T01:45');
+  await page.getByRole('button', { name: 'Gửi yêu cầu đặt lịch', exact: true }).click();
+  await expect.poll(() => submissions.length).toBe(1);
+  expect(submissions[0]).toMatchObject({
+    serviceId,
+    scheduledStart: '2040-12-31T16:45:00.000Z',
+    scheduledEnd: '2040-12-31T18:45:00.000Z',
+  });
+});
+
+test('quote preserves the selected slot and rejects missing or invalid end dates', async ({
+  page,
+}) => {
+  const submissions = await prepare(page, 'en');
+  await page.goto(`/bookings/new?conversation=${conversationId}&quote=${quoteId}`);
+  await page.getByLabel(/^Project name/).fill('Quote booking');
+  await page.getByLabel(/^Concept/).fill('A natural-light portrait session.');
+  const start = page.getByLabel('Starts', { exact: true });
+  const end = page.getByLabel('Ends', { exact: true });
+  const submit = page.getByRole('button', { name: 'Request booking', exact: true });
+  await start.fill('2040-01-01T10:00');
+  await expect(end).toHaveValue('2040-01-01T12:00');
+  await end.clear();
+  await submit.click();
+  await expect(page.locator('.native-field').filter({ has: end }).getByRole('alert')).toHaveText(
+    'Choose an end date and time.',
+  );
+  await end.fill('2040-01-01T09:00');
+  await submit.click();
+  await expect(end).toHaveAttribute('aria-invalid', 'true');
+  await end.fill('2040-01-02T10:01');
+  await submit.click();
+  await expect(end).toHaveAttribute('aria-invalid', 'true');
+  expect(submissions).toHaveLength(0);
+  await start.fill('2000-01-01T10:00');
+  await submit.click();
+  await expect(page.locator('.native-field').filter({ has: start }).getByRole('alert')).toHaveText(
+    'Choose a start time in the future.',
+  );
+  expect(submissions).toHaveLength(0);
+  await start.fill('2040-01-01T10:00');
+  await end.fill('2040-01-01T13:00');
+  await submit.click();
+  await expect.poll(() => submissions.length).toBe(1);
+  expect(submissions[0]).toMatchObject({ quoteId, scheduledEnd: '2040-01-01T06:00:00.000Z' });
+
+  await page.goto(`${bookingPath}&start=2040-01-01T08:00&end=2040-01-01T11:00`);
+  await expect(page.getByLabel('Starts', { exact: true })).toHaveValue('2040-01-01T08:00');
+  await expect(page.getByLabel('Ends', { exact: true })).toHaveValue('2040-01-01T11:00');
+});

@@ -3,6 +3,12 @@ import { workspaceEnglish } from './workspace';
 import { designEnglish } from './design';
 import { curationEnglish } from './curation';
 export const english = {
+  sync: {
+    label: 'Changes',
+    pending: 'Saving changes…',
+    failed: 'Could not save. The unsaved change was rolled back.',
+    dismiss: 'Dismiss',
+  },
   site: siteEnglish,
   curation: curationEnglish,
   design: designEnglish,
@@ -76,6 +82,7 @@ export const english = {
     searchResults: 'Search results',
     resultType: 'Explore by',
     photographers: 'Photographers',
+    photographersAndStudios: 'Photographers & Studios',
     styles: 'Styles',
     style: 'Style',
     filters: 'Refine your search',
@@ -404,6 +411,8 @@ export const english = {
     locationRequired: 'Choose a location type.',
     retouchedExceedsPhotos: 'Retouched photos cannot exceed the total number of photos.',
     futureStartRequired: 'Choose a start time in the future.',
+    startRequired: 'Choose a start date and time.',
+    endRequired: 'Choose an end date and time.',
     cullHint: 'Suggestions use previews. You control the final selection.',
   },
   statuses: {

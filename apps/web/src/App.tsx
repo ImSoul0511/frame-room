@@ -1,5 +1,7 @@
 import { lazy } from 'react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import './optimistic.css';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { queryClient } from './lib/query-client';
 import { Theme } from '@astryxdesign/core/theme';
 import { neutralTheme } from '@astryxdesign/theme-neutral/built';
 import { InternationalizationProvider } from '@astryxdesign/core/i18n';
@@ -104,7 +106,6 @@ const ModerationPage = lazy(() =>
 const BookingCompletionsPage = lazy(() =>
   import('./pages/BookingCompletionsPage').then((m) => ({ default: m.BookingCompletionsPage })),
 );
-const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 export function App() {
   const t = useStrings();
   const { language } = useLanguage();

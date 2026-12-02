@@ -4,7 +4,8 @@ import type { Profile } from '@frameroom/shared';
 import { UserAvatar } from '../../components/UserAvatar';
 import { Feedback, Modal } from '../../components/ui';
 import { patch, supabase, upload } from '../../lib/api';
-import { useTask } from '../../lib/hooks';
+import { useTask, type TaskPreview } from '../../lib/hooks';
+import { entity } from '../../lib/optimistic-helpers';
 import { useStrings } from '../../lib/i18n';
 import { AvatarCropDialog } from './AvatarCropDialog';
 
@@ -24,6 +25,14 @@ export function AvatarEditor({ profile, className }: { profile: Profile; classNa
       <PhotoEditButton
         kind="avatar"
         current={current}
+        preview={(file) => {
+          const url = URL.createObjectURL(file);
+          return {
+            update: (path, data) =>
+              path === '/v1/me' && data ? { ...entity(data), avatarPath: url } : data,
+            cleanup: () => URL.revokeObjectURL(url),
+          };
+        }}
         onSave={async (file) => {
           const { storagePath } = await upload(file, 'avatars');
           await client.cancelQueries({ queryKey: ['profile', profile.id] });
@@ -44,10 +53,12 @@ export function PhotoEditButton({
   kind,
   current,
   onSave,
+  preview,
 }: {
   kind: 'avatar' | 'cover';
   current?: string;
   onSave: (file: File) => Promise<void>;
+  preview?: TaskPreview<File>;
 }) {
   const t = useStrings();
   const input = useRef<HTMLInputElement>(null);
@@ -57,7 +68,7 @@ export function PhotoEditButton({
   const [viewing, setViewing] = useState(false);
   const [source, setSource] = useState('');
   const [invalid, setInvalid] = useState(false);
-  const save = useTask(onSave);
+  const save = useTask(onSave, { preview });
   const avatar = kind === 'avatar';
   const title = avatar ? t.profileUi.editAvatar : t.profileUi.changeCover;
   const viewLabel = avatar ? t.profileUi.viewAvatar : t.profileUi.viewCover;

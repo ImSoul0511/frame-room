@@ -5,6 +5,8 @@ import { env } from './env';
 import { strings } from '../strings';
 import { getLanguage } from './locale-store';
 import { hotSingleton } from './hot-singleton';
+import { optimisticCache, queryClient } from './query-client';
+import { createOptimisticUpdate } from './optimistic-updates';
 export { currency, dateTime } from './format';
 
 export const supabase = hotSingleton(import.meta.hot?.data, 'supabase-client', () =>
@@ -23,8 +25,13 @@ export class RequestError extends Error {
     return strings.errors[this.reason as keyof typeof strings.errors] ?? strings.errors.generic;
   }
 }
-export async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+export async function request<T>(
+  path: string,
+  options: RequestInit = {},
+  beforeRequest?: (userId: string | undefined) => Promise<void>,
+): Promise<T> {
   const { data } = supabase ? await supabase.auth.getSession() : { data: { session: null } };
+  await beforeRequest?.(data.session?.user.id);
   const headers = new Headers(options.headers);
   headers.set('accept-language', getLanguage());
   if (data.session) headers.set('authorization', `Bearer ${data.session.access_token}`);
@@ -52,14 +59,38 @@ export async function request<T>(path: string, options: RequestInit = {}): Promi
   return response.json() as Promise<T>;
 }
 export async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
-  const response = await request<unknown>(path, options);
-  if (response === undefined) return undefined as T;
-  const envelope = z
-    .object({ data: z.unknown() })
-    .refine((value) => 'data' in value)
-    .safeParse(response);
-  if (!envelope.success) throw new RequestError(502, 'invalid_response');
-  return envelope.data.data as T;
+  let transaction: Awaited<ReturnType<typeof optimisticCache.begin>> | undefined;
+  try {
+    const response = await request<unknown>(path, options, async (userId) => {
+      if (!userId) return;
+      const update = createOptimisticUpdate(
+        path,
+        options,
+        userId,
+        (queryPath) =>
+          queryClient.getQueryData(['api', userId, queryPath]) ??
+          queryClient
+            .getQueryCache()
+            .findAll({ queryKey: ['api', userId] })
+            .find((query) => String(query.queryKey[2]).split('?')[0] === queryPath)?.state.data,
+      );
+      if (update) transaction = await optimisticCache.begin(userId, update);
+    });
+    if (response === undefined) {
+      transaction?.commit(undefined);
+      return undefined as T;
+    }
+    const envelope = z
+      .object({ data: z.unknown() })
+      .refine((value) => 'data' in value)
+      .safeParse(response);
+    if (!envelope.success) throw new RequestError(502, 'invalid_response');
+    transaction?.commit(envelope.data.data);
+    return envelope.data.data as T;
+  } catch (error) {
+    transaction?.rollback(error instanceof Error ? error : new RequestError(502, 'generic'));
+    throw error;
+  }
 }
 export function post<T>(
   path: string,

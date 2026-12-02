@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useIsFetching, useIsMutating } from '@tanstack/react-query';
+import { useIsMutating } from '@tanstack/react-query';
 import type { Booking } from '@frameroom/shared';
 import type { Resource, Workspace } from '../../lib/types';
 import { patch, post } from '../../lib/api';
@@ -8,7 +8,6 @@ import { useStrings } from '../../lib/i18n';
 import { Action, Area, Feedback, Form, Modal } from '../../components/ui';
 export function BookingControls({ workspace: w }: { workspace: Workspace }) {
   const t = useStrings();
-  const refreshing = useIsFetching({ queryKey: ['api'] }) > 0;
   const changing = useIsMutating() > 0;
   const b = w.booking;
   const [open, setOpen] = useState<'confirm' | 'reschedule' | null>(null);
@@ -52,10 +51,7 @@ export function BookingControls({ workspace: w }: { workspace: Workspace }) {
     <>
       <div className="row wrap">
         {b.status === 'pending' && w.canManage ? (
-          <Action
-            disabled={changing || refreshing || !canConfirm}
-            onClick={() => setOpen('confirm')}
-          >
+          <Action disabled={changing || !canConfirm} onClick={() => setOpen('confirm')}>
             {t.booking.confirm}
           </Action>
         ) : null}
@@ -70,7 +66,7 @@ export function BookingControls({ workspace: w }: { workspace: Workspace }) {
             <Action
               key={c.to}
               secondary
-              pending={change.isPending || changing || refreshing}
+              pending={change.isPending || changing}
               onClick={() => {
                 if (c.to === 'rejected' || c.to === 'cancelled') setPendingDecision(c.to);
                 else change.mutate(c.to);

@@ -10,6 +10,7 @@ import { PrimaryNavigation } from './PrimaryNavigation';
 import { ScrollHeader } from './ScrollHeader';
 import { ChatLauncher } from '../features/messaging/ChatLauncher';
 import { DetailBack, PageFooter, ScrollToTop } from './PageNavigation';
+import { OptimisticStatus } from './OptimisticStatus';
 
 export function AppLayout() {
   const t = useStrings();
@@ -19,7 +20,15 @@ export function AppLayout() {
     if (!hash) window.scrollTo({ top: 0, behavior: 'instant' });
   }, [pathname, hash]);
   return (
-    <div className={`app-layout ${pathname === '/messages' ? 'app-layout-messages' : ''}`}>
+    <div
+      className={`app-layout ${pathname === '/messages' ? 'app-layout-messages' : ''}`}
+      onClickCapture={(event) => {
+        // Temporary cards are visible immediately, but have no server route yet.
+        if ((event.target as Element).closest('a[aria-disabled="true"], a[href*="/pending-"]'))
+          event.preventDefault();
+      }}
+    >
+      <OptimisticStatus />
       <a className="skip-link" href="#main">
         {t.discovery.skip}
       </a>

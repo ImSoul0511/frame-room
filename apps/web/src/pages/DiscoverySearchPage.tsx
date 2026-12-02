@@ -6,10 +6,7 @@ import { genres } from '@frameroom/shared';
 import { Action, Field, QueryState, Select } from '../components/ui';
 import { PhotoDiscoveryGrid, type DiscoveryPhoto } from '../features/catalog/PhotoDiscoveryGrid';
 import { TagFilterDialog } from '../features/catalog/TagFilterDialog';
-import {
-  PhotographerSearchCard,
-  type SearchPhotographer,
-} from '../features/catalog/PhotographerSearchCard';
+import { ProviderCard } from '../features/catalog/ProviderCard';
 import { ProvinceSelect } from '../features/catalog/ProvinceSelect';
 import { api } from '../lib/api';
 import { useApi } from '../lib/hooks';
@@ -84,7 +81,7 @@ function DiscoverySearch() {
     ...new Map((results.data?.pages.flat() ?? []).map((item) => [item.id, item])).values(),
   ];
   const photographers = useInfiniteQuery({
-    queryKey: ['api', 'discovery-photographers', query, city, genre, priceMax, ratingMin, sort],
+    queryKey: ['api', 'discovery-providers', query, city, genre, priceMax, ratingMin, sort],
     enabled: mode === 'photographers',
     initialPageParam: 1,
     queryFn: ({ pageParam, signal }) => {
@@ -95,13 +92,19 @@ function DiscoverySearch() {
       if (priceMax) search.set('priceMax', priceMax);
       if (ratingMin) search.set('ratingMin', ratingMin);
       if (sort === 'price') search.set('sort', sort);
-      return api<SearchPhotographer[]>(`/v1/photographers?${search}`, { signal });
+      return api<(import('@frameroom/shared').Provider & { coverUrl?: string | null })[]>(
+        `/v1/explore?${search}`,
+        { signal },
+      );
     },
     getNextPageParam: (last, pages) => (last.length === PAGE_SIZE ? pages.length + 1 : undefined),
   });
   const people = [
     ...new Map(
-      (photographers.data?.pages.flat() ?? []).map((person) => [person.id, person]),
+      (photographers.data?.pages.flat() ?? []).map((provider) => [
+        `${provider.type}:${provider.id}`,
+        provider,
+      ]),
     ).values(),
   ];
   const changeMode = (nextMode: 'photographers' | 'style') => {
@@ -181,7 +184,7 @@ function DiscoverySearch() {
                   <path d="M5 21v-3a7 7 0 0 1 14 0v3" />
                 </svg>
               </span>
-              {t.discovery.photographers}
+              {t.discovery.photographersAndStudios}
             </button>
             <button
               type="button"
@@ -313,9 +316,9 @@ function DiscoverySearch() {
             </p>
           ) : null}
           {mode === 'photographers' ? (
-            <div className="photographer-search-list">
-              {people.map((person) => (
-                <PhotographerSearchCard key={person.id} person={person} />
+            <div className="directory-grid">
+              {people.map((provider) => (
+                <ProviderCard key={`${provider.type}:${provider.id}`} provider={provider} />
               ))}
             </div>
           ) : (

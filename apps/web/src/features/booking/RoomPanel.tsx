@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { Workspace } from '../../lib/types';
 import { post, patch, upload, dateTime } from '../../lib/api';
 import { useTask } from '../../lib/hooks';
+import { isOptimisticId } from '../../lib/optimistic-cache';
 import { useStrings } from '../../lib/i18n';
 import {
   Action,
@@ -182,6 +183,7 @@ export function RoomPanel({ workspace: w }: { workspace: Workspace }) {
                 <div className="row">
                   <Action
                     secondary
+                    disabled={isOptimisticId(d.id) || update.isPending}
                     onClick={() =>
                       update.mutate({
                         path: `/v1/shoot-rooms/${room.id}/decisions/${d.id}`,
@@ -193,6 +195,7 @@ export function RoomPanel({ workspace: w }: { workspace: Workspace }) {
                   </Action>
                   <Action
                     secondary
+                    disabled={isOptimisticId(d.id) || update.isPending}
                     onClick={() =>
                       update.mutate({
                         path: `/v1/shoot-rooms/${room.id}/decisions/${d.id}`,
@@ -268,7 +271,7 @@ export function RoomPanel({ workspace: w }: { workspace: Workspace }) {
                     ? (update.variables.body as { status: string }).status === 'done'
                     : m.status === 'done'
                 }
-                disabled={closed || update.isPending}
+                disabled={closed || update.isPending || isOptimisticId(m.id)}
                 onChange={(e) =>
                   update.mutate({
                     path: `/v1/shoot-rooms/${room.id}/milestones/${m.id}`,

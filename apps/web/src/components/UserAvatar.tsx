@@ -25,9 +25,11 @@ export function UserAvatar({
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const url =
     imageUrl ??
-    (avatarPath && supabase
-      ? supabase.storage.from('avatars').getPublicUrl(avatarPath).data.publicUrl
-      : null);
+    (avatarPath?.startsWith('blob:')
+      ? avatarPath
+      : avatarPath && supabase
+        ? supabase.storage.from('avatars').getPublicUrl(avatarPath).data.publicUrl
+        : null);
   return (
     <span className={`user-avatar ${className}`.trim()} aria-hidden="true">
       {url && url !== failedUrl ? (

@@ -10,6 +10,8 @@ import { AvatarEditor, PhotoEditButton } from '../features/catalog/AvatarEditor'
 import { ProviderProfile } from '../features/profiles/ProviderProfile';
 import { BotanicalSpray } from '../components/BotanicalSpray';
 import { AvailabilitySetting } from '../features/booking/Availability';
+import { useState } from 'react';
+import { entity } from '../lib/optimistic-helpers';
 
 function PhotographerProfile({ id }: { id: string }) {
   const { profile } = useAuth();
@@ -30,6 +32,16 @@ function PhotographerProfile({ id }: { id: string }) {
           <PhotoEditButton
             kind="cover"
             current={cover}
+            preview={(file) => {
+              const url = URL.createObjectURL(file);
+              return {
+                update: (path, data) =>
+                  path === `/v1/photographers/${id}` || path === '/v1/photographers/me'
+                    ? { ...entity(data), coverPath: url }
+                    : data,
+                cleanup: () => URL.revokeObjectURL(url),
+              };
+            }}
             onSave={async (file) => {
               const { storagePath } = await upload(file, 'profile-covers');
               await patch('/v1/photographers/me/cover', { coverPath: storagePath });
@@ -45,11 +57,13 @@ function PhotographerProfile({ id }: { id: string }) {
 function ClientProfile() {
   const t = useStrings();
   const { profile, session } = useAuth();
+  const [coverPreview, setCoverPreview] = useState<string>();
   const coverPath = session?.user.user_metadata.profile_cover_path;
   const cover =
-    typeof coverPath === 'string' && profile && coverPath.startsWith(profile.id + '/')
+    coverPreview ??
+    (typeof coverPath === 'string' && profile && coverPath.startsWith(profile.id + '/')
       ? supabase?.storage.from('profile-covers').getPublicUrl(coverPath).data.publicUrl
-      : undefined;
+      : undefined);
   const projects = useApi<CreativeProject[]>('/v1/creative-projects');
   const bookings = useApi<Booking[]>('/v1/bookings', true, 60000);
   const upcoming = bookings.data
@@ -81,11 +95,18 @@ function ClientProfile() {
             current={cover}
             onSave={async (file) => {
               if (!supabase) throw new Error(t.authMissing);
-              const { storagePath } = await upload(file, 'profile-covers');
-              const { error } = await supabase.auth.updateUser({
-                data: { profile_cover_path: storagePath },
-              });
-              if (error) throw error;
+              const url = URL.createObjectURL(file);
+              setCoverPreview(url);
+              try {
+                const { storagePath } = await upload(file, 'profile-covers');
+                const { error } = await supabase.auth.updateUser({
+                  data: { profile_cover_path: storagePath },
+                });
+                if (error) throw error;
+              } finally {
+                setCoverPreview(undefined);
+                URL.revokeObjectURL(url);
+              }
             }}
           />
         </div>

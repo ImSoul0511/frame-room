@@ -144,6 +144,21 @@
 .discovery-dashboard .discovery-results {
   padding: 0;
 }
+.discovery-dashboard .directory-card-studio {
+  display: block;
+}
+.discovery-dashboard .directory-featured .media-card-image {
+  width: 100%;
+  margin: 0;
+  border-radius: 0;
+}
+.discovery-dashboard .directory-featured .fitted-image {
+  width: 100%;
+}
+.discovery-dashboard .directory-featured .fitted-image img {
+  max-height: none;
+  object-fit: cover;
+}
 .discovery-results-heading {
   display: flex;
   justify-content: space-between;

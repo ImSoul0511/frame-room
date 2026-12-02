@@ -11,6 +11,7 @@ import { api, patch, post, upload } from '../lib/api';
 import { useApi, useTask } from '../lib/hooks';
 import { useStrings } from '../lib/i18n';
 import { useAuth } from '../lib/auth';
+import { isOptimisticId } from '../lib/optimistic-cache';
 import {
   Action,
   Area,
@@ -36,21 +37,34 @@ export function ProjectsPage() {
   const [idea, setIdea] = useState('');
   const [fieldErrors, setFieldErrors] = useState<{ title?: string; idea?: string }>({});
   const navigate = useNavigate();
-  const create = useTask(async () => {
-    const p = await post<CreativeProject>('/v1/creative-projects', { title, idea });
-    navigate(`/projects/${p.id}`);
-  });
+  const create = useTask(
+    async () => {
+      const p = await post<CreativeProject>('/v1/creative-projects', { title, idea });
+      navigate(`/projects/${p.id}`);
+    },
+    { onMutate: () => setOpen(false), onError: () => setOpen(true) },
+  );
   return (
     <>
       <PageHeading
         title={t.project.title}
         subtitle={t.project.subtitle}
-        action={<Action onClick={() => setOpen(true)}>{t.project.new}</Action>}
+        action={
+          <Action pending={create.isPending} onClick={() => setOpen(true)}>
+            {t.project.new}
+          </Action>
+        }
       />
       <QueryState query={projects} empty={projects.data?.length === 0} />
       <div className="project-grid">
         {projects.data?.map((p, i) => (
-          <Link className="project-card" key={p.id} to={`/projects/${p.id}`}>
+          <Link
+            className="project-card"
+            key={p.id}
+            to={`/projects/${p.id}`}
+            aria-disabled={isOptimisticId(p.id)}
+            tabIndex={isOptimisticId(p.id) ? -1 : undefined}
+          >
             <div className={`project-art art-${i % 3}`}>
               <Botanical />
             </div>
@@ -153,23 +167,25 @@ export function ProjectPage() {
   });
   const reference = useTask(async (file: File) => {
     const result = await upload(file, 'brief-references');
-    const p = await api<CreativeProject>(`/v1/creative-projects/${id}`);
+    const p = project.data!;
     await patch(`/v1/creative-projects/${id}`, {
       referencePaths: [...p.referencePaths, result.storagePath],
     });
   });
   const selectConcept = useTask(async (value: { id: string; selected: boolean }) => {
-    const current = await api<CreativeProject>(`/v1/creative-projects/${id}`);
+    const current = project.data!;
     return patch(`/v1/creative-projects/${id}`, {
       selectedArtifactIds: value.selected
         ? [...current.selectedArtifactIds, value.id]
         : current.selectedArtifactIds.filter((item) => item !== value.id),
     });
   });
-  const remove = useTask(async () => {
-    await api(`/v1/creative-projects/${id}`, { method: 'DELETE' });
-    navigate('/projects');
-  });
+  const remove = useTask(
+    async () => {
+      await api(`/v1/creative-projects/${id}`, { method: 'DELETE' });
+    },
+    { onMutate: () => navigate('/projects') },
+  );
   if (!project.data) return <QueryState query={project} />;
   const p = project.data;
   const initial = plan ??

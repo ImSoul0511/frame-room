@@ -8,6 +8,7 @@ import { UserAvatar } from '../../components/UserAvatar';
 import { api, currency, post, RequestError, supabase, upload } from '../../lib/api';
 import { useApi, useTask } from '../../lib/hooks';
 import { useStrings } from '../../lib/i18n';
+import { isOptimisticId } from '../../lib/optimistic-cache';
 import { ConversationHistory } from './ConversationHistory';
 import { MessageComposer } from './MessageComposer';
 import { markConversationSeen } from './readState';
@@ -214,7 +215,11 @@ export function ConversationThread({
               {quote.bookingId ? (
                 <Link to={`/bookings/${quote.bookingId}`}>{t.booking.title}</Link>
               ) : index === 0 && isClient ? (
-                <Link to={`/bookings/new?conversation=${id}&quote=${quote.id}`}>
+                <Link
+                  to={`/bookings/new?conversation=${id}&quote=${quote.id}`}
+                  aria-disabled={isOptimisticId(quote.id)}
+                  tabIndex={isOptimisticId(quote.id) ? -1 : undefined}
+                >
                   {t.workspaceUi.bookQuote}
                 </Link>
               ) : index > 0 ? (

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import type { Booking } from '@frameroom/shared';
 import type { Workspace } from '../lib/types';
+import { isOptimisticId } from '../lib/optimistic-cache';
 import { useApi, useTask } from '../lib/hooks';
 import { useStrings } from '../lib/i18n';
 import { api, currency, dateTime, patch, post, supabase } from '../lib/api';
@@ -43,7 +44,13 @@ export function BookingsPage() {
       <QueryState query={list} empty={list.data?.length === 0} />
       <div className="booking-list">
         {list.data?.map((b) => (
-          <Link key={b.id} to={`/bookings/${b.id}`} className="booking-card">
+          <Link
+            key={b.id}
+            to={`/bookings/${b.id}`}
+            className="booking-card"
+            aria-disabled={isOptimisticId(b.id)}
+            tabIndex={isOptimisticId(b.id) ? -1 : undefined}
+          >
             <div className="booking-date">
               <strong>{new Date(b.scheduledStart).getDate()}</strong>
               <small>{dateTime(b.scheduledStart)}</small>
@@ -199,6 +206,7 @@ function BriefPanel({ workspace: w }: { workspace: Workspace }) {
                   <Action
                     secondary
                     pending={approve.isPending}
+                    disabled={isOptimisticId(v.id)}
                     onClick={() => approve.mutate(v.id)}
                   >
                     {t.booking.approveBrief}
@@ -208,7 +216,7 @@ function BriefPanel({ workspace: w }: { workspace: Workspace }) {
                 <Action
                   secondary
                   pending={request.isPending}
-                  disabled={!reason.trim()}
+                  disabled={!reason.trim() || isOptimisticId(v.id)}
                   onClick={() => request.mutate(v.id)}
                 >
                   {t.booking.requestBriefRevision}
@@ -363,12 +371,22 @@ function DeliveryPanel({ workspace: w }: { workspace: Workspace }) {
         </>
       ) : null}
       {w.deliveries.map((file) => (
-        <a className="list-row" href={file.url} key={file.id} target="_blank" rel="noreferrer">
+        <a
+          className="list-row"
+          href={file.url || undefined}
+          key={file.id}
+          target="_blank"
+          rel="noreferrer"
+          aria-disabled={isOptimisticId(file.id) || !file.url}
+          tabIndex={isOptimisticId(file.id) || !file.url ? -1 : undefined}
+        >
           <span>
             {file.fileName}
             {file.sizeBytes ? ` · ${(Number(file.sizeBytes) / 1048576).toFixed(1)} MiB` : ''}
           </span>
-          <span>{t.booking.download} ↗</span>
+          <span>
+            {isOptimisticId(file.id) || !file.url ? t.sync.pending : `${t.booking.download} ↗`}
+          </span>
         </a>
       ))}
       <Feedback error={add.error} />

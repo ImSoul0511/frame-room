@@ -29,8 +29,9 @@ export function ProviderProfile({
   const { provider, services, portfolios, reviews } = detail;
   const [tab, setTab] = useState('works');
   const [failedCover, setFailedCover] = useState<string>();
-  const customCover =
-    detail.coverPath && supabase
+  const customCover = detail.coverPath?.startsWith('blob:')
+    ? detail.coverPath
+    : detail.coverPath && supabase
       ? supabase.storage.from('profile-covers').getPublicUrl(detail.coverPath).data.publicUrl
       : null;
   const cover = customCover && customCover !== failedCover ? customCover : null;

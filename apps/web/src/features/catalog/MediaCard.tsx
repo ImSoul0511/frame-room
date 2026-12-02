@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { FittedImage } from '../../components/FittedImage';
 import { useStrings } from '../../lib/i18n';
 import type { Portfolio } from '../../lib/types';
+import { isOptimisticId } from '../../lib/optimistic-cache';
 
 export function MediaCard({
   portfolio,
@@ -64,6 +65,8 @@ export function MediaCard({
         <Link
           className="media-card-image collection-image"
           to={albumUrl}
+          aria-disabled={isOptimisticId(portfolio.id)}
+          tabIndex={isOptimisticId(portfolio.id) ? -1 : undefined}
           aria-label={imageLabel}
           aria-describedby={description ? captionId : undefined}
         >

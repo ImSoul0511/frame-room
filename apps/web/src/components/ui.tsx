@@ -95,6 +95,7 @@ export function Field({
       onChange={onChange}
       type={type}
       isRequired={required}
+      containerClassName={required ? 'fr-required-field' : undefined}
       isDisabled={disabled}
       placeholder={placeholder}
       description={description}
@@ -209,25 +210,46 @@ export function NumberField({
   onChange,
   min = 0,
   max,
+  required = false,
+  error,
 }: {
   label: string;
   value: number;
   onChange: (v: number) => void;
   min?: number;
   max?: number;
+  required?: boolean;
+  error?: string;
 }) {
   const id = useId();
   return (
     <div className="native-field">
-      <label htmlFor={id}>{label}</label>
+      <label htmlFor={id}>
+        {label}
+        {required ? (
+          <span className="required-marker" aria-hidden="true">
+            {' '}
+            *
+          </span>
+        ) : null}
+      </label>
       <input
         id={id}
         type="number"
+        aria-label={label}
         min={min}
         max={max}
+        required={required}
         value={value}
         onChange={(e) => onChange(e.target.valueAsNumber || 0)}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? `${id}-error` : undefined}
       />
+      {error ? (
+        <small id={`${id}-error`} role="alert">
+          {error}
+        </small>
+      ) : null}
     </div>
   );
 }
@@ -247,10 +269,19 @@ export function DateField({
   const id = useId();
   return (
     <div className="native-field">
-      <label htmlFor={id}>{label}</label>
+      <label htmlFor={id}>
+        {label}
+        {required ? (
+          <span className="required-marker" aria-hidden="true">
+            {' '}
+            *
+          </span>
+        ) : null}
+      </label>
       <input
         id={id}
         type="datetime-local"
+        aria-label={label}
         required={required}
         value={value}
         onChange={(e) => onChange(e.target.value)}

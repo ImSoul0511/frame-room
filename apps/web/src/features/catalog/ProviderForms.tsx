@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation } from '@tanstack/react-query';
 import {
   photographerInputSchema,
   profileInputSchema,
@@ -34,8 +34,7 @@ export function PhotographerForm() {
 
 function PhotographerEditor({ initial }: { initial: OwnPhotographer | null }) {
   const t = useStrings();
-  const { profile, session } = useAuth();
-  const client = useQueryClient();
+  const { profile } = useAuth();
   const [bio, setBio] = useState(initial?.bio ?? '');
   const [city, setCity] = useState(initial?.city ?? '');
   const [district, setDistrict] = useState(initial?.district ?? '');
@@ -53,27 +52,8 @@ function PhotographerEditor({ initial }: { initial: OwnPhotographer | null }) {
       contactEmail: contact || null,
       styles: initial?.styles,
     });
-    if (initial) {
-      const queryKey = ['api', session?.user.id ?? 'public', '/v1/photographers/me'];
-      await client.cancelQueries({ queryKey });
-      const previous = client.getQueryData<OwnPhotographer | null>(queryKey);
-      client.setQueryData<OwnPhotographer | null>(
-        queryKey,
-        (current) => current && { ...current, ...input },
-      );
-      try {
-        await patch('/v1/photographers/me', input);
-      } catch (error) {
-        client.setQueryData<OwnPhotographer | null>(queryKey, (current) =>
-          current && current.displayName === input.displayName && current.bio === input.bio
-            ? previous
-            : current,
-        );
-        await client.invalidateQueries({ queryKey });
-        throw error;
-      }
-    } else await post('/v1/photographers/me', input);
-    await client.invalidateQueries({ queryKey: ['profile'] });
+    if (initial) await patch('/v1/photographers/me', input);
+    else await post('/v1/photographers/me', input);
   });
   return (
     <Form onSubmit={() => task.mutate()}>
@@ -109,8 +89,6 @@ export function ServiceForm({
   onQuote?: (input: import('@frameroom/shared').PrivateQuote['terms']) => Promise<unknown>;
 }) {
   const t = useStrings();
-  const { session } = useAuth();
-  const client = useQueryClient();
   const [name, setName] = useState(initial?.name ?? '');
   const [description, setDescription] = useState(initial?.description ?? '');
   const [genre, setGenre] = useState(initial?.genre ?? 'portrait');
@@ -150,30 +128,7 @@ export function ServiceForm({
     if (onQuote) {
       await onQuote({ ...input, quantity });
     } else if (initial) {
-      const queryKey = ['api', session?.user.id ?? 'public', '/v1/me/services'];
-      await client.cancelQueries({ queryKey });
-      const previous = client
-        .getQueryData<Service[]>(queryKey)
-        ?.find((item) => item.id === initial.id);
-      client.setQueryData<Service[]>(queryKey, (items) =>
-        items?.map((item) => (item.id === initial.id ? { ...item, ...input } : item)),
-      );
-      try {
-        await patch(`/v1/services/${initial.id}`, input);
-      } catch (error) {
-        client.setQueryData<Service[]>(queryKey, (items) =>
-          items?.map((item) =>
-            item.id === initial.id &&
-            item.name === input.name &&
-            item.price === input.price &&
-            previous
-              ? previous
-              : item,
-          ),
-        );
-        await client.invalidateQueries({ queryKey });
-        throw error;
-      }
+      await patch(`/v1/services/${initial.id}`, input);
     } else await post(studioId ? `/v1/studios/${studioId}/services` : '/v1/services', input);
     onDone?.();
   });
@@ -244,7 +199,6 @@ export function ServiceForm({
 }
 export function ProfileForm({ profile }: { profile: Profile }) {
   const t = useStrings();
-  const client = useQueryClient();
   const fields = useRef<HTMLFieldSetElement>(null);
   const [name, setName] = useState(profile.displayName);
   const [username, setUsername] = useState(profile.userName);
@@ -259,21 +213,12 @@ export function ProfileForm({ profile }: { profile: Profile }) {
   const task = useMutation({
     mutationFn: (input: { displayName: string; userName: string }) =>
       patch<Profile>('/v1/me', input),
-    onMutate: () => client.cancelQueries({ queryKey: ['profile', profile.id] }),
     onSuccess: (updated) => {
-      client.setQueryData(['profile', profile.id], updated);
       setName(updated.displayName);
       setUsername(updated.userName);
       setSaved({ displayName: updated.displayName, userName: updated.userName });
       setAttempted(false);
     },
-    onSettled: () =>
-      Promise.all([
-        client.invalidateQueries({ queryKey: ['profile', profile.id] }),
-        client.invalidateQueries({ queryKey: ['api'] }),
-        client.invalidateQueries({ queryKey: ['conversation'] }),
-        client.invalidateQueries({ queryKey: ['people-search'] }),
-      ]),
   });
   const usernameTaken =
     task.error instanceof RequestError && task.error.reason === 'user_name_taken';

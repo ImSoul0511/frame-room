@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { Booking } from '@frameroom/shared';
 import { useAuth } from '../../lib/auth';
+import { isOptimisticId } from '../../lib/optimistic-cache';
 import { useApi, useTask } from '../../lib/hooks';
 import { useLanguage, useStrings } from '../../lib/i18n';
 import { api, dateTime } from '../../lib/api';
@@ -186,7 +187,7 @@ export function BookingCalendar({ bookings }: { bookings: Booking[] }) {
               </span>
               <Action
                 secondary
-                disabled={remove.isPending}
+                disabled={remove.isPending || isOptimisticId(block.id)}
                 pending={remove.isPending && remove.variables === block.id}
                 onClick={() => remove.mutate(block.id)}
               >

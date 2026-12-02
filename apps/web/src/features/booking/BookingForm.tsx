@@ -21,10 +21,7 @@ import {
   Select,
 } from '../../components/ui';
 import { useStrings } from '../../lib/i18n';
-
-function shootTime(value: string) {
-  return Date.parse(value ? `${value}+07:00` : '');
-}
+import { shootTime, suggestedBookingEnd } from './booking-time';
 
 export function BookingForm({
   service,
@@ -42,6 +39,7 @@ export function BookingForm({
     | 'revisionLimit'
     | 'price'
     | 'billingUnit'
+    | 'durationMinutes'
   > & { id?: string };
   project?: CreativeProject;
   quote?: PrivateQuote;
@@ -51,7 +49,8 @@ export function BookingForm({
 
   const [projectId, setProject] = useState(project?.id ?? '');
   const [start, setStart] = useState(slot?.start ?? '');
-  const [end, setEnd] = useState(slot?.end ?? '');
+  const [customEnd, setEnd] = useState<string | null>(slot?.end ?? null);
+  const end = customEnd ?? suggestedBookingEnd(start, service.durationMinutes);
   const [quantity, setQuantity] = useState(quote?.terms.quantity ?? 1);
   const [deliveryDue, setDeliveryDue] = useState('');
   const [highlightsDue, setHighlightsDue] = useState('');
@@ -107,7 +106,10 @@ export function BookingForm({
     nav(`/bookings/${b.id}`);
   });
   const startInvalid = !Number.isFinite(shootTime(start)) || shootTime(start) <= submittedAt;
-  const endInvalid = !Number.isFinite(shootTime(end)) || shootTime(end) <= shootTime(start);
+  const endInvalid =
+    !Number.isFinite(shootTime(end)) ||
+    shootTime(end) <= shootTime(start) ||
+    shootTime(end) - shootTime(start) > 86400000;
   const submit = () => {
     if (task.isPending || reference.isPending) return;
     const time = Date.now();
@@ -169,10 +171,12 @@ export function BookingForm({
             labels[path] ?? labels[issue.path.slice(0, -1).join('.')] ?? t.errors.invalid_input
           );
         });
-    if (!Number.isFinite(shootTime(start)) || shootTime(start) <= time)
-      errors.push(t.booking.start);
-    if (!Number.isFinite(shootTime(end)) || shootTime(end) <= shootTime(start))
-      errors.push(t.booking.end);
+    if (!start) errors.push(t.booking.startRequired);
+    else if (!Number.isFinite(shootTime(start)) || shootTime(start) <= time)
+      errors.push(t.booking.futureStartRequired);
+    if (!end) errors.push(t.booking.endRequired);
+    else if (!Number.isFinite(shootTime(end)) || shootTime(end) <= shootTime(start))
+      errors.push(t.errors.invalid_interval);
     if (shootTime(end) - shootTime(start) > 86400000) errors.push(t.errors.invalid_interval);
     if (deliveryDue && shootTime(deliveryDue) < shootTime(end))
       errors.push(t.workspaceUi.deliveryDue);
@@ -211,6 +215,12 @@ export function BookingForm({
           min={1}
           max={1000}
           onChange={setQuantity}
+          required
+          error={
+            submittedAt && (!Number.isInteger(quantity) || quantity < 1 || quantity > 1000)
+              ? t.errors.invalid_input
+              : undefined
+          }
         />
       )}
       <p>
@@ -265,21 +275,35 @@ export function BookingForm({
             value={scope.people}
             min={1}
             onChange={(value) => set('people', value)}
+            required
           />
         )}
         <DateField
           label={t.booking.start}
           value={start}
-          onChange={setStart}
-          required={false}
-          error={submittedAt && startInvalid ? t.booking.futureStartRequired : undefined}
+          onChange={(value) => {
+            setStart(value);
+            setEnd(null);
+          }}
+          error={
+            submittedAt && startInvalid
+              ? start
+                ? t.booking.futureStartRequired
+                : t.booking.startRequired
+              : undefined
+          }
         />
         <DateField
           label={t.booking.end}
           value={end}
           onChange={setEnd}
-          required={false}
-          error={submittedAt && endInvalid ? t.errors.invalid_interval : undefined}
+          error={
+            submittedAt && endInvalid
+              ? end
+                ? t.errors.invalid_interval
+                : t.booking.endRequired
+              : undefined
+          }
         />
       </div>
       <div className="two-col">

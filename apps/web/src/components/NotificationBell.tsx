@@ -83,14 +83,10 @@ export function NotificationBell() {
                 type="button"
                 className={`notification-preview-item ${notice.readAt ? '' : 'is-unread'}`}
                 disabled={mark.isPending}
-                onClick={async () => {
-                  try {
-                    if (!notice.readAt) await mark.mutateAsync(notice.id);
-                    setOpen(false);
-                    navigate('/notifications');
-                  } catch {
-                    // The mutation restores the unread state and displays its error below.
-                  }
+                onClick={() => {
+                  if (!notice.readAt) mark.mutate(notice.id);
+                  setOpen(false);
+                  navigate('/notifications');
                 }}
               >
                 <NotificationText notice={notice} title={titleOf(notice)} />

@@ -118,6 +118,16 @@ export async function discoverProviders(
     params.push(query.priceMax);
     conditions.push(`p.price_from is not null and p.price_from <= $${params.length}`);
   }
+  if (query.ratingMin !== undefined) {
+    params.push(query.ratingMin);
+    conditions.push(`p.rating_avg >= $${params.length}`);
+  }
+  if (query.q) {
+    params.push(query.q);
+    conditions.push(
+      `(strpos(lower(p.display_name), lower($${params.length})) > 0 or (p.type = 'photographer' and exists (select 1 from photographers ph join profiles pr on pr.id = ph.user_id where ph.id = p.id and (strpos(lower(pr.user_name), lower($${params.length})) > 0 or strpos(lower(pr.display_name), lower($${params.length})) > 0))))`,
+    );
+  }
 
   const limitParam = params.push(query.pageSize);
   const offsetParam = params.push((query.page - 1) * query.pageSize);
@@ -140,7 +150,7 @@ export async function discoverProviders(
        limit 1
      ) cover on true
      ${where}
-     order by p.rating_avg desc nulls last, p.review_count desc, p.display_name, p.id
+     order by ${query.sort === 'price' ? 'p.price_from asc nulls last,' : ''} p.rating_avg desc nulls last, p.review_count desc, p.display_name, p.id
      limit $${limitParam} offset $${offsetParam}`,
     params,
   );
