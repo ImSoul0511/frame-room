@@ -1,18 +1,28 @@
 import { useState } from 'react';
-import { useIsMutating } from '@tanstack/react-query';
 import type { Booking } from '@frameroom/shared';
-import type { Resource, Workspace } from '../../lib/types';
+import type { Workspace } from '../../lib/types';
 import { patch, post } from '../../lib/api';
 import { useApi, useTask } from '../../lib/hooks';
+import { isOptimisticId } from '../../lib/optimistic-cache';
 import { useStrings } from '../../lib/i18n';
-import { Action, Area, Feedback, Form, Modal } from '../../components/ui';
-export function BookingControls({ workspace: w }: { workspace: Workspace }) {
+import { Action, Area, Feedback, Form, Modal, QueryState } from '../../components/ui';
+export function BookingControls({
+  workspace: w,
+  photoDeliveryOnly = false,
+  uploadsPending = false,
+}: {
+  workspace: Workspace;
+  photoDeliveryOnly?: boolean;
+  uploadsPending?: boolean;
+}) {
   const t = useStrings();
-  const changing = useIsMutating() > 0;
   const b = w.booking;
-  const [open, setOpen] = useState<'confirm' | 'reschedule' | null>(null);
   const [reason, setReason] = useState('');
   const [pendingDecision, setPendingDecision] = useState<'rejected' | 'cancelled' | null>(null);
+  const latest = w.briefs[0];
+  const accept = useTask(async () =>
+    post(`/v1/bookings/${b.id}/accept`, { version: b.version, briefId: latest.id }),
+  );
   const change = useTask(async (to: Booking['status']) =>
     post(`/v1/bookings/${b.id}/transitions`, { to, version: b.version, reason }),
   );
@@ -44,29 +54,37 @@ export function BookingControls({ workspace: w }: { workspace: Workspace }) {
     },
     { to: 'completed', label: t.booking.complete, allowed: b.status === 'delivered' && w.isClient },
   ];
-  const latest = w.briefs[0];
-  const ready = latest?.clientApproved && latest.providerApproved && latest.status !== 'closed';
-  const canConfirm = ready && Boolean(b.assignedPhotographerId);
+  const canConfirm =
+    !photoDeliveryOnly &&
+    b.status === 'pending' &&
+    w.canManage &&
+    latest?.clientApproved &&
+    !isOptimisticId(latest.id) &&
+    latest.status !== 'closed';
   return (
     <>
-      <div className="row wrap">
-        {b.status === 'pending' && w.canManage ? (
-          <Action disabled={changing || !canConfirm} onClick={() => setOpen('confirm')}>
+      <div className="row wrap booking-actions">
+        {canConfirm && b.studioId ? (
+          <AssignmentForm key={latest.id} workspace={w} mode="confirm" />
+        ) : canConfirm ? (
+          <Action pending={accept.isPending} onClick={() => accept.mutate()}>
             {t.booking.confirm}
           </Action>
         ) : null}
-        {['confirmed', 'in_progress'].includes(b.status) && w.canManage && b.studioId ? (
-          <Action secondary onClick={() => setOpen('reschedule')}>
-            {t.booking.reschedule}
-          </Action>
-        ) : null}
         {controls
-          .filter((c) => c.allowed)
+          .filter(
+            (c) =>
+              c.allowed &&
+              (!photoDeliveryOnly || ['proofing', 'delivered', 'completed'].includes(c.to)),
+          )
           .map((c) => (
             <Action
               key={c.to}
-              secondary
-              pending={change.isPending || changing}
+              secondary={c.to === 'rejected' || c.to === 'cancelled'}
+              pending={change.isPending}
+              disabled={
+                photoDeliveryOnly && c.to === 'proofing' && (uploadsPending || !w.images.length)
+              }
               onClick={() => {
                 if (c.to === 'rejected' || c.to === 'cancelled') setPendingDecision(c.to);
                 else change.mutate(c.to);
@@ -75,10 +93,25 @@ export function BookingControls({ workspace: w }: { workspace: Workspace }) {
               {c.label}
             </Action>
           ))}
+        {!photoDeliveryOnly &&
+        b.studioId &&
+        w.canManage &&
+        ['confirmed', 'in_progress'].includes(b.status) ? (
+          <AssignmentForm workspace={w} mode="reassign" />
+        ) : null}
+        {b.studioId && w.canManage && ['in_progress', 'proofing'].includes(b.status) ? (
+          <AssignmentForm workspace={w} mode="attendance" />
+        ) : null}
+        {!photoDeliveryOnly &&
+        (w.isClient || w.canManage) &&
+        ['confirmed', 'in_progress', 'proofing'].includes(b.status) ? (
+          <CancellationForm workspace={w} />
+        ) : null}
       </div>
       {pendingDecision ? (
         <Modal
           title={pendingDecision === 'rejected' ? t.booking.reject : t.booking.cancel}
+          pending={change.isPending}
           onClose={() => setPendingDecision(null)}
         >
           <Form
@@ -94,134 +127,47 @@ export function BookingControls({ workspace: w }: { workspace: Workspace }) {
           </Form>
         </Modal>
       ) : null}
-      {b.studioId && w.canManage && ['in_progress', 'proofing'].includes(b.status) ? (
-        <AssignmentForm workspace={w} attendance />
-      ) : null}
-      <Feedback error={change.error} />
-      {b.studioId &&
-      w.canManage &&
-      ((b.status === 'pending' && ready) || ['confirmed', 'in_progress'].includes(b.status)) ? (
-        <AssignmentForm workspace={w} />
-      ) : null}
-      {(w.isClient || w.canManage) &&
-      ['confirmed', 'in_progress', 'proofing'].includes(b.status) ? (
-        <CancellationForm workspace={w} />
-      ) : null}
-      {open ? (
-        <Modal
-          title={open === 'confirm' ? t.booking.confirm : t.booking.reschedule}
-          onClose={() => setOpen(null)}
-        >
-          <ScheduleForm
-            key={b.version}
-            workspace={w}
-            confirm={open === 'confirm'}
-            onDone={() => setOpen(null)}
-          />
-        </Modal>
-      ) : null}
+      <Feedback error={change.error ?? accept.error} />
     </>
   );
 }
-function ScheduleForm({
-  workspace: w,
-  confirm,
-  onDone,
-}: {
-  workspace: Workspace;
-  confirm: boolean;
-  onDone: () => void;
-}) {
-  const t = useStrings();
-  const b = w.booking;
-  const [resources, setResources] = useState(w.resources.map((r) => r.resourceId));
-  const available = useApi<Resource[]>(`/v1/studios/${b.studioId}/resources`, Boolean(b.studioId));
-  const task = useTask(async () => {
-    const input = {
-      version: b.version,
-      scheduledStart: b.scheduledStart,
-      scheduledEnd: b.scheduledEnd,
-      resourceIds: resources,
-    };
-    if (confirm)
-      await post(`/v1/bookings/${b.id}/transitions`, {
-        version: b.version,
-        resourceIds: resources,
-        to: 'confirmed',
-      });
-    else await patch(`/v1/bookings/${b.id}/schedule`, input);
-    onDone();
-  });
-  return (
-    <Form onSubmit={() => task.mutate()}>
-      {b.studioId ? (
-        <>
-          <fieldset>
-            <legend>{t.booking.resources}</legend>
-            {available.data
-              ?.filter((r) => r.isActive)
-              .map((r) => (
-                <label key={r.id} className="checkbox-row">
-                  <input
-                    type="checkbox"
-                    checked={resources.includes(r.id)}
-                    onChange={(e) =>
-                      setResources(
-                        e.target.checked
-                          ? [...resources, r.id]
-                          : resources.filter((id) => id !== r.id),
-                      )
-                    }
-                  />
-                  {r.name}
-                </label>
-              ))}
-          </fieldset>
-        </>
-      ) : null}
-      <Feedback error={task.error ?? available.error} />
-      <Action type="submit" pending={task.isPending}>
-        {confirm ? t.booking.confirm : t.save}
-      </Action>
-    </Form>
-  );
-}
-
 function AssignmentForm({
-  workspace: { booking: b },
-  attendance = false,
+  workspace: { booking: b, briefs },
+  mode,
 }: {
   workspace: Workspace;
-  attendance?: boolean;
+  mode: 'confirm' | 'reassign' | 'attendance';
 }) {
   const t = useStrings();
   const [selected, setSelected] = useState<string[] | null>(null);
   const [reason, setReason] = useState('');
   const [open, setOpen] = useState(false);
-  const reassign = b.status !== 'pending';
+  const attendance = mode === 'attendance';
+  const reassign = mode === 'reassign';
+  const availability = attendance ? '?attendance=true' : mode === 'confirm' ? '?confirm=true' : '';
   const candidates = useApi<
     { id: string; displayName: string; isAvailable: boolean; isAssigned: boolean }[]
-  >(`/v1/bookings/${b.id}/available-photographers${attendance ? '?attendance=true' : ''}`, open);
+  >(`/v1/bookings/${b.id}/available-photographers${availability}`, open);
   const ids =
     selected ??
     (candidates.data ?? []).filter((person) => person.isAssigned).map((person) => person.id);
   const task = useTask(async () => {
-    await post(`/v1/bookings/${b.id}/${attendance ? 'attendance' : 'team'}`, {
-      version: b.version,
-      photographerIds: ids,
-      reason,
-    });
+    const path = `/v1/bookings/${b.id}`;
+    const team = { photographerIds: ids, version: b.version };
+    if (mode === 'confirm') await post(`${path}/accept`, { ...team, briefId: briefs[0].id });
+    else if (attendance) await post(`${path}/attendance`, { photographerIds: ids });
+    else await post(`${path}/team`, { ...team, reason });
     setOpen(false);
   });
   const label = attendance
     ? t.workspaceUi.finishAttendance
     : reassign
       ? t.workspaceUi.reassign
-      : t.booking.assign;
+      : t.booking.confirm;
   return (
     <>
       <Action
-        secondary
+        secondary={mode !== 'confirm'}
         onClick={() => {
           setSelected(null);
           setReason('');
@@ -231,8 +177,13 @@ function AssignmentForm({
         {label}
       </Action>
       {open ? (
-        <Modal title={label} onClose={() => setOpen(false)}>
+        <Modal
+          title={mode === 'confirm' ? t.booking.assignAndConfirm : label}
+          pending={task.isPending}
+          onClose={() => setOpen(false)}
+        >
           <Form onSubmit={() => task.mutate()}>
+            <QueryState query={candidates} empty={candidates.data?.length === 0} />
             <fieldset>
               <legend>{t.photographer}</legend>
               {candidates.data?.map((candidate) => (
@@ -250,18 +201,20 @@ function AssignmentForm({
                     }
                   />
                   {candidate.displayName}
-                  {attendance || candidate.isAvailable ? '' : ` · ${t.errors.slot_overlap}`}
+                  {attendance || candidate.isAvailable ? null : (
+                    <small>{t.booking.photographerBusy}</small>
+                  )}
                 </label>
               ))}
             </fieldset>
             {reassign && !attendance ? (
               <Area label={t.booking.reason} value={reason} onChange={setReason} />
             ) : null}
-            <Feedback error={task.error ?? candidates.error} />
+            <Feedback error={task.error} />
             <Action
               type="submit"
               pending={task.isPending}
-              disabled={!ids.length || (reassign && !attendance && !reason.trim())}
+              disabled={!ids.length || ids.length > 20 || (reassign && !reason.trim())}
             >
               {label}
             </Action>
@@ -274,37 +227,61 @@ function AssignmentForm({
 
 function CancellationForm({ workspace: w }: { workspace: Workspace }) {
   const t = useStrings();
+  const [open, setOpen] = useState(false);
   const [reason, setReason] = useState('');
   const path = `/v1/bookings/${w.booking.id}/cancellation`;
-  const submit = useTask(async () => post(path, { reason }));
-  const respond = useTask(async (accept: boolean) => patch(path, { accept }));
+  const submit = useTask(async () => {
+    await post(path, { reason });
+    setOpen(false);
+    setReason('');
+  });
+  const respond = useTask(async (accept: boolean) => {
+    await patch(path, { accept });
+    setOpen(false);
+  });
+  const label = w.cancellation ? t.booking.viewCancellation : t.workspaceUi.cancel;
   return (
-    <section className="panel">
-      {w.cancellation ? (
-        <>
-          <p>{w.cancellation.reason}</p>
-          {w.cancellation.isClientProposal === w.isClient ? (
-            <p>{t.workspaceUi.counterparty}</p>
+    <>
+      <Action secondary onClick={() => setOpen(true)}>
+        {label}
+      </Action>
+      {open ? (
+        <Modal
+          title={label}
+          pending={submit.isPending || respond.isPending}
+          onClose={() => setOpen(false)}
+        >
+          {w.cancellation ? (
+            <>
+              <p>{w.cancellation.reason}</p>
+              {w.cancellation.isClientProposal === w.isClient ? (
+                <p>{t.workspaceUi.counterparty}</p>
+              ) : (
+                <div className="row wrap">
+                  <Action pending={respond.isPending} onClick={() => respond.mutate(true)}>
+                    {t.workspaceUi['cancel-agree']}
+                  </Action>
+                  <Action
+                    secondary
+                    pending={respond.isPending}
+                    onClick={() => respond.mutate(false)}
+                  >
+                    {t.workspaceUi['cancel-decline']}
+                  </Action>
+                </div>
+              )}
+            </>
           ) : (
-            <div className="row wrap">
-              <Action pending={respond.isPending} onClick={() => respond.mutate(true)}>
-                {t.workspaceUi['cancel-agree']}
+            <Form onSubmit={() => submit.mutate()}>
+              <Area label={t.booking.reason} value={reason} onChange={setReason} />
+              <Action type="submit" pending={submit.isPending} disabled={!reason.trim()}>
+                {t.workspaceUi.cancel}
               </Action>
-              <Action secondary pending={respond.isPending} onClick={() => respond.mutate(false)}>
-                {t.workspaceUi['cancel-decline']}
-              </Action>
-            </div>
+            </Form>
           )}
-        </>
-      ) : (
-        <Form onSubmit={() => submit.mutate()}>
-          <Area label={t.booking.reason} value={reason} onChange={setReason} />
-          <Action secondary type="submit" pending={submit.isPending} disabled={!reason.trim()}>
-            {t.workspaceUi.cancel}
-          </Action>
-        </Form>
-      )}
-      <Feedback error={submit.error ?? respond.error} />
-    </section>
+          <Feedback error={submit.error ?? respond.error} />
+        </Modal>
+      ) : null}
+    </>
   );
 }

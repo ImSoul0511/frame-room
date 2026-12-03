@@ -47,7 +47,7 @@ export function MessageComposer({
       }}
     >
       <TextArea
-        label={t.booking.messages}
+        label={t.workspaceUi.messages}
         isLabelHidden
         isDisabled={isSending}
         rows={2}

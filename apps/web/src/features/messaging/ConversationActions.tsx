@@ -100,6 +100,7 @@ export function ConversationActions({
     <Modal
       key="options"
       title={isClient ? t.booking.new : t.messaging.providerActions}
+      pending={recommendation.isPending}
       onClose={onClose}
     >
       <div className="messenger-action-content">

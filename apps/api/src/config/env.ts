@@ -34,6 +34,7 @@ export const envSchema = z.object({
   SUPABASE_URL: optionalUrl,
   SUPABASE_ANON_KEY: optionalString,
   SUPABASE_SERVICE_ROLE_KEY: optionalString,
+  PHOTO_ENCODER_URL: optionalUrl,
   AI_GATEWAY_API_KEY: optionalString,
   AI_TEXT_MODEL: z.string().min(1).default('google/gemini-3.8-flash'),
   AI_IMAGE_MODEL: z.string().min(1).default('google/gemini-3.1-flash-image'),

@@ -9,7 +9,9 @@ export async function findProject(
   lock = false,
 ): Promise<CreativeProject> {
   const row = await tx.optional<CreativeProject>(
-    `select ${projection} from creative_projects p left join bookings b on b.project_id=p.id where p.id=$1 and p.deleted_at is null and private.can_read_project_details(p.id)${lock ? ' for update of p' : ''}`,
+    `select ${projection}, coalesce(private.can_read_booking(b.id),false) as can_access_booking
+     from creative_projects p left join bookings b on b.project_id=p.id
+     where p.id=$1 and p.deleted_at is null and private.can_read_project_details(p.id)${lock ? ' for update of p' : ''}`,
     [id],
   );
   if (!row) throw new ApiError(404, 'NOT_FOUND', 'project_not_found');

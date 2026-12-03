@@ -4,6 +4,7 @@ import {
   useId,
   useEffect,
   useRef,
+  useState,
   type ReactNode,
   type FormEvent,
 } from 'react';
@@ -14,6 +15,7 @@ import { Selector } from '@astryxdesign/core/Selector';
 import { genres } from '@frameroom/shared';
 import { useStrings } from '../lib/i18n';
 import { Botanical } from './Botanical';
+import { ModalSubmissionContext } from '../lib/modal-submission';
 
 export function PageHeading({
   title,
@@ -376,16 +378,22 @@ export function QueryState({
 export function FilePicker({
   label,
   onFile,
+  onFiles,
   disabled = false,
   multiple = false,
   accept = 'image/jpeg,image/png,image/webp',
 }: {
   label: string;
-  onFile: (file: File) => void;
   disabled?: boolean;
   multiple?: boolean;
   accept?: string;
-}) {
+} & (
+  | { onFile: (file: File) => void; onFiles?: never }
+  | {
+      onFiles: (files: File[]) => void;
+      onFile?: never;
+    }
+)) {
   const id = useId();
   return (
     <div className="file-picker">
@@ -399,7 +407,8 @@ export function FilePicker({
         multiple={multiple}
         onChange={(e) => {
           const files = Array.from(e.target.files ?? []);
-          for (const file of files) onFile(file);
+          if (onFiles && files.length) onFiles(files);
+          else if (onFile) for (const file of files) onFile(file);
           e.target.value = '';
         }}
       />
@@ -458,24 +467,32 @@ export function Modal({
   title,
   onClose,
   children,
+  pending = false,
 }: {
   title: string;
   onClose: () => void;
   children: ReactNode;
+  pending?: boolean;
 }) {
   const t = useStrings();
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
+  const [submitted, setSubmitted] = useState(false);
   useEffect(() => {
-    ref.current?.showModal();
-  }, []);
+    if (pending || submitted) ref.current?.close();
+    else ref.current?.showModal();
+  }, [pending, submitted]);
   return (
     <dialog ref={ref} onCancel={onClose} aria-labelledby={id} className="modal">
       <div className="row between">
         <h2 id={id}>{title}</h2>
         <button type="button" className="icon-button" onClick={onClose} aria-label={t.close} />
       </div>
-      {children}
+      <ModalSubmissionContext.Provider
+        value={{ hide: () => setSubmitted(true), show: () => setSubmitted(false), close: onClose }}
+      >
+        {children}
+      </ModalSubmissionContext.Provider>
     </dialog>
   );
 }

@@ -9,6 +9,7 @@ export function ProviderWorks({ type, id }: { type: 'photographer' | 'studio'; i
   const t = useStrings();
   const query = useInfiniteQuery({
     queryKey: ['api', 'provider-photos', type, id],
+    staleTime: 30_000,
     initialPageParam: 1,
     queryFn: ({ pageParam, signal }) => {
       const params = new URLSearchParams({

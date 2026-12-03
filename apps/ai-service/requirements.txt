@@ -1,2 +1,5 @@
 fastapi>=0.115,<1
 uvicorn[standard]>=0.32,<1
+torch>=2.6,<3
+transformers==4.51.3
+sentencepiece>=0.2,<1

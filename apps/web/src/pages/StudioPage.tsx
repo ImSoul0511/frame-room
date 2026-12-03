@@ -4,7 +4,6 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   lookupEmailSchema,
   type CatalogService,
-  type Service,
   type Booking,
   type OwnPhotographer,
 } from '@frameroom/shared';
@@ -21,16 +20,17 @@ import {
   Field,
   Form,
   Modal,
-  NumberField,
   PageHeading,
   QueryState,
   Select,
 } from '../components/ui';
 import { PhotographerForm, ServiceForm } from '../features/catalog/ProviderForms';
+import { AddOnEditor } from '../features/catalog/ServiceAddOnEditor';
 import { GenreChoices } from '../features/catalog/GenreChoices';
 import { ProvinceSelect } from '../features/catalog/ProvinceSelect';
 import { AvailabilitySetting } from '../features/booking/Availability';
 import { AccountLookup } from '../components/AccountLookup';
+import { openChat, useTeamConversations } from '../features/messaging/inbox-data';
 
 export function StudioPage() {
   const t = useStrings();
@@ -165,14 +165,48 @@ export function StudioDetailPage() {
   return (
     <>
       <PageHeading title={studio.name} subtitle={`${studio.city} · ${t.studio.subtitle}`} />
+      <StudioTeamChat key={studio.id} studioId={studio.id} />
       {studio.role === 'manager' ? (
-        <StudioManager studio={studio} />
+        <StudioManager key={studio.id} studio={studio} />
       ) : (
-        <p>
-          {t.studio.member} · <Link to="/bookings">{t.booking.title}</Link>
-        </p>
+        <StudioMember key={studio.id} studioId={studio.id} />
       )}
     </>
+  );
+}
+
+function StudioTeamChat({ studioId }: { studioId: string }) {
+  const t = useStrings();
+  const groups = useTeamConversations();
+  const group = groups.data?.find((conversation) => conversation.studioId === studioId);
+  if (!group) return <QueryState query={groups} empty emptyMessage={t.messaging.noStudioGroup} />;
+  return (
+    <div className="studio-team-chat">
+      <Action secondary onClick={() => openChat({ id: group.id, kind: 'studio_team' })}>
+        {t.messaging.openWorkGroup}
+      </Action>
+    </div>
+  );
+}
+
+function StudioMember({ studioId }: { studioId: string }) {
+  const t = useStrings();
+  const { session } = useAuth();
+  const navigate = useNavigate();
+  const leave = useTask(async () => {
+    await api(`/v1/studios/${studioId}/members/${session!.user.id}`, { method: 'DELETE' });
+    navigate('/studio');
+  });
+  return (
+    <section className="panel">
+      <Link className="button-link" to="/bookings">
+        {t.booking.title}
+      </Link>
+      <Action secondary pending={leave.isPending} onClick={() => leave.mutate()}>
+        {t.studio.leave}
+      </Action>
+      <Feedback error={leave.error} />
+    </section>
   );
 }
 function StudioManager({ studio }: { studio: Studio }) {
@@ -219,12 +253,10 @@ function StudioManager({ studio }: { studio: Studio }) {
       ? patch(`/v1/studios/${studio.id}/members/${v.id}`, { role: v.role })
       : api(`/v1/studios/${studio.id}/members/${v.id}`, { method: 'DELETE' }),
   );
-  const leave = useTask(
-    async () => {
-      await api(`/v1/studios/${studio.id}/members/${session!.user.id}`, { method: 'DELETE' });
-    },
-    { onMutate: () => nav('/studio') },
-  );
+  const leave = useTask(async () => {
+    await api(`/v1/studios/${studio.id}/members/${session!.user.id}`, { method: 'DELETE' });
+    nav('/studio');
+  });
   const removalBlocked =
     change.error instanceof RequestError &&
     ['active_booking_assignments', 'active_assignment'].includes(change.error.reason);
@@ -283,27 +315,38 @@ function StudioManager({ studio }: { studio: Studio }) {
         <div className="two-col">
           <section className="panel">
             <h2>{t.studio.team}</h2>
-            <p className="muted">{t.workspaceUi.managerShootHint}</p>
+            {selfMember?.role === 'manager' ? (
+              <div className="studio-role-summary">
+                <h3>{t.workspaceUi.managerRoleTitle}</h3>
+                <p className="muted">
+                  {selfMember.photographerId
+                    ? t.workspaceUi.managerPhotographerReady
+                    : t.workspaceUi.managerPhotographerMissing}
+                </p>
+                {!selfMember.photographerId ? (
+                  <Action
+                    secondary
+                    onClick={() => {
+                      change.reset();
+                      leave.reset();
+                      setCreatingPhotographer(true);
+                    }}
+                  >
+                    {t.workspaceUi.createPhotographerProfile}
+                  </Action>
+                ) : null}
+              </div>
+            ) : null}
             <QueryState query={team} />
-            {selfMember && !selfMember.photographerId && (
-              <Action
-                secondary
-                onClick={() => {
-                  change.reset();
-                  leave.reset();
-                  setCreatingPhotographer(true);
-                }}
-              >
-                {t.workspaceUi.createPhotographerProfile}
-              </Action>
-            )}
             {team.data?.map((m) => (
               <div className="member-row" key={m.userId}>
                 <div>
                   <strong>{m.displayName}</strong>
                   <small>
-                    @{m.userName} · {t.studio[m.role === 'manager' ? 'manager' : 'member']}
-                    {m.role === 'manager' && m.photographerId ? ` · ${t.studio.member}` : ''}
+                    @{m.userName} ·{' '}
+                    {m.role === 'manager' && m.photographerId
+                      ? t.workspaceUi.managerAndPhotographer
+                      : t.studio[m.role === 'manager' ? 'manager' : 'member']}
                   </small>
                 </div>
                 <div className="row wrap">
@@ -433,7 +476,7 @@ function StudioManager({ studio }: { studio: Studio }) {
       ) : null}
       {creatingPhotographer && !selfMember?.photographerId && (
         <Modal
-          title={t.workspaceUi.createPhotographerProfile}
+          title={t.workspaceUi.photographerProfileTitle}
           onClose={() => setCreatingPhotographer(false)}
         >
           <PhotographerForm />
@@ -449,26 +492,41 @@ function StudioManager({ studio }: { studio: Studio }) {
           >
             {t.studio.newService}
           </Action>
-          {services.data
-            ?.filter((s) => s.studioId === studio.id)
-            .map((s) => (
-              <article className="list-row" key={s.id}>
-                <div>
-                  <h3>{s.name}</h3>
-                  <p>{currency(s.price)}</p>
-                </div>
-                <Action
-                  secondary
-                  onClick={() => {
-                    setEditing(s);
-                    setModal('service');
-                  }}
-                >
-                  {t.save}
-                </Action>
-              </article>
-            ))}
-          <AddOnForm services={services.data?.filter((s) => s.studioId === studio.id) ?? []} />
+          <QueryState
+            query={services}
+            empty={services.data?.filter((service) => service.studioId === studio.id).length === 0}
+          />
+          <div className="owned-service-grid studio-service-grid">
+            {services.data
+              ?.filter((s) => s.studioId === studio.id)
+              .map((s) => (
+                <article className="owned-service-card" key={s.id}>
+                  <div className="owned-service-card-heading">
+                    <h3>{s.name}</h3>
+                    <Action
+                      secondary
+                      onClick={() => {
+                        setEditing(s);
+                        setModal('service');
+                      }}
+                    >
+                      {t.workspaceUi.edit}
+                    </Action>
+                  </div>
+                  {s.description ? <p>{s.description}</p> : null}
+                  <div className="owned-service-details">
+                    <strong>{currency(s.price)}</strong>
+                    <span>
+                      {t.studio.duration}: {s.durationMinutes}
+                    </span>
+                  </div>
+                  <div className="service-add-ons">
+                    <h3>{t.studio.addOn}</h3>
+                    <AddOnEditor serviceId={s.id} />
+                  </div>
+                </article>
+              ))}
+          </div>
         </>
       ) : null}
       {tab === 'resources' ? (
@@ -488,7 +546,11 @@ function StudioManager({ studio }: { studio: Studio }) {
           <ServiceForm studioId={studio.id} initial={editing} onDone={() => setModal(null)} />
         </Modal>
       ) : modal === 'resource' ? (
-        <Modal title={t.studio.newResource} onClose={() => setModal(null)}>
+        <Modal
+          title={t.studio.newResource}
+          pending={resource.isPending}
+          onClose={() => setModal(null)}
+        >
           <Form onSubmit={() => resource.mutate()}>
             <Field label={t.studio.resources} value={resourceName} onChange={setResourceName} />
             <Select label={t.studio.resources} value={resourceType} onChange={setResourceType}>
@@ -526,116 +588,6 @@ function ResourceToggle({ resource: r }: { resource: Resource }) {
         {r.isActive ? t.studio.active : t.studio.inactive}
       </Action>
       <Feedback error={task.error} />
-    </>
-  );
-}
-export function AddOnForm({ services }: { services: Service[] }) {
-  const t = useStrings();
-  const [selectedId, setSelectedId] = useState('');
-  const id = services.some((service) => service.id === selectedId)
-    ? selectedId
-    : (services[0]?.id ?? '');
-  return (
-    <section className="panel">
-      <h2>{t.studio.addOn}</h2>
-      <Select label={t.booking.service} value={id} onChange={setSelectedId}>
-        <option value="">—</option>
-        {services.map((service) => (
-          <option key={service.id} value={service.id}>
-            {service.name}
-          </option>
-        ))}
-      </Select>
-      {id ? <AddOnEditor key={id} serviceId={id} /> : null}
-    </section>
-  );
-}
-
-type AddOn = {
-  id: string;
-  name: string;
-  price: number;
-  description: string;
-  isActive: boolean;
-};
-
-export function AddOnEditor({ serviceId }: { serviceId: string }) {
-  const t = useStrings();
-  const list = useApi<AddOn[]>(`/v1/me/services/${serviceId}/add-ons`);
-  const [editing, setEditing] = useState<string | null>(null);
-  const [name, setName] = useState('');
-  const [price, setPrice] = useState(0);
-  const [description, setDescription] = useState('');
-  const [isActive, setIsActive] = useState(true);
-  const reset = () => {
-    setEditing(null);
-    setName('');
-    setPrice(0);
-    setDescription('');
-    setIsActive(true);
-  };
-  const task = useTask(async () => {
-    const body = { name, price, description, isActive };
-    if (editing) await patch(`/v1/services/${serviceId}/add-ons/${editing}`, body);
-    else await post(`/v1/services/${serviceId}/add-ons`, body);
-    reset();
-  });
-  return (
-    <>
-      <QueryState query={list} empty={list.data?.length === 0} />
-      {list.data?.map((item) => (
-        <article className="list-row" key={item.id}>
-          <div className="row between wrap">
-            <div>
-              <strong>{item.name}</strong>
-              <p>
-                {currency(item.price)} · {item.isActive ? t.studio.active : t.studio.inactive}
-              </p>
-              {item.description ? <p>{item.description}</p> : null}
-            </div>
-            <Action
-              secondary
-              disabled={task.isPending}
-              onClick={() => {
-                task.reset();
-                setEditing(item.id);
-                setName(item.name);
-                setPrice(item.price);
-                setDescription(item.description);
-                setIsActive(item.isActive);
-              }}
-            >
-              {t.workspaceUi.edit}
-            </Action>
-          </div>
-        </article>
-      ))}
-      <Form onSubmit={() => task.mutate()}>
-        <Field label={t.studio.addOnName} value={name} onChange={setName} />
-        <NumberField label={t.studio.price} value={price} onChange={setPrice} min={0} />
-        <Area label={t.studio.addOnDescription} value={description} onChange={setDescription} />
-        <Select
-          label={t.studio.addOnStatus}
-          value={isActive ? 'active' : 'inactive'}
-          onChange={(value) => setIsActive(value === 'active')}
-        >
-          <option value="active">{t.studio.active}</option>
-          <option value="inactive">{t.studio.inactive}</option>
-        </Select>
-        <Feedback error={task.error} success={task.isSuccess ? t.saved : null} />
-        <Action
-          type="submit"
-          pending={task.isPending}
-          disabled={!name.trim() || !Number.isInteger(price) || price < 0}
-        >
-          {editing ? t.save : t.studio.addAddOn}
-        </Action>
-        {editing ? (
-          <Action secondary disabled={task.isPending} onClick={reset}>
-            {t.cancel}
-          </Action>
-        ) : null}
-      </Form>
     </>
   );
 }

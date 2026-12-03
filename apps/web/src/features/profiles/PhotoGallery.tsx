@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Modal } from '../../components/ui';
 import { useStrings } from '../../lib/i18n';
 import { ReportButton } from '../../pages/SettingsPage';
-import { MediaCard } from '../catalog/MediaCard';
+import { PhotoDiscoveryGrid } from '../catalog/PhotoDiscoveryGrid';
 import type { Image, Portfolio, Tag } from '../../lib/types';
 import { ImageTagsEditor } from '../catalog/ImageTagsEditor';
 
@@ -23,19 +23,11 @@ export function PhotoGallery({
   const next = () => setSelected((value) => (value === null ? null : (value + 1) % photos.length));
   return (
     <>
-      <div className="media-grid">
-        {photos.map((photo, index) => (
-          <MediaCard
-            key={photo.id}
-            portfolio={portfolio}
-            image={photo.url}
-            description={photo.caption}
-            onOpen={editTags ? () => setSelected(index) : undefined}
-            photoId={editTags ? undefined : photo.id}
-            edit={Boolean(editTags)}
-          />
-        ))}
-      </div>
+      <PhotoDiscoveryGrid
+        className="album-photo-grid"
+        photos={photos.map((photo) => ({ ...photo, portfolioId: portfolio.id }))}
+        onOpenPhoto={editTags ? setSelected : undefined}
+      />
       {current ? (
         <Modal title={t.profileUi.gallery} onClose={() => setSelected(null)}>
           <div

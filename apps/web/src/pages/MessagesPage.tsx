@@ -1,22 +1,42 @@
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
+import { QueryState } from '../components/ui';
 import { useAuth } from '../lib/auth';
+import { useApi } from '../lib/hooks';
 import { Inbox } from '../features/messaging/Inbox';
-import { inboxUrl, useInbox } from '../features/messaging/inbox-data';
+import { inboxUrl, useInbox, type InboxSelection } from '../features/messaging/inbox-data';
+import type { Conversation } from '../features/messaging/types';
 
 export function MessagesPage() {
-  const { session } = useAuth();
-  const threads = useInbox(Boolean(session));
   const [params] = useSearchParams();
-  const navigate = useNavigate();
-  const inProject = params.has('room') || params.get('tab') === 'projects';
+  if (params.get('project')) return <ProjectMessageRedirect projectId={params.get('project')!} />;
+  const tab = params.get('tab');
   return (
-    <Inbox
-      threads={threads}
+    <DirectInbox
       selection={{
-        kind: inProject ? 'project' : 'direct',
-        id: params.get(inProject ? 'room' : 'conversation') ?? undefined,
+        id: params.get('room') ?? params.get('conversation') ?? undefined,
+        kind: params.has('room') ? 'project' : undefined,
+        tab: tab === 'team' || tab === 'projects' ? 'work' : 'personal',
+        showWorkList: params.get('view') === 'list',
       }}
-      onSelect={(next) => navigate(inboxUrl(next))}
     />
   );
+}
+
+function DirectInbox({ selection }: { selection: InboxSelection }) {
+  const { session } = useAuth();
+  const list = useInbox(Boolean(session), selection);
+  const navigate = useNavigate();
+  return (
+    <Inbox
+      list={list}
+      selection={selection}
+      onSelect={(next, options) => navigate(inboxUrl(next), options)}
+    />
+  );
+}
+
+function ProjectMessageRedirect({ projectId }: { projectId: string }) {
+  const thread = useApi<Conversation[]>(`/v1/project-conversations?project=${projectId}`);
+  if (!thread.data) return <QueryState query={thread} />;
+  return <Navigate replace to={inboxUrl({ id: thread.data[0]?.id, kind: 'project' })} />;
 }

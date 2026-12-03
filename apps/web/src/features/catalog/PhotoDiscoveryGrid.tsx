@@ -8,13 +8,44 @@ export interface DiscoveryPhoto {
   portfolioId: string;
   caption: string;
   url: string;
+  thumbnailUrl?: string;
   width?: number | null;
   height?: number | null;
   ownerName?: string | null;
   tags: Tag[];
 }
 
-export function PhotoDiscoveryGrid({ photos }: { photos: DiscoveryPhoto[] }) {
+type GridPhoto = Omit<DiscoveryPhoto, 'tags'>;
+
+function PhotoGridImage({ photo, label }: { photo: GridPhoto; label: string }) {
+  const t = useStrings();
+  const [failedSrc, setFailedSrc] = useState<string>();
+  const src =
+    photo.thumbnailUrl && photo.thumbnailUrl !== failedSrc ? photo.thumbnailUrl : photo.url;
+  return src && failedSrc !== photo.url ? (
+    <img
+      src={src}
+      alt={label}
+      loading="lazy"
+      decoding="async"
+      width={photo.width || undefined}
+      height={photo.height || undefined}
+      onError={() => setFailedSrc(src)}
+    />
+  ) : (
+    <span className="image-unavailable">{t.discovery.noImage}</span>
+  );
+}
+
+export function PhotoDiscoveryGrid({
+  photos,
+  className,
+  onOpenPhoto,
+}: {
+  photos: GridPhoto[];
+  className?: string;
+  onOpenPhoto?: (index: number) => void;
+}) {
   const t = useStrings();
   const [params] = useSearchParams();
   const project = params.get('project');
@@ -68,28 +99,38 @@ export function PhotoDiscoveryGrid({ photos }: { photos: DiscoveryPhoto[] }) {
   });
   const height = Math.max(0, ...bottoms) - (photos.length ? layout.gap : 0);
   return (
-    <>
-      <div className="discovery-photo-grid" ref={grid} style={{ height }}>
-        {photos.map((photo, index) => (
-          <Link
-            className="discovery-photo"
-            key={photo.id}
-            style={positions[index]}
-            to={`/portfolios/${photo.portfolioId}/photos/${photo.id}${project ? `?project=${encodeURIComponent(project)}` : ''}`}
-            aria-label={photo.caption || t.profileUi.photo}
-          >
-            <img
-              src={photo.url}
-              alt={photo.caption || t.profileUi.photo}
-              loading="lazy"
-              decoding="async"
-              width={photo.width || undefined}
-              height={photo.height || undefined}
-            />
+    <div
+      className={className ? `discovery-photo-grid ${className}` : 'discovery-photo-grid'}
+      ref={grid}
+      style={{ height }}
+    >
+      {photos.map((photo, index) => {
+        const label = photo.caption || t.profileUi.photo;
+        const tileProps = {
+          className: 'discovery-photo',
+          style: positions[index],
+          'aria-label': label,
+        };
+        const content = (
+          <>
+            <PhotoGridImage key={photo.thumbnailUrl ?? photo.url} photo={photo} label={label} />
             <span className="discovery-photo-caption">{photo.caption || photo.ownerName}</span>
+          </>
+        );
+        return onOpenPhoto ? (
+          <button key={photo.id} type="button" {...tileProps} onClick={() => onOpenPhoto(index)}>
+            {content}
+          </button>
+        ) : (
+          <Link
+            key={photo.id}
+            {...tileProps}
+            to={`/portfolios/${photo.portfolioId}/photos/${photo.id}${project ? `?project=${encodeURIComponent(project)}` : ''}`}
+          >
+            {content}
           </Link>
-        ))}
-      </div>
-    </>
+        );
+      })}
+    </div>
   );
 }

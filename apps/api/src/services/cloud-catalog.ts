@@ -10,6 +10,7 @@ import {
 import type { ApiEnv } from '../config/env.js';
 import { ApiError } from '../lib/errors.js';
 import { provinceNames } from '../lib/provinces.js';
+import type { PhotoSearchArgs } from './photo-search.js';
 import { normalizeRow } from '../repositories/database.js';
 import type {
   ExploreQuery,
@@ -27,7 +28,12 @@ import {
   serviceDetailSchema,
   tagSchema,
 } from '../schemas/catalog.js';
-import { buildPublicPortfolioImageUrl, singleDisplayNameMatch } from './catalog.js';
+import {
+  buildPublicPortfolioImageUrl,
+  buildPublicPortfolioThumbnailUrl,
+  mapRankedPhoto,
+  singleDisplayNameMatch,
+} from './catalog.js';
 
 const portfolioPreviewSchema = publicPortfolioSchema.extend({
   photographers: z.object({ displayName: z.string() }).nullish(),
@@ -106,11 +112,13 @@ export function createCloudCatalog(env: ApiEnv) {
     return {
       ...portfolio,
       ownerName: ownerName ?? photographers?.displayName ?? studios?.name ?? null,
-      coverUrl: buildPublicPortfolioImageUrl(
-        env.SUPABASE_URL,
-        images[0]?.storagePath,
-        env.API_PUBLIC_ORIGIN,
-      ),
+      coverUrl:
+        buildPublicPortfolioThumbnailUrl(env.API_PUBLIC_ORIGIN, images[0]?.storagePath) ??
+        buildPublicPortfolioImageUrl(
+          env.SUPABASE_URL,
+          images[0]?.storagePath,
+          env.API_PUBLIC_ORIGIN,
+        ),
       tags: [...new Map(tags.map((tag) => [tag.id, tag])).values()],
     };
   }
@@ -210,12 +218,26 @@ export function createCloudCatalog(env: ApiEnv) {
     if (type || !providers.length) {
       return providers.map((provider) => ({ ...provider, ...identities.get(provider.id) }));
     }
+    const studioIds = providers
+      .filter((provider) => provider.type === 'studio')
+      .map(({ id }) => id);
+    const ownerFilters = [
+      photographerIds.length ? `photographer_id.in.(${photographerIds.join(',')})` : '',
+      studioIds.length ? `studio_id.in.(${studioIds.join(',')})` : '',
+    ].filter(Boolean);
     const { data: portfolios, error: portfolioError } = await publicClient
       .from('portfolios')
-      .select('id,photographer_id,studio_id,portfolio_images(storage_path,sort_order,is_hidden)')
+      .select('photographer_id,studio_id,portfolio_images(storage_path)')
       .eq('status', 'published')
       .is('deleted_at', null)
-      .order('published_at', { ascending: false });
+      .or(ownerFilters.join(','))
+      .order('published_at', { ascending: false })
+      .order('id')
+      .eq('portfolio_images.is_hidden', false)
+      .order('sort_order', { referencedTable: 'portfolio_images' })
+      .order('created_at', { referencedTable: 'portfolio_images' })
+      .order('id', { referencedTable: 'portfolio_images' })
+      .limit(1, { referencedTable: 'portfolio_images' });
     check(portfolioError);
     return providers.map((provider) => {
       const portfolio = portfolios?.find((p) =>
@@ -223,17 +245,13 @@ export function createCloudCatalog(env: ApiEnv) {
           ? p.photographer_id === provider.id
           : p.studio_id === provider.id,
       );
-      const image = portfolio?.portfolio_images
-        .filter((image) => !image.is_hidden)
-        .sort((a, b) => a.sort_order - b.sort_order)[0];
+      const path = portfolio?.portfolio_images[0]?.storage_path;
       return {
         ...provider,
         ...identities.get(provider.id),
-        coverUrl: buildPublicPortfolioImageUrl(
-          env.SUPABASE_URL,
-          image?.storage_path,
-          env.API_PUBLIC_ORIGIN,
-        ),
+        coverUrl:
+          buildPublicPortfolioThumbnailUrl(env.API_PUBLIC_ORIGIN, path) ??
+          buildPublicPortfolioImageUrl(env.SUPABASE_URL, path, env.API_PUBLIC_ORIGIN),
       };
     });
   };
@@ -272,13 +290,20 @@ export function createCloudCatalog(env: ApiEnv) {
   return {
     list,
     profile,
+    async searchPhotos(args: PhotoSearchArgs) {
+      const { data, error } = await publicClient.rpc('search_portfolio_photos', args);
+      check(error);
+      return (data ?? []).map((row: unknown) =>
+        mapRankedPhoto(normalizeRow(row), env.SUPABASE_URL, env.API_PUBLIC_ORIGIN),
+      );
+    },
     async photos(query: PhotoListQuery) {
       const tags = [...(query.tags ?? []), ...(query.tag ? [query.tag] : [])];
       const matching = tags.length ? ',matches:image_tags!inner(tags!inner(slug,is_active))' : '';
       let request = publicClient
         .from('portfolio_images')
         .select(
-          `id,portfolio_id,width,height,caption,storage_path,created_at,portfolios!inner(title,description,genre,status,deleted_at,photographers(display_name,city),studios(name,city)),image_tags(tags(*))${matching}`,
+          `id,portfolio_id,width,height,caption,storage_path,portfolios!inner(photographers(display_name),studios(name)),image_tags(tags(*))${matching}`,
         )
         .eq('is_hidden', false)
         .eq('portfolios.status', 'published')
@@ -344,6 +369,7 @@ export function createCloudCatalog(env: ApiEnv) {
             row.storagePath,
             env.API_PUBLIC_ORIGIN,
           )!,
+          thumbnailUrl: buildPublicPortfolioThumbnailUrl(env.API_PUBLIC_ORIGIN, row.storagePath),
           ownerName: row.portfolios.photographers?.displayName ?? row.portfolios.studios?.name,
           tags: row.imageTags.flatMap((item) =>
             item.tags && item.tags.isActive !== false ? [item.tags] : [],
@@ -651,11 +677,13 @@ export function createCloudCatalog(env: ApiEnv) {
           previews: album.portfolio_images.map((photo) => ({
             id: photo.id,
             caption: photo.caption,
-            url: buildPublicPortfolioImageUrl(
-              env.SUPABASE_URL,
-              photo.storage_path,
-              env.API_PUBLIC_ORIGIN,
-            ),
+            url:
+              buildPublicPortfolioThumbnailUrl(env.API_PUBLIC_ORIGIN, photo.storage_path) ??
+              buildPublicPortfolioImageUrl(
+                env.SUPABASE_URL,
+                photo.storage_path,
+                env.API_PUBLIC_ORIGIN,
+              ),
           })),
         })),
         addOns,
@@ -689,21 +717,23 @@ export function createCloudCatalog(env: ApiEnv) {
       if (!portfolio) throw new ApiError(404, 'NOT_FOUND', 'portfolio_not_found');
       const providerType = portfolio.photographer_id ? 'photographer' : 'studio';
       const providerId = portfolio.photographer_id ?? portfolio.studio_id;
-      const provider = await publicClient
-        .from('providers')
-        .select('id,display_name')
-        .eq('id', providerId)
-        .eq('type', providerType)
-        .maybeSingle();
+      const [provider, images] = await Promise.all([
+        publicClient
+          .from('providers')
+          .select('id,display_name')
+          .eq('id', providerId)
+          .eq('type', providerType)
+          .maybeSingle(),
+        publicClient
+          .from('portfolio_images')
+          .select('*,image_tags(tags(*))')
+          .eq('portfolio_id', id)
+          .eq('is_hidden', false)
+          .order('sort_order')
+          .order('id'),
+      ]);
       check(provider.error);
       if (!provider.data) throw new ApiError(404, 'NOT_FOUND', 'portfolio_not_found');
-      const images = await publicClient
-        .from('portfolio_images')
-        .select('*,image_tags(tags(*))')
-        .eq('portfolio_id', id)
-        .eq('is_hidden', false)
-        .order('sort_order')
-        .order('id');
       check(images.error);
       const linksSchema = z.array(
         z.object({ tags: z.union([tagSchema, z.array(tagSchema)]).nullish() }),
@@ -722,6 +752,7 @@ export function createCloudCatalog(env: ApiEnv) {
             image.storage_path,
             env.API_PUBLIC_ORIGIN,
           ),
+          thumbnailUrl: buildPublicPortfolioThumbnailUrl(env.API_PUBLIC_ORIGIN, image.storage_path),
           tags: linksSchema
             .parse(normalizeRow(image.image_tags ?? []))
             .flatMap((link) =>

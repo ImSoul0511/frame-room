@@ -10,16 +10,14 @@ export function ChatLauncher() {
   const t = useStrings();
   const { session, profile, profileError, onboardingRequired } = useAuth();
   const ready = Boolean(session && profile && !profileError && !onboardingRequired);
-  const threads = useInbox(ready);
   const seen = useMessageReadState(session?.user.id);
   const [open, setOpen] = useState(false);
-  const [selection, setSelection] = useState<InboxSelection>({ kind: 'direct' });
+  const [selection, setSelection] = useState<InboxSelection>({});
+  const threads = useInbox(ready, selection);
   const launcher = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLElement>(null);
-  const unread = [threads.direct, threads.project].some((list) =>
-    list.data?.some(
-      (item) => item.latestIncomingMessageId && seen[item.id] !== item.latestIncomingMessageId,
-    ),
+  const unread = threads.data?.some(
+    (item) => item.latestIncomingMessageId && seen[item.id] !== item.latestIncomingMessageId,
   );
   const close = () => {
     setOpen(false);
@@ -27,7 +25,7 @@ export function ChatLauncher() {
   };
   useEffect(() => {
     const start = (event: Event) => {
-      setSelection({ kind: 'direct', id: (event as CustomEvent<string>).detail });
+      setSelection((event as CustomEvent<InboxSelection>).detail);
       setOpen(true);
       panel.current?.focus();
     };
@@ -62,6 +60,7 @@ export function ChatLauncher() {
                 className="chat-icon"
                 aria-label={t.messaging.expand}
                 title={t.messaging.expand}
+                onClick={close}
               >
                 <svg
                   width="18"
@@ -97,7 +96,13 @@ export function ChatLauncher() {
             </button>
           </header>
           {ready ? (
-            <Inbox compact threads={threads} selection={selection} onSelect={setSelection} />
+            <Inbox
+              compact
+              list={threads}
+              selection={selection}
+              onSelect={setSelection}
+              onOpenProject={close}
+            />
           ) : (
             <div className="chat-signin">
               <p>{t.messaging.signIn}</p>

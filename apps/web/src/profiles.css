@@ -76,10 +76,12 @@
 .photo-dropdown {
   position: fixed;
   inset: auto;
+  position-area: block-end span-inline-end;
+  position-try-fallbacks: flip-block;
   width: max-content;
   min-width: min(200px, calc(100vw - 16px));
   max-width: calc(100vw - 16px);
-  margin: 0;
+  margin: 4px 0 0;
   padding: 4px;
   border: 1px solid #d2c8d8;
   border-radius: 9px;
@@ -278,17 +280,14 @@
   min-height: 350px;
   margin-top: 24px;
   padding: 40px 24px;
-  border: 1px solid #ded8e8;
-  border-radius: 8px;
-  background: #f0ecf5;
   text-align: center;
 }
 .settings-avatar-card-photo {
   width: 148px;
   height: 148px;
-  border: 6px solid #fffaf5;
-  background: #dcd5e9;
-  color: #485b82;
+  border: 0;
+  background: var(--fr-surface);
+  color: inherit;
   font-size: 2.5rem;
 }
 .settings-avatar-card-name {

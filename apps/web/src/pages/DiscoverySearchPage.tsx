@@ -10,19 +10,10 @@ import { ProviderCard } from '../features/catalog/ProviderCard';
 import { ProvinceSelect } from '../features/catalog/ProvinceSelect';
 import { ProviderLookup } from '../features/catalog/ProviderLookup';
 import { api } from '../lib/api';
-import { useApi } from '../lib/hooks';
 import { useStrings } from '../lib/i18n';
-import type { Tag } from '../lib/types';
 import '../discovery.css';
 
 const PAGE_SIZE = 12;
-const normalize = (value: string) =>
-  value
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/đ/gi, 'd')
-    .toLowerCase()
-    .trim();
 
 export function DiscoverySearchPage() {
   const [params] = useSearchParams();
@@ -38,7 +29,8 @@ function DiscoverySearch() {
   const genre = params.get('genre') ?? '';
   const priceMax = params.get('priceMax') ?? '';
   const ratingMin = params.get('ratingMin') ?? '';
-  const sort = params.get('sort') ?? (mode === 'style' ? 'newest' : 'rating');
+  const sort =
+    params.get('sort') ?? (mode === 'style' ? (query ? 'relevance' : 'newest') : 'rating');
   const selectedTags = [
     ...new Set([...params.getAll('tag'), ...(params.get('tags') ?? '').split(',')].filter(Boolean)),
   ];
@@ -48,30 +40,21 @@ function DiscoverySearch() {
   const [draftPrice, setDraftPrice] = useState(priceMax);
   const [draftRating, setDraftRating] = useState(ratingMin);
   const [draftTags, setDraftTags] = useState(selectedTags);
-  const tags = useApi<Tag[]>('/v1/tags', mode === 'style');
-  const styleTags = (tags.data ?? []).filter((item) => item.category !== 'genre');
-  const matchingStyle = query
-    ? styleTags.find((item) =>
-        [item.name, item.nameVi ?? '', item.slug].some((name) =>
-          normalize(name).includes(normalize(query)),
-        ),
-      )
-    : undefined;
-  const activeTags = selectedTags.length ? selectedTags : matchingStyle ? [matchingStyle.slug] : [];
+  const activeTags = selectedTags;
   const results = useInfiniteQuery({
     queryKey: ['api', 'discovery-search', mode, query, city, genre, activeTags, sort],
-    enabled: mode === 'style' && tags.isSuccess,
+    enabled: mode === 'style',
+    staleTime: 30_000,
     initialPageParam: 1,
     queryFn: ({ pageParam, signal }) => {
-      if (mode === 'style' && query && !activeTags.length)
-        return Promise.resolve([] as DiscoveryPhoto[]);
       const queryParams = new URLSearchParams({
         page: String(pageParam),
         pageSize: String(PAGE_SIZE),
       });
       if (city) queryParams.set('city', city);
       if (genre) queryParams.set('genre', genre);
-      if (['newest', 'oldest', 'name'].includes(sort)) queryParams.set('sort', sort);
+      if (query) queryParams.set('q', query);
+      if (['relevance', 'newest', 'oldest', 'name'].includes(sort)) queryParams.set('sort', sort);
       if (activeTags.length === 1) queryParams.set('tag', activeTags[0]);
       else if (activeTags.length) queryParams.set('tags', activeTags.join(','));
       return api<DiscoveryPhoto[]>(`/v1/photos?${queryParams}`, { signal });
@@ -296,13 +279,14 @@ function DiscoverySearch() {
                 value={sort}
                 onChange={(value) => {
                   const next = new URLSearchParams(params);
-                  if (['price', 'newest', 'oldest', 'name'].includes(value))
+                  if (['relevance', 'newest', 'oldest', 'name'].includes(value))
                     next.set('sort', value);
                   else next.delete('sort');
                   setParams(next);
                 }}
               >
                 {[
+                  ...(query ? [['relevance', t.workspaceUi.photoRelevance]] : []),
                   ['newest', t.design.newest],
                   ['oldest', t.design.oldest],
                   ['name', t.discovery.name],
@@ -319,8 +303,7 @@ function DiscoverySearch() {
               {t.discovery.resultsFor} “{query}”
             </p>
           ) : null}
-          {mode === 'style' ? <QueryState query={tags} /> : null}
-          {mode !== 'style' || tags.isSuccess ? <QueryState query={activeQuery} /> : null}
+          <QueryState query={activeQuery} />
           {(mode === 'style' && results.isSuccess && !portfolios.length) ||
           (mode === 'photographers' && photographers.isSuccess && !people.length) ? (
             <p className="empty-state" role="status">

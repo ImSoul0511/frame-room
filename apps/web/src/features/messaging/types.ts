@@ -1,6 +1,8 @@
 export type Conversation = {
   id: string;
-  clientId: string;
+  clientId: string | null;
+  kind?: 'client' | 'studio_team';
+  title?: string;
   clientName: string;
   clientAvatarPath?: string | null;
   providerName: string;
@@ -9,6 +11,7 @@ export type Conversation = {
   photographerId: string | null;
   studioId: string | null;
   bookingId?: string;
+  projectId?: string;
   projectTitle?: string;
   roomStatus?: 'open' | 'closed';
 };

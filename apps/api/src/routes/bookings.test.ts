@@ -510,6 +510,86 @@ describe('booking transitions and schedule (105b)', () => {
     await app.close();
   });
 
+  it.each(['photographer', 'studio'] as const)(
+    'accepts a client invitation for a %s without a separate brief approval or resource selection',
+    async (provider) => {
+      const { app, tx } = createTestApp();
+      const briefId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+      const studioId = provider === 'studio' ? RESOURCE_ID : null;
+      const booking = {
+        ...SAMPLE_BOOKING,
+        studioId,
+        photographerId: studioId ? null : PHOTOGRAPHER_ID,
+        assignedPhotographerId: studioId ? null : PHOTOGRAPHER_ID,
+      };
+      const brief = {
+        id: briefId,
+        version: 1,
+        latestVersion: 1,
+        status: 'open',
+        clientApproved: true,
+        providerApproved: false,
+      };
+      vi.mocked(access.booking).mockResolvedValue(booking);
+      tx.optional.mockResolvedValueOnce(brief);
+      tx.one
+        .mockResolvedValueOnce(brief)
+        .mockResolvedValueOnce({ ...brief, providerApproved: true });
+      if (studioId) {
+        tx.one.mockResolvedValueOnce({ id: studioId }).mockResolvedValueOnce({
+          ...booking,
+          assignedPhotographerId: PHOTOGRAPHER_ID,
+          version: 2,
+        });
+        tx.optional.mockResolvedValueOnce({ ready: true });
+        tx.rows.mockResolvedValueOnce([
+          { id: PHOTOGRAPHER_ID, isAvailable: true, isAssigned: false },
+        ]);
+      }
+      const confirmationVersion = studioId ? 2 : 1;
+      tx.one.mockResolvedValueOnce({
+        ...booking,
+        status: 'confirmed',
+        version: confirmationVersion + 1,
+      });
+
+      const res = await app.inject({
+        method: 'POST',
+        url: `/v1/bookings/${BOOKING_ID}/accept`,
+        headers: { authorization: 'Bearer provider-token' },
+        payload: { version: 1, briefId, ...(studioId && { photographerIds: [PHOTOGRAPHER_ID] }) },
+      });
+
+      expect(res.statusCode).toBe(200);
+      expect(res.json().data.status).toBe('confirmed');
+      expect(tx.one).toHaveBeenCalledWith(expect.stringContaining('update brief_versions set'), [
+        briefId,
+        false,
+      ]);
+      expect(tx.one).toHaveBeenCalledWith(
+        'select * from public.frameroom_transition($1,$2,$3,$4,$5,$6,$7,$8)',
+        [BOOKING_ID, 'confirmed', confirmationVersion, '', null, null, null, []],
+      );
+      await app.close();
+    },
+  );
+
+  it('requires the provider to accept the same brief that was reviewed', async () => {
+    const { app, tx } = createTestApp();
+    vi.mocked(access.booking).mockResolvedValue(SAMPLE_BOOKING);
+    tx.optional.mockResolvedValueOnce({ id: 'old-brief', clientApproved: true, status: 'open' });
+    const res = await app.inject({
+      method: 'POST',
+      url: `/v1/bookings/${BOOKING_ID}/accept`,
+      headers: { authorization: 'Bearer provider-token' },
+      payload: { version: 1, briefId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' },
+    });
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error.details[0]?.reason).toBe('stale_brief');
+    expect(tx.one).not.toHaveBeenCalled();
+    await app.close();
+  });
+
   it('reschedules booking with 200 and rejects invalid time intervals with 400', async () => {
     const { app, tx } = createTestApp();
 

@@ -226,17 +226,21 @@ describe('shoot room collaboration (106a)', () => {
   it('creates and updates milestones in an open shoot room', async () => {
     const app = createTestApp();
 
-    queue.push(...roomAccess(), {
-      kind: 'one',
-      value: {
-        id: MILESTONE_ID,
-        roomId: ROOM_ID,
-        title: 'Wardrobe fitting',
-        dueAt: '2026-11-21T10:00:00.000Z',
-        status: 'todo',
-        createdBy: PROVIDER_ID,
+    queue.push(
+      ...roomAccess(),
+      { kind: 'one', value: { allowed: true } },
+      {
+        kind: 'one',
+        value: {
+          id: MILESTONE_ID,
+          roomId: ROOM_ID,
+          title: 'Wardrobe fitting',
+          dueAt: '2026-11-21T10:00:00.000Z',
+          status: 'todo',
+          createdBy: PROVIDER_ID,
+        },
       },
-    });
+    );
 
     const createRes = await app.inject({
       method: 'POST',
@@ -247,25 +251,48 @@ describe('shoot room collaboration (106a)', () => {
     expect(createRes.statusCode).toBe(201);
     expect(createRes.json().data.status).toBe('todo');
 
-    queue.push(...roomAccess(), {
-      kind: 'one',
-      value: {
-        id: MILESTONE_ID,
-        roomId: ROOM_ID,
-        title: 'Wardrobe fitting',
-        status: 'done',
+    queue.push(
+      ...roomAccess(),
+      { kind: 'one', value: { allowed: true } },
+      {
+        kind: 'one',
+        value: {
+          id: MILESTONE_ID,
+          roomId: ROOM_ID,
+          title: 'Wardrobe fitting',
+          status: 'done',
+        },
       },
-    });
+    );
 
     const patchRes = await app.inject({
       method: 'PATCH',
       url: `/v1/shoot-rooms/${ROOM_ID}/milestones/${MILESTONE_ID}`,
-      headers: { authorization: 'Bearer client' },
+      headers: { authorization: 'Bearer provider' },
       payload: { status: 'done' },
     });
     expect(patchRes.statusCode).toBe(200);
     expect(patchRes.json().data.status).toBe('done');
   });
+
+  it.each(['POST', 'PATCH'] as const)(
+    'rejects customer %s requests for work milestones',
+    async (method) => {
+      const app = createTestApp();
+      queue.push(...roomAccess(), { kind: 'one', value: { allowed: false } });
+      const res = await app.inject({
+        method,
+        url: `/v1/shoot-rooms/${ROOM_ID}/milestones${method === 'PATCH' ? `/${MILESTONE_ID}` : ''}`,
+        headers: { authorization: 'Bearer client' },
+        payload:
+          method === 'POST' ? { title: 'Client-assigned work', dueAt: null } : { status: 'done' },
+      });
+      expect(res.statusCode).toBe(403);
+      expect(
+        executedSql.some(({ sql }) => /(?:insert into|update) room_milestones/.test(sql)),
+      ).toBe(false);
+    },
+  );
 
   it('requires counterparty approval for decisions and prevents self-approval or double resolution', async () => {
     const app = createTestApp();
@@ -359,7 +386,7 @@ describe('gallery proofing and selections (106b)', () => {
       { kind: 'one', value: { allowed: true } },
       { kind: 'one', value: { id: GALLERY_ID } },
       {
-        kind: 'one',
+        kind: 'optional',
         value: {
           id: IMAGE_1_ID,
           galleryId: GALLERY_ID,

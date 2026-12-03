@@ -29,9 +29,6 @@ export function MessageBubble({
       <article className="messenger-system-message">
         <time dateTime={message.createdAt}>{dateTime(message.createdAt)}</time>
         <p>{t.statuses[message.text as keyof typeof t.statuses] ?? message.text}</p>
-        {message.bookingId ? (
-          <Link to={`/bookings/${message.bookingId}`}>{t.booking.title}</Link>
-        ) : null}
       </article>
     );
   }

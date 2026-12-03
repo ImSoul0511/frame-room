@@ -79,33 +79,6 @@ export function PhotoEditButton({
     },
     [source],
   );
-  useEffect(() => {
-    const popup = menu.current;
-    const button = trigger.current;
-    if (!popup || !button) return;
-    const place = () => {
-      if (!popup.matches(':popover-open')) return;
-      const rect = button.getBoundingClientRect();
-      if (rect.bottom < 0 || rect.top > window.innerHeight) {
-        popup.hidePopover();
-        return;
-      }
-      popup.style.left =
-        Math.max(8, Math.min(rect.left, window.innerWidth - popup.offsetWidth - 8)) + 'px';
-      popup.style.top =
-        (rect.bottom + popup.offsetHeight + 8 <= window.innerHeight
-          ? rect.bottom + 4
-          : Math.max(8, rect.top - popup.offsetHeight - 4)) + 'px';
-    };
-    popup.addEventListener('toggle', place);
-    window.addEventListener('resize', place);
-    window.addEventListener('scroll', place, true);
-    return () => {
-      popup.removeEventListener('toggle', place);
-      window.removeEventListener('resize', place);
-      window.removeEventListener('scroll', place, true);
-    };
-  }, []);
   const close = () => {
     setViewing(false);
     setSource('');

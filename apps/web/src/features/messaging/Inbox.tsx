@@ -1,11 +1,13 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { Link } from 'react-router-dom';
+import type { CreativeProject } from '@frameroom/shared';
 import { QueryState } from '../../components/ui';
 import { UserAvatar } from '../../components/UserAvatar';
 import { useAuth } from '../../lib/auth';
+import { useApi } from '../../lib/hooks';
 import { useStrings } from '../../lib/i18n';
 import { useMessageReadState } from './readState';
-import { inboxUrl, type InboxSelection, type useInbox } from './inbox-data';
+import { conversationKind, inboxUrl, type InboxSelection, type useInbox } from './inbox-data';
 import './messaging.css';
 
 const Thread = lazy(() =>
@@ -15,23 +17,56 @@ const Thread = lazy(() =>
 );
 
 export function Inbox({
-  threads,
+  list,
   selection,
   onSelect,
+  onOpenProject,
   compact = false,
 }: {
-  threads: ReturnType<typeof useInbox>;
+  list: ReturnType<typeof useInbox>;
   selection: InboxSelection;
-  onSelect: (next: InboxSelection) => void;
+  onSelect: (selection: InboxSelection, options?: { replace: boolean }) => void;
+  onOpenProject?: () => void;
   compact?: boolean;
 }) {
   const t = useStrings();
   const { session, profile } = useAuth();
   const seen = useMessageReadState(session?.user.id);
+  const active = list.data.find((item) => item.id === selection.id);
+  const activeKind = active ? conversationKind(active) : selection.kind;
+  const tab =
+    activeKind === 'studio_team' || activeKind === 'project'
+      ? 'work'
+      : (selection.tab ?? 'personal');
+  const work = tab === 'work';
+  const entries = list.data.filter((item) => (conversationKind(item) !== 'client') === work);
+  const projects = useApi<Pick<CreativeProject, 'id' | 'title'>[]>(
+    '/v1/creative-projects',
+    Boolean(session && work),
+  );
+  const projectsWithRooms = new Set(entries.map((item) => item.projectId));
+  const workspaceLinks = work
+    ? (projects.data ?? []).filter((project) => !projectsWithRooms.has(project.id))
+    : [];
+  const isPending = list.isPending || (work && projects.isPending);
+  const hasError = Boolean(list.error || (work && projects.error));
+  const defaultTeamId =
+    work &&
+    !selection.id &&
+    !selection.showWorkList &&
+    !isPending &&
+    !hasError &&
+    workspaceLinks.length === 0 &&
+    entries.length === 1 &&
+    entries[0].kind === 'studio_team'
+      ? entries[0].id
+      : undefined;
+  useEffect(() => {
+    if (session && defaultTeamId) {
+      onSelect({ id: defaultTeamId, kind: 'studio_team' }, { replace: true });
+    }
+  }, [session, defaultTeamId, onSelect]);
   if (!session) return null;
-  const { kind, id } = selection;
-  const list = threads[kind];
-  const active = list.data?.find((item) => item.id === id);
   return (
     <div
       className={`messenger-layout ${active ? 'has-active-conversation' : ''} ${compact ? 'inbox-compact' : ''}`}
@@ -43,28 +78,37 @@ export function Inbox({
           </header>
         )}
         <div className="inbox-filters" role="group" aria-label={t.messaging.conversations}>
-          {(['direct', 'project'] as const).map((group) => (
+          {(['personal', 'work'] as const).map((option) => (
             <button
-              key={group}
+              key={option}
               type="button"
-              aria-pressed={kind === group}
-              onClick={() => onSelect({ kind: group })}
+              aria-pressed={tab === option}
+              onClick={() => onSelect({ tab: option })}
             >
-              {group === 'direct' ? t.messaging.direct : t.messaging.projects}
+              {option === 'personal' ? t.messaging.personal : t.messaging.workGroups}
             </button>
           ))}
         </div>
         <nav className="messenger-conversations" aria-label={t.messaging.conversations}>
           {list.isPending || list.error ? <QueryState query={list} /> : null}
-          {list.data?.length === 0 && (
+          {work && (projects.isPending || projects.error) ? <QueryState query={projects} /> : null}
+          {!isPending && !hasError && entries.length === 0 && workspaceLinks.length === 0 && (
             <p className="inbox-list-empty">
-              {kind === 'direct' ? t.messaging.noDirect : t.messaging.noProjects}
+              {work ? t.messaging.noWorkGroups : t.messaging.noDirect}
             </p>
           )}
-          {list.data?.map((entry) => {
+          {entries.map((entry) => {
             const isClient = entry.clientId === session.user.id;
-            const peer = isClient ? entry.providerName : entry.clientName;
-            const next = { kind, id: entry.id };
+            const peer =
+              entry.kind === 'studio_team'
+                ? (entry.title ?? entry.providerName)
+                : isClient
+                  ? entry.providerName
+                  : entry.clientName;
+            const next: InboxSelection = {
+              id: entry.id,
+              kind: conversationKind(entry),
+            };
             return (
               <Link
                 key={entry.id}
@@ -89,7 +133,9 @@ export function Inbox({
                 />
                 <span className="messenger-conversation-name">
                   {entry.projectTitle ?? peer}
-                  {entry.projectTitle && <small>{peer}</small>}
+                  {entry.projectTitle && (
+                    <small>{entry.studioId ? entry.providerName : peer}</small>
+                  )}
                 </span>
                 {entry.latestIncomingMessageId &&
                   seen[entry.id] !== entry.latestIncomingMessageId && (
@@ -98,6 +144,24 @@ export function Inbox({
               </Link>
             );
           })}
+          {!list.isPending &&
+            workspaceLinks.map((project) => (
+              <Link
+                key={project.id}
+                className="messenger-conversation"
+                to={`/projects/${project.id}`}
+                onClick={(event) => {
+                  if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey)
+                    onOpenProject?.();
+                }}
+              >
+                <UserAvatar name={project.title} className="messenger-avatar" />
+                <span className="messenger-conversation-name">
+                  {project.title}
+                  <small>{t.messaging.openProject}</small>
+                </span>
+              </Link>
+            ))}
         </nav>
       </aside>
       {active ? (
@@ -110,7 +174,7 @@ export function Inbox({
               profile?.displayName ?? session.user.email?.split('@')[0] ?? t.messaging.you
             }
             currentUserAvatarPath={profile?.avatarPath}
-            onBack={() => onSelect({ kind })}
+            onBack={() => onSelect({ tab, showWorkList: work })}
           />
         </Suspense>
       ) : (

@@ -22,6 +22,7 @@ import { PhotographerForm, ServiceForm } from '../features/catalog/ProviderForms
 import { ReportButton } from './SettingsPage';
 import { PhotoGallery } from '../features/profiles/PhotoGallery';
 import { TagPicker } from '../features/catalog/TagPicker';
+import { AddOnEditor } from '../features/catalog/ServiceAddOnEditor';
 
 export function PortfolioPage() {
   const t = useStrings();
@@ -85,6 +86,10 @@ export function PortfolioPage() {
                     <span>
                       {t.studio.duration}: {s.durationMinutes}
                     </span>
+                  </div>
+                  <div className="service-add-ons">
+                    <h4>{t.studio.addOn}</h4>
+                    <AddOnEditor serviceId={s.id} />
                   </div>
                   <Link
                     className="button-link"

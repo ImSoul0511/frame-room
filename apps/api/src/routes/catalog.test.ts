@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AUTH, bodyData, buildTestApp, closeTestApps } from '../../test/helpers/build-test-app.js';
+import { buildApp } from '../app.js';
+import { envSchema } from '../config/env.js';
 import * as repo from '../repositories/catalog.js';
 import * as profileRepo from '../repositories/profiles.js';
 import type {
@@ -961,6 +963,40 @@ describe('GET /v1/me/portfolios and GET /v1/portfolios', () => {
 });
 
 describe('GET /v1/photos', () => {
+  it('searches keywords and assigned tags with relevance when the encoder is absent', async () => {
+    vi.mocked(repo.searchDiscoveryPhotos).mockResolvedValue([
+      {
+        id: REVIEW_ID,
+        portfolioId: PORTFOLIO_ID,
+        width: 800,
+        height: 600,
+        caption: '',
+        storagePath: 'album/photo.webp',
+        ownerName: 'Mai',
+        tags: [TAG],
+      },
+    ]);
+    const app = await buildTestApp();
+    const q = 'chân dung ngược sáng';
+    const res = await app.inject(`/v1/photos?q=${encodeURIComponent(q)}&genre=portrait&tag=warm`);
+    expect(res.statusCode).toBe(200);
+    expect(bodyData(res)).toEqual([expect.objectContaining({ id: REVIEW_ID, tags: [TAG] })]);
+    expect(repo.searchDiscoveryPhotos).toHaveBeenCalledWith(expect.anything(), [
+      q,
+      null,
+      expect.stringContaining('siglip2'),
+      'portrait',
+      null,
+      ['warm'],
+      null,
+      null,
+      'relevance',
+      expect.any(Number),
+      0,
+    ]);
+    expect(repo.listDiscoveryPhotos).not.toHaveBeenCalled();
+  });
+
   it('returns individual photo IDs and their tags with filter and pagination parameters', async () => {
     vi.mocked(repo.listDiscoveryPhotos).mockResolvedValue([
       {
@@ -969,9 +1005,9 @@ describe('GET /v1/photos', () => {
         caption: 'Window light',
         url: 'photo.webp',
         ownerName: 'Mai',
+        tags: [TAG],
       },
     ]);
-    vi.mocked(repo.listTagsForImages).mockResolvedValue(new Map([[REVIEW_ID, [TAG]]]));
     const app = await buildTestApp();
     const res = await app.inject({
       method: 'GET',
@@ -981,6 +1017,7 @@ describe('GET /v1/photos', () => {
     expect(bodyData(res)).toEqual([
       expect.objectContaining({ id: REVIEW_ID, portfolioId: PORTFOLIO_ID, tags: [TAG] }),
     ]);
+    expect(repo.listTagsForImages).not.toHaveBeenCalled();
     expect(repo.listDiscoveryPhotos).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({
@@ -992,6 +1029,52 @@ describe('GET /v1/photos', () => {
         sort: 'oldest',
       }),
     );
+  });
+});
+
+describe('GET /v1/portfolio-media', () => {
+  it('checks visibility on the source photo before serving a thumbnail or falling back', async () => {
+    const image = 'RIFF0000WEBP';
+    const fetch = vi.fn(async (input: string | URL | Request) => {
+      const url = new URL(input instanceof Request ? input.url : input);
+      if (url.pathname.endsWith('/portfolio_images')) {
+        const path = url.searchParams.get('storage_path');
+        return Response.json(path === 'eq.album/hidden.webp' ? [] : [{ id: IMAGE_ID }]);
+      }
+      if (url.pathname.endsWith('/legacy_thumb.webp')) {
+        return Response.json({ statusCode: '404', message: 'Object not found' }, { status: 400 });
+      }
+      return new Response(image, { headers: { 'content-type': 'image/webp' } });
+    });
+    vi.stubGlobal('fetch', fetch);
+    const app = buildApp(
+      envSchema.parse({
+        LOG_LEVEL: 'silent',
+        SUPABASE_URL: 'https://cloud.example.test',
+        SUPABASE_ANON_KEY: 'public-test-key',
+        SUPABASE_SERVICE_ROLE_KEY: 'server-test-key',
+      }),
+    );
+    try {
+      const hidden = await app.inject('/v1/portfolio-media?size=thumb&path=album/hidden.webp');
+      expect(hidden.statusCode).toBe(404);
+      expect(fetch).toHaveBeenCalledTimes(1);
+
+      const preview = await app.inject('/v1/portfolio-media?size=thumb&path=album/visible.webp');
+      expect(preview.statusCode).toBe(200);
+      expect(preview.headers['content-type']).toBe('image/webp');
+      expect(fetch.mock.calls[2][0].toString()).toMatch(/\/visible_thumb\.webp$/);
+
+      const legacy = await app.inject('/v1/portfolio-media?size=thumb&path=album/legacy.webp');
+      expect(legacy.statusCode).toBe(200);
+      expect(legacy.body).toBe(image);
+      expect(fetch.mock.calls[4][0].toString()).toMatch(/\/legacy_thumb\.webp$/);
+      expect(fetch.mock.calls[5][0].toString()).toMatch(/\/legacy\.webp$/);
+      expect(fetch).toHaveBeenCalledTimes(6);
+    } finally {
+      await app.close();
+      vi.unstubAllGlobals();
+    }
   });
 });
 
@@ -1527,6 +1610,20 @@ describe('Studio member role updates and removal guards', () => {
 
     expect(res.statusCode).toBe(409);
     expect(res.body).toContain('active_booking_assignments');
+  });
+
+  it('allows a photographer member to leave their own studio', async () => {
+    vi.mocked(repo.isStudioManager).mockResolvedValue(false);
+    vi.mocked(repo.findStudioMemberRole).mockResolvedValue('photographer');
+    vi.mocked(repo.hasActiveStudioBookingAssignments).mockResolvedValue(false);
+    const app = await buildTestApp({ id: USER_ID, isVerified: true });
+    const res = await app.inject({
+      method: 'DELETE',
+      url: `/v1/studios/${STUDIO_ID}/members/${USER_ID}`,
+      headers: AUTH,
+    });
+    expect(res.statusCode).toBe(204);
+    expect(repo.deleteStudioMember).toHaveBeenCalledWith(expect.anything(), STUDIO_ID, USER_ID);
   });
 
   it('removes a member when guards pass and returns 204', async () => {

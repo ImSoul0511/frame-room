@@ -29,9 +29,14 @@ function GenreCollection({ genre }: { genre?: Genre }) {
   const [draft, setDraft] = useState('');
   const [keyword, setKeyword] = useState('');
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
-  const [sort, setSort] = useState('newest');
+  const [sortChoice, setSortChoice] = useState('');
+  const sort =
+    !keyword && sortChoice === 'relevance'
+      ? 'newest'
+      : sortChoice || (keyword ? 'relevance' : 'newest');
   const collection = useInfiniteQuery({
     queryKey: ['api', 'discovery-photos', keyword, genre, selectedTags, sort],
+    staleTime: 30_000,
     initialPageParam: 1,
     queryFn: ({ pageParam, signal }) => {
       const query = new URLSearchParams({
@@ -51,7 +56,7 @@ function GenreCollection({ genre }: { genre?: Genre }) {
     setSelectedTags([]);
     setDraft('');
     setKeyword('');
-    setSort('newest');
+    setSortChoice('');
   };
   return (
     <div className="explore-page photo-explore-page">
@@ -117,8 +122,9 @@ function GenreCollection({ genre }: { genre?: Genre }) {
             </Select>
           </div>
           <TagFilterDialog selected={selectedTags} onChange={setSelectedTags} />
-          <Select label={t.discovery.sort} value={sort} onChange={setSort}>
+          <Select label={t.discovery.sort} value={sort} onChange={setSortChoice}>
             <option value="newest">{t.design.newest}</option>
+            {keyword ? <option value="relevance">{t.workspaceUi.photoRelevance}</option> : null}
             <option value="oldest">{t.design.oldest}</option>
             <option value="name">{t.discovery.name}</option>
           </Select>

@@ -88,6 +88,7 @@ export function AvatarCropDialog({
   };
   return (
     <Modal
+      pending={busy || saving}
       title={cover ? t.profileUi.changeCover : t.profileUi.editAvatar}
       onClose={() => {
         if (!busy && !saving) onClose();

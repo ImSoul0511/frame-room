@@ -1,25 +1,30 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { cullingOutputSchema, type AiJob, type Artifact } from '@frameroom/shared';
 import type { Image, PhotoFeedback, Workspace } from '../../lib/types';
-import { post, upload } from '../../lib/api';
+import { post } from '../../lib/api';
 import { useApi, useTask } from '../../lib/hooks';
 import { useStrings } from '../../lib/i18n';
-import { Action, Area, Feedback, FilePicker, Form, Provenance, Status } from '../../components/ui';
+import { Action, Area, Feedback, Form, Provenance, Status } from '../../components/ui';
+import { PhotoComparison } from './PhotoComparison';
+import { ProofingUpload } from './ProofingUpload';
+import './proofing-groups.css';
 
-export function GalleryPanel({ workspace: w }: { workspace: Workspace }) {
+export function GalleryPanel({
+  workspace: w,
+  onUploadBusyChange,
+}: {
+  workspace: Workspace;
+  onUploadBusyChange?: (busy: boolean) => void;
+}) {
   const t = useStrings();
   const [selection, setSelection] = useState<string[]>(w.selections.map((s) => s.imageId));
   const [prompt, setPrompt] = useState('');
   const [albumNote, setAlbumNote] = useState('');
   const [page, setPage] = useState(1);
-  const [preview, setPreview] = useState<{ file: File; url: string } | null>(null);
-  const uploaded = useRef<{ file: File; storagePath: string } | null>(null);
-  useEffect(
-    () => () => {
-      if (preview) URL.revokeObjectURL(preview.url);
-    },
-    [preview],
-  );
+  const [grouped, setGrouped] = useState(true);
+  const [comparisonKey, setComparisonKey] = useState<string>();
+  const client = useQueryClient();
   const b = w.booking;
   const jobs = useApi<AiJob[]>(`/v1/creative-projects/${b.projectId}/ai-jobs`, w.isProvider, 5000);
   const variants = useApi<Artifact[]>(
@@ -27,15 +32,10 @@ export function GalleryPanel({ workspace: w }: { workspace: Workspace }) {
     true,
     30000,
   );
-  const add = useTask(async (file: File) => {
-    const result =
-      uploaded.current?.file === file
-        ? uploaded.current
-        : await upload(file, 'gallery-previews', b.id);
-    uploaded.current = { file, storagePath: result.storagePath };
-    return post(`/v1/bookings/${b.id}/gallery-images`, {
-      storagePath: result.storagePath,
-      caption: file.name,
+  const retryGroups = useTask(async () => {
+    await post(`/v1/bookings/${b.id}/gallery-groups/retry`);
+    await client.invalidateQueries({
+      predicate: ({ queryKey }) => queryKey[2] === `/v1/bookings/${b.id}/workspace`,
     });
   });
   const choose = useTask(async () =>
@@ -65,6 +65,31 @@ export function GalleryPanel({ workspace: w }: { workspace: Workspace }) {
   const allowPick =
     (canSelect && !reviewing) || (w.isProvider && ['in_progress', 'proofing'].includes(b.status));
   const visibleImages = w.images.filter((image) => !image.proofRound || image.proofRound <= round);
+  const groups = new Map<string, Image[]>();
+  for (const photo of visibleImages) {
+    if (!photo.similarityGroupKey) continue;
+    const group = groups.get(photo.similarityGroupKey) ?? [];
+    group.push(photo);
+    groups.set(photo.similarityGroupKey, group);
+  }
+  const similarGroups = [...groups.entries()].filter(([, photos]) => photos.length > 1);
+  const showGroups = grouped && similarGroups.length > 0;
+  const flatPhotos = showGroups
+    ? visibleImages.filter(
+        (photo) => !photo.similarityGroupKey || groups.get(photo.similarityGroupKey)!.length < 2,
+      )
+    : visibleImages;
+  const compared = comparisonKey ? groups.get(comparisonKey) : undefined;
+  const canPick = (id: string) =>
+    !canSelect || albumMode || selection.length < w.proofing.quota || selection.includes(id);
+  const changeSelection = (id: string, checked: boolean) =>
+    setSelection((previous) =>
+      checked
+        ? previous.includes(id) || (canSelect && !albumMode && previous.length >= w.proofing.quota)
+          ? previous
+          : [...previous, id]
+        : previous.filter((value) => value !== id),
+    );
   const canSubmit = albumMode
     ? round === 1 || visibleImages.some((image) => image.proofRound === round)
     : reviewing
@@ -82,25 +107,12 @@ export function GalleryPanel({ workspace: w }: { workspace: Workspace }) {
         {w.isProvider &&
         (b.status === 'in_progress' ||
           (b.status === 'proofing' && round > 1 && w.gallery?.status === 'open_for_selection')) ? (
-          <FilePicker
-            label={t.booking.addImages}
-            onFile={(file) => {
-              uploaded.current = null;
-              setPreview({ file, url: URL.createObjectURL(file) });
-              add.mutate(file, {
-                onSuccess: () => {
-                  uploaded.current = null;
-                  setPreview(null);
-                },
-              });
-            }}
-            disabled={add.isPending}
-          />
+          <ProofingUpload bookingId={b.id} onBusyChange={onUploadBusyChange} />
         ) : null}
       </div>
       <Feedback
         error={
-          add.error ??
+          retryGroups.error ??
           choose.error ??
           reopen.error ??
           requestRevision.error ??
@@ -108,40 +120,85 @@ export function GalleryPanel({ workspace: w }: { workspace: Workspace }) {
           ai.error
         }
       />
-      {preview ? (
-        <figure>
-          <img
-            src={preview.url}
-            alt={preview.file.name}
-            style={{ maxWidth: '100%', maxHeight: 240 }}
-          />
-          <figcaption role="status">
-            {add.isError ? t.messaging.imageUploadFailed : t.messaging.imageUploading}
-          </figcaption>
-          {add.isError ? (
-            <Action
-              secondary
-              onClick={() =>
-                add.mutate(preview.file, {
-                  onSuccess: () => {
-                    uploaded.current = null;
-                    setPreview(null);
-                  },
-                })
-              }
-            >
-              {t.retry}
+      {w.gallery?.groupingStatus === 'pending' || w.gallery?.groupingStatus === 'running' ? (
+        <p className="muted" role="status">
+          {t.workspaceUi.groupingPending}
+        </p>
+      ) : null}
+      {w.gallery?.groupingStatus === 'failed' ? (
+        <div className="row wrap" role="status">
+          <p>{t.workspaceUi.groupingFailed}</p>
+          {w.isProvider ? (
+            <Action secondary pending={retryGroups.isPending} onClick={() => retryGroups.mutate()}>
+              {t.workspaceUi.retryGrouping}
             </Action>
           ) : null}
-        </figure>
+        </div>
+      ) : null}
+      {similarGroups.length ? (
+        <div className="row wrap">
+          <Action
+            secondary={grouped === false}
+            onClick={() => {
+              setGrouped(true);
+              setPage(1);
+            }}
+          >
+            {t.workspaceUi.photoGroups}
+          </Action>
+          <Action
+            secondary={grouped}
+            onClick={() => {
+              setGrouped(false);
+              setPage(1);
+            }}
+          >
+            {t.workspaceUi.allPhotos}
+          </Action>
+        </div>
       ) : null}
       {canSelect && !albumMode && !reviewing ? (
         <p>
           {t.workspaceUi.selectionHint} {selection.length}/{w.proofing.quota}
         </p>
       ) : null}
+      {showGroups ? (
+        <>
+          <div className="moodboard gallery-grid proofing-group-cards">
+            {similarGroups.slice(0, page * 48).map(([key, photos]) => {
+              const cover = photos.find((photo) => photo.id === key) ?? photos[0];
+              return (
+                <figure key={key}>
+                  <img
+                    src={cover.thumbnailUrl ?? cover.url}
+                    alt={cover.caption || t.booking.gallery}
+                    loading="lazy"
+                  />
+                  <figcaption>
+                    {cover.caption} · {photos.length} {t.workspaceUi.photosInGroup}
+                  </figcaption>
+                  <Action secondary onClick={() => setComparisonKey(key)}>
+                    {t.workspaceUi.comparePhotos}
+                  </Action>
+                </figure>
+              );
+            })}
+          </div>
+          {flatPhotos.length ? <h3>{t.workspaceUi.ungroupedPhotos}</h3> : null}
+        </>
+      ) : null}
+      {compared && compared.length > 1 ? (
+        <PhotoComparison
+          key={comparisonKey}
+          photos={compared}
+          selected={selection}
+          canPick={canPick}
+          onPick={allowPick ? changeSelection : undefined}
+          onClose={() => setComparisonKey(undefined)}
+        />
+      ) : null}
       <div className="moodboard gallery-grid">
-        {visibleImages.slice(0, page * 48).map((i) => (
+        {flatPhotos.slice(0, page * 48).map((i) => (
           <figure key={i.id} className={selection.includes(i.id) ? 'image-selected' : ''}>
             <ProofingPhoto
               image={i}
@@ -158,19 +215,8 @@ export function GalleryPanel({ workspace: w }: { workspace: Workspace }) {
                   type="checkbox"
                   aria-label={`${t.booking.selected}: ${i.caption || i.id}`}
                   checked={selection.includes(i.id)}
-                  disabled={
-                    canSelect &&
-                    !albumMode &&
-                    selection.length >= w.proofing.quota &&
-                    !selection.includes(i.id)
-                  }
-                  onChange={(e) =>
-                    setSelection(
-                      e.target.checked
-                        ? [...selection, i.id]
-                        : selection.filter((id) => id !== i.id),
-                    )
-                  }
+                  disabled={!canPick(i.id)}
+                  onChange={(event) => changeSelection(i.id, event.target.checked)}
                 />
                 {t.booking.selected}
               </label>
@@ -182,7 +228,7 @@ export function GalleryPanel({ workspace: w }: { workspace: Workspace }) {
           </figure>
         ))}
       </div>
-      {visibleImages.length > page * 48 && (
+      {(flatPhotos.length > page * 48 || (showGroups && similarGroups.length > page * 48)) && (
         <Action secondary onClick={() => setPage(page + 1)}>
           {t.design.loadMore}
         </Action>
@@ -334,7 +380,12 @@ function ProofingPhoto({
     setPinMode(false);
   });
   const photo = (
-    <img className="proofing-photo" src={image.url} alt={image.caption || t.booking.gallery} />
+    <img
+      loading="lazy"
+      className="proofing-photo"
+      src={image.url}
+      alt={image.caption || t.booking.gallery}
+    />
   );
   const pins = notes.filter((item) => item.x !== null && item.y !== null);
   return (

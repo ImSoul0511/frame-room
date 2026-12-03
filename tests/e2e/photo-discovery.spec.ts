@@ -45,8 +45,8 @@ for (const width of [1280, 375]) {
               caption: `Portrait ${index}`,
               url: '/src/assets/genres/portrait.webp',
               tags: [],
-              width: 800,
-              height: 1200,
+              width: index === 0 ? 800 : undefined,
+              height: index === 0 ? 1200 : undefined,
               crewCredits: 'Photography by Mai',
             })),
           },
@@ -131,9 +131,34 @@ for (const width of [1280, 375]) {
     await expect.poll(() => requests.at(-1)?.get('genre')).toBe('portrait');
     await page.goto('/explore?mode=style');
     await expect(photos).toHaveCount(3);
+    await page.goto('/explore?mode=style&q=window+light');
+    await expect(photos).toHaveCount(3);
+    await expect.poll(() => requests.at(-1)?.get('q')).toBe('window light');
+    await expect.poll(() => requests.at(-1)?.get('sort')).toBe('relevance');
+    expect(requests.at(-1)?.has('tag')).toBe(false);
     await page.getByLabel('Sort by', { exact: true }).click();
     await page.getByRole('option', { name: /Oldest/ }).click();
     await expect.poll(() => requests.at(-1)?.get('sort')).toBe('oldest');
+    const exploreRadius = await photos
+      .first()
+      .evaluate((tile) => getComputedStyle(tile).borderRadius);
+    const exploreGap = await page
+      .locator('.discovery-photo-grid')
+      .evaluate((grid) => getComputedStyle(grid).columnGap);
+    await page.goto('/portfolios/same-album?project=fit-preview');
+    const albumGrid = page.locator('.album-photo-grid');
+    const albumPhotos = albumGrid.locator('.discovery-photo');
+    await expect(albumPhotos).toHaveCount(3);
+    await expect(albumGrid).toHaveCSS('column-gap', exploreGap);
+    await expect(albumPhotos.first()).toHaveCSS('border-radius', exploreRadius);
+    await expect(albumPhotos.nth(1).locator('img')).toHaveCSS('object-fit', 'contain');
+    await expect(albumPhotos.nth(1).locator('img')).toHaveCSS('border-radius', exploreRadius);
+    const albumPhotoBounds = await albumPhotos.first().boundingBox();
+    expect(albumPhotoBounds!.width / albumPhotoBounds!.height).toBeCloseTo(800 / 1200);
+    await albumPhotos.first().focus();
+    await expect(albumPhotos.first().locator('.discovery-photo-caption')).toHaveCSS('opacity', '1');
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/\/portfolios\/same-album\/photos\/photo-0\?project=fit-preview$/);
     await page.goto('/providers/photographer/mai');
     await expect(page.locator('.profile-main .discovery-photo')).toHaveCount(3);
     await expect.poll(() => requests.at(-1)?.get('photographerId')).toBe(providerId);

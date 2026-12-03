@@ -3,6 +3,7 @@ import type { VerifyPortfolioUpload } from '../lib/portfolio-upload.js';
 import * as repo from '../repositories/catalog.js';
 import { findProfileByVerifiedEmail } from '../repositories/profiles.js';
 import type { Transaction } from '../repositories/database.js';
+import { rankedPhotoRow, type PhotoSearchArgs } from './photo-search.js';
 import type {
   ExploreProvider,
   ExploreQuery,
@@ -51,6 +52,14 @@ export function buildPublicPortfolioImageUrl(
   return `${base}/storage/v1/object/public/portfolio-images/${path}`;
 }
 
+export function buildPublicPortfolioThumbnailUrl(
+  apiOrigin: string | undefined,
+  path: string | null | undefined,
+): string | undefined {
+  if (!apiOrigin || !path?.endsWith('.webp') || /^https?:\/\//i.test(path)) return undefined;
+  return `${apiOrigin}/v1/portfolio-media?${new URLSearchParams({ path, size: 'thumb' })}`;
+}
+
 /** Discovers public providers with cover URLs and pagination filters. */
 export async function exploreProviders(
   tx: Transaction,
@@ -61,7 +70,9 @@ export async function exploreProviders(
   const rows = await repo.discoverProviders(tx, query);
   return rows.map((row) => ({
     ...row,
-    coverUrl: buildPublicPortfolioImageUrl(supabaseUrl, row.coverUrl, apiOrigin),
+    coverUrl:
+      buildPublicPortfolioThumbnailUrl(apiOrigin, row.coverUrl) ??
+      buildPublicPortfolioImageUrl(supabaseUrl, row.coverUrl, apiOrigin),
   }));
 }
 
@@ -116,7 +127,9 @@ export async function getProviderDetail(
       ...pf,
       ownerName: provider.displayName,
       tags: tags.filter((tag) => tag.portfolioId === pf.id),
-      coverUrl: buildPublicPortfolioImageUrl(supabaseUrl, pf.coverUrl, apiOrigin),
+      coverUrl:
+        buildPublicPortfolioThumbnailUrl(apiOrigin, pf.coverUrl) ??
+        buildPublicPortfolioImageUrl(supabaseUrl, pf.coverUrl, apiOrigin),
     })),
     reviews,
   };
@@ -217,7 +230,9 @@ export async function getServiceDetail(
       ...portfolio,
       previews: portfolio.previews.map((photo) => ({
         ...photo,
-        url: buildPublicPortfolioImageUrl(supabaseUrl, photo.url, apiOrigin)!,
+        url:
+          buildPublicPortfolioThumbnailUrl(apiOrigin, photo.url) ??
+          buildPublicPortfolioImageUrl(supabaseUrl, photo.url, apiOrigin)!,
       })),
     })),
     addOns,
@@ -362,15 +377,48 @@ export async function listDiscoveryPhotos(
   apiOrigin?: string,
 ) {
   const rows = await repo.listDiscoveryPhotos(tx, query);
-  const tags = await repo.listTagsForImages(
-    tx,
-    rows.map((row) => row.id),
-  );
   return rows.map((row) => ({
     ...row,
     url: buildPublicPortfolioImageUrl(supabaseUrl, row.url, apiOrigin)!,
-    tags: tags.get(row.id) ?? [],
+    thumbnailUrl: buildPublicPortfolioThumbnailUrl(apiOrigin, row.url),
   }));
+}
+
+export function mapRankedPhoto(input: unknown, supabaseUrl?: string, apiOrigin?: string) {
+  const row = rankedPhotoRow.parse(input);
+  return {
+    id: row.id,
+    portfolioId: row.portfolioId,
+    width: row.width,
+    height: row.height,
+    caption: row.caption,
+    ownerName: row.ownerName,
+    tags: row.tags,
+    url: buildPublicPortfolioImageUrl(supabaseUrl, row.storagePath, apiOrigin)!,
+    thumbnailUrl: buildPublicPortfolioThumbnailUrl(apiOrigin, row.storagePath),
+  };
+}
+
+export async function searchDiscoveryPhotos(
+  tx: Transaction,
+  args: PhotoSearchArgs,
+  supabaseUrl?: string,
+  apiOrigin?: string,
+) {
+  const rows = await repo.searchDiscoveryPhotos(tx, [
+    args.keyword,
+    args.query_embedding,
+    args.embedding_model,
+    args.genre_filter,
+    args.city_names,
+    args.tag_slugs,
+    args.photographer_filter,
+    args.studio_filter,
+    args.order_by,
+    args.page_limit,
+    args.page_offset,
+  ]);
+  return rows.map((row) => mapRankedPhoto(row, supabaseUrl, apiOrigin));
 }
 
 export async function listPublicPortfolios(
@@ -386,7 +434,9 @@ export async function listPublicPortfolios(
   );
   return rows.map((row) => ({
     ...row,
-    coverUrl: buildPublicPortfolioImageUrl(supabaseUrl, row.coverUrl, apiOrigin),
+    coverUrl:
+      buildPublicPortfolioThumbnailUrl(apiOrigin, row.coverUrl) ??
+      buildPublicPortfolioImageUrl(supabaseUrl, row.coverUrl, apiOrigin),
     tags: tags.filter((tag) => tag.portfolioId === row.id),
   }));
 }
@@ -427,6 +477,9 @@ export async function getPortfolioDetail(
         ownerUrl && !/^https?:\/\//i.test(img.storagePath)
           ? await ownerUrl(img.storagePath)
           : buildPublicPortfolioImageUrl(supabaseUrl, img.storagePath, apiOrigin),
+      thumbnailUrl: ownerUrl
+        ? undefined
+        : buildPublicPortfolioThumbnailUrl(apiOrigin, img.storagePath),
       tags: tagsByImage.get(img.id) ?? [],
     })),
   );
@@ -570,6 +623,7 @@ export async function createStudioInvitation(
   studioId: string,
   input: StudioInvitationInput,
 ): Promise<StudioInvitation> {
+  await repo.lockStudioMembers(tx, studioId);
   await requireStudioManager(tx, studioId, userId);
 
   const targetUserId = await repo.findPhotographerUserId(tx, input.photographerId);
@@ -601,6 +655,7 @@ export async function respondToInvitation(
   if (!invitation) {
     throw new ApiError(404, 'NOT_FOUND', 'invitation_not_found');
   }
+  await repo.lockStudioMembers(tx, invitation.studioId);
 
   if (status === 'revoked') {
     await requireStudioManager(tx, invitation.studioId, userId);
@@ -658,7 +713,7 @@ export async function removeStudioMember(
   targetUserId: string,
 ): Promise<void> {
   await repo.lockStudioMembers(tx, studioId);
-  await requireStudioManager(tx, studioId, callerUserId);
+  if (callerUserId !== targetUserId) await requireStudioManager(tx, studioId, callerUserId);
 
   const currentRole = await repo.findStudioMemberRole(tx, studioId, targetUserId);
   if (!currentRole) {

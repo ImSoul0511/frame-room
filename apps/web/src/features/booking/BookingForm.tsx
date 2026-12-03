@@ -104,16 +104,23 @@ export function BookingForm({
   useEffect(() => {
     if (invalidFields.length) errorSummary.current?.focus();
   }, [invalidFields]);
-  const task = useTask(async (input: z.output<typeof initialBookingInputSchema>) => {
-    if (Date.parse(input.scheduledStart) <= Date.now())
-      throw new RequestError(422, 'invalid_interval');
-    const content = JSON.stringify(input);
-    if (lastSubmission.current?.content !== content)
-      lastSubmission.current = { key: crypto.randomUUID(), content };
-    const b = await post<{ id: string }>('/v1/booking-requests', input, lastSubmission.current.key);
-    onBooked?.();
-    nav(`/bookings/${b.id}`);
-  });
+  const task = useTask(
+    async (input: z.output<typeof initialBookingInputSchema>) => {
+      if (Date.parse(input.scheduledStart) <= Date.now())
+        throw new RequestError(422, 'invalid_interval');
+      const content = JSON.stringify(input);
+      if (lastSubmission.current?.content !== content)
+        lastSubmission.current = { key: crypto.randomUUID(), content };
+      const b = await post<{ projectId: string }>(
+        '/v1/booking-requests',
+        input,
+        lastSubmission.current.key,
+      );
+      onBooked?.();
+      nav(`/projects/${b.projectId}?tab=booking`);
+    },
+    { dismissModal: true },
+  );
   const startInvalid = !Number.isFinite(startsAt) || startsAt <= submittedAt;
   const durationInvalid = duration > maxBookingDurationMinutes;
   const submit = () => {

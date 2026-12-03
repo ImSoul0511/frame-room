@@ -1,7 +1,28 @@
 export const workspaceEnglish = {
-  managerShootHint:
-    'Managers with a photographer profile can also join shoots. You do not need to remove your manager permissions.',
-  createPhotographerProfile: 'Create your photographer profile',
+  photoRelevance: 'Most relevant',
+  projectPhotos: 'Photos & retouching',
+  photosWaiting: 'The preview gallery will appear here when the photographer sends it.',
+  photoGroups: 'Similar photos',
+  photosInGroup: 'photos',
+  allPhotos: 'All photos',
+  ungroupedPhotos: 'Other photos',
+  groupingPending: 'Grouping similar photos…',
+  groupingFailed: 'Automatic grouping could not finish. You can still select photos.',
+  retryGrouping: 'Retry grouping',
+  comparePhotos: 'Compare photos',
+  firstPhoto: 'Photo A',
+  secondPhoto: 'Photo B',
+  photoZoom: 'Zoom',
+  readyUploads: 'Uploaded',
+  retryUploads: 'Retry failed uploads',
+  managerRoleTitle: 'Your role in this studio',
+  managerPhotographerMissing:
+    'You manage this studio. You can also join shoots by creating a photographer profile. This will not change your manager permissions.',
+  managerPhotographerReady:
+    'You can manage this studio and join shoots with your photographer profile.',
+  createPhotographerProfile: 'Create photographer profile',
+  photographerProfileTitle: 'Photographer profile',
+  managerAndPhotographer: 'Studio manager · Photographer',
   availabilityTitle: 'Availability',
   photographerCalendarPrivate:
     'This photographer has not shared their availability. Get in touch to arrange a suitable time.',
@@ -109,9 +130,30 @@ export const workspaceEnglish = {
   forbidden: 'This area is not available for your current role.',
 };
 export const workspaceVietnamese: typeof workspaceEnglish = {
-  managerShootHint:
-    'Quản lý có hồ sơ nhiếp ảnh gia vẫn có thể tham gia chụp. Bạn không cần gỡ quyền quản lý.',
-  createPhotographerProfile: 'Tạo hồ sơ nhiếp ảnh gia của bạn',
+  photoRelevance: 'Liên quan nhất',
+  projectPhotos: 'Ảnh & retouch',
+  photosWaiting: 'Ảnh xem trước sẽ xuất hiện ở đây khi nhiếp ảnh gia gửi bộ ảnh.',
+  photoGroups: 'Ảnh tương tự',
+  photosInGroup: 'ảnh',
+  allPhotos: 'Tất cả ảnh',
+  ungroupedPhotos: 'Ảnh lẻ',
+  groupingPending: 'Đang gom ảnh tương tự…',
+  groupingFailed: 'Chưa thể gom nhóm tự động. Bạn vẫn có thể chọn ảnh.',
+  retryGrouping: 'Thử gom nhóm lại',
+  comparePhotos: 'So sánh ảnh',
+  firstPhoto: 'Ảnh A',
+  secondPhoto: 'Ảnh B',
+  photoZoom: 'Thu phóng',
+  readyUploads: 'Đã tải lên',
+  retryUploads: 'Thử lại ảnh tải lỗi',
+  managerRoleTitle: 'Vai trò của bạn trong studio',
+  managerPhotographerMissing:
+    'Bạn đang quản lý studio. Bạn cũng có thể tham gia chụp bằng cách tạo hồ sơ nhiếp ảnh gia. Việc này không làm thay đổi quyền quản lý của bạn.',
+  managerPhotographerReady:
+    'Bạn có thể vừa quản lý studio vừa tham gia chụp bằng hồ sơ nhiếp ảnh gia.',
+  createPhotographerProfile: 'Tạo hồ sơ nhiếp ảnh gia',
+  photographerProfileTitle: 'Hồ sơ nhiếp ảnh gia',
+  managerAndPhotographer: 'Quản lý studio · Nhiếp ảnh gia',
   availabilityTitle: 'Lịch trống',
   photographerCalendarPrivate:
     'Nhiếp ảnh gia chưa công khai lịch trống. Vui lòng liên hệ để trao đổi thời gian phù hợp.',

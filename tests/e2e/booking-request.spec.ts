@@ -110,7 +110,7 @@ test('missing dates show required markers, inline errors and a focused summary',
       .first()
       .evaluate((label) => getComputedStyle(label, '::after').content),
   ).toBe('" *"');
-  await page.getByRole('button', { name: 'Gửi yêu cầu đặt lịch', exact: true }).click();
+  await page.getByRole('button', { name: 'Gửi lời mời đặt lịch', exact: true }).click();
   await expect(start).toHaveAttribute('aria-invalid', 'true');
   await expect(page.locator('.native-field').filter({ has: start }).getByRole('alert')).toHaveText(
     'Vui lòng chọn ngày và giờ bắt đầu.',
@@ -136,7 +136,7 @@ test('package duration fixes the end across midnight regardless of quantity', as
   await expect(end).toHaveValue('2041-01-01T01:30');
   await start.fill('2040-12-31T23:45');
   await expect(end).toHaveValue('2041-01-01T01:45');
-  await page.getByRole('button', { name: 'Gửi yêu cầu đặt lịch', exact: true }).click();
+  await page.getByRole('button', { name: 'Gửi lời mời đặt lịch', exact: true }).click();
   await expect.poll(() => submissions.length).toBe(1);
   expect(submissions[0]).toMatchObject({
     serviceId,
@@ -145,6 +145,66 @@ test('package duration fixes the end across midnight regardless of quantity', as
     scheduledEnd: '2040-12-31T18:45:00.000Z',
   });
   expect(submissions[0]).not.toHaveProperty('brief.requirements.deliveryDueAt');
+});
+
+test('sending an invitation opens its project with a pending booking', async ({ page }) => {
+  await prepare(page);
+  const projectId = '77777777-7777-4777-8777-777777777777';
+  const bookingId = '88888888-8888-4888-8888-888888888888';
+  const project = { id: projectId, ownerId: userId, title: 'Bộ ảnh mùa đông', bookingId };
+  await page.route(`**/v1/creative-projects/${projectId}`, (route) =>
+    route.fulfill({ json: { data: project } }),
+  );
+  await page.route(`**/v1/bookings/${bookingId}/workspace`, (route) =>
+    route.fulfill({
+      json: {
+        data: {
+          project: { ...project, referencePaths: [] },
+          booking: {
+            id: bookingId,
+            projectId,
+            serviceName: terms.name,
+            status: 'pending',
+            scheduledStart: '2040-01-01T03:00:00Z',
+            scheduledEnd: '2040-01-01T05:00:00Z',
+            totalPrice: terms.price,
+            version: 1,
+          },
+          isClient: true,
+          briefs: [
+            {
+              id: quoteId,
+              clientApproved: true,
+              providerApproved: false,
+              content: {
+                concept: 'Ánh sáng tự nhiên',
+                shotList: [],
+                lighting: [],
+                checklist: [],
+                milestones: [],
+              },
+            },
+          ],
+        },
+      },
+    }),
+  );
+  await page.route('**/v1/booking-requests', (route) =>
+    route.fulfill({ json: { data: { id: bookingId, projectId } } }),
+  );
+  await page.goto(bookingPath);
+  await page.getByLabel(/^Tên dự án/).fill(project.title);
+  await page.getByLabel(/^Ý tưởng/).fill('Ánh sáng tự nhiên');
+  await page.getByLabel('Bắt đầu', { exact: true }).fill('2040-01-01T10:00');
+  await page.getByRole('button', { name: 'Gửi lời mời đặt lịch' }).click();
+  await expect(page).toHaveURL(`/projects/${projectId}?tab=booking`);
+  await expect(page.getByRole('tab', { name: 'Lịch chụp', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await expect(page.getByText('Chờ xác nhận', { exact: true })).toBeVisible();
+  await expect(page.getByText('Đã gửi lời mời. Đang chờ nhiếp ảnh gia xác nhận.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Xác nhận lịch', exact: true })).toHaveCount(0);
 });
 
 test('hourly quotes use the quoted quantity and slot links only select the start', async ({
@@ -156,7 +216,7 @@ test('hourly quotes use the quoted quantity and slot links only select the start
   await page.getByLabel(/^Concept/).fill('A natural-light portrait session.');
   const start = page.getByLabel('Starts', { exact: true });
   const end = page.getByLabel('Ends', { exact: true });
-  const submit = page.getByRole('button', { name: 'Request booking', exact: true });
+  const submit = page.getByRole('button', { name: 'Send booking invitation', exact: true });
   await start.fill('2040-01-01T10:00');
   await expect(end).toHaveValue('2040-01-01T13:00');
   await expect(end).not.toBeEditable();

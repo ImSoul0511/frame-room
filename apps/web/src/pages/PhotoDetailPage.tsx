@@ -38,6 +38,7 @@ export function PhotoDetailPage() {
               width={photo.width || undefined}
               height={photo.height || undefined}
               decoding="async"
+              fetchPriority="high"
             />
           ) : (
             <p>{t.discovery.noImage}</p>

@@ -57,7 +57,9 @@ export function ProjectsPage() {
               <Botanical />
             </div>
             <div className="project-card-body">
-              <span className="eyebrow">{p.bookingId ? t.booking.room : t.project.overview}</span>
+              <span className="eyebrow">
+                {p.bookingId ? t.project.booking : t.project.overview}
+              </span>
               <h2>{p.title}</h2>
               <p>{p.idea}</p>
             </div>

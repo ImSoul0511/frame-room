@@ -335,14 +335,14 @@ isOneToOne: false
                   ]
                 },"conversations": {
                   Row: {
-                    "client_id": string,"created_at": string,"id": string,"photographer_id": string | null,"studio_id": string | null
+                    "client_id": string | null,"kind": string,"created_at": string,"id": string,"photographer_id": string | null,"studio_id": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "client_id": string,"created_at"?: string,"id"?: string,"photographer_id"?: string | null,"studio_id"?: string | null
+                    "client_id"?: string | null,"kind"?: string,"created_at"?: string,"id"?: string,"photographer_id"?: string | null,"studio_id"?: string | null
                   }
                   Update: {
-                    "client_id"?: string,"created_at"?: string,"id"?: string,"photographer_id"?: string | null,"studio_id"?: string | null
+                    "client_id"?: string | null,"kind"?: string,"created_at"?: string,"id"?: string,"photographer_id"?: string | null,"studio_id"?: string | null
                   }
                   Relationships: [
                     {
@@ -533,14 +533,14 @@ isOneToOne: false
                   ]
                 },"image_embeddings": {
                   Row: {
-                    "created_at": string,"description": string,"embedding": string,"image_id": string,"model": string,"updated_at": string
+                    "created_at": string,"description": string,"embedding": string,"image_id": string,"model": string,"source_sha256": string | null,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"description": string,"embedding": string,"image_id": string,"model": string,"updated_at"?: string
+                    "created_at"?: string,"description": string,"embedding": string,"image_id": string,"model": string,"source_sha256"?: string | null,"updated_at"?: string
                   }
                   Update: {
-                    "created_at"?: string,"description"?: string,"embedding"?: string,"image_id"?: string,"model"?: string,"updated_at"?: string
+                    "created_at"?: string,"description"?: string,"embedding"?: string,"image_id"?: string,"model"?: string,"source_sha256"?: string | null,"updated_at"?: string
                   }
                   Relationships: [
                     {

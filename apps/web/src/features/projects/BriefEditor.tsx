@@ -144,15 +144,6 @@ function ScopeFields({
             />
           </>
         )}
-        {booking && value.quantity !== undefined && (
-          <NumberField
-            label={t.workspaceUi.quantity}
-            value={value.quantity}
-            min={1}
-            max={1000}
-            onChange={(number) => change('quantity', number)}
-          />
-        )}
         <NumberField
           label={t.workspaceUi.people}
           value={value.people}

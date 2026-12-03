@@ -27,6 +27,7 @@ export function ImageTagsEditor({ image, tags }: { image: Image; tags: Tag[] }) 
       </button>
       {open ? (
         <Modal
+          pending={save.isPending}
           title={t.design.editTags}
           onClose={() => {
             if (!save.isPending) setOpen(false);

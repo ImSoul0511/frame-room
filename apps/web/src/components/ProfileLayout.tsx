@@ -35,7 +35,7 @@ export function ProfileLayout() {
             <NavLink to="/studio">{t.nav.studio}</NavLink>
             <NavLink to="/bookings">{t.workspaceUi.bookings}</NavLink>
             <NavLink to="/projects">{t.project.title}</NavLink>
-            {profile?.roles.some((role) => ['photographer', 'studio_manager'].includes(role)) && (
+            {profile?.roles.includes('photographer') && (
               <NavLink to="/portfolio">{t.workspaceUi.portfolioNav}</NavLink>
             )}
             <NavLink to="/notifications">{t.workspaceUi.notifications}</NavLink>

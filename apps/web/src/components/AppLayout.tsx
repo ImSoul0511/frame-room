@@ -10,7 +10,6 @@ import { PrimaryNavigation } from './PrimaryNavigation';
 import { ScrollHeader } from './ScrollHeader';
 import { ChatLauncher } from '../features/messaging/ChatLauncher';
 import { DetailBack, PageFooter, ScrollToTop } from './PageNavigation';
-import { OptimisticStatus } from './OptimisticStatus';
 
 export function AppLayout() {
   const t = useStrings();
@@ -28,7 +27,6 @@ export function AppLayout() {
           event.preventDefault();
       }}
     >
-      <OptimisticStatus />
       <a className="skip-link" href="#main">
         {t.discovery.skip}
       </a>

@@ -201,13 +201,29 @@ function registerBusiness(app: FastifyInstance, deps: ApiDependencies) {
     return bookings.requestBooking(tx, c.userId, i, c.requestKey);
   });
   route('GET', '/v1/bookings/:id/available-photographers', empty, (c, tx) =>
-    bookings.availablePhotographers(tx, c.params.id, c.query.attendance === 'true'),
+    bookings.availablePhotographers(
+      tx,
+      c.params.id,
+      c.query.attendance === 'true',
+      c.query.confirm === 'true',
+    ),
   );
   const photographerIds = z
     .array(schemas.idSchema)
     .min(1)
     .max(20)
     .refine((ids) => new Set(ids).size === ids.length);
+  route(
+    'POST',
+    '/v1/bookings/:id/accept',
+    z.object({
+      version: z.number().int().positive(),
+      briefId: schemas.idSchema,
+      photographerIds: photographerIds.optional(),
+    }),
+    (c, tx, i) => bookings.acceptBooking(tx, c.params.id, c.userId, i),
+    { status: 200 },
+  );
   route(
     'POST',
     '/v1/bookings/:id/team',
@@ -292,14 +308,23 @@ function registerBusiness(app: FastifyInstance, deps: ApiDependencies) {
   route('GET', '/v1/conversations', empty, (c, tx) =>
     conversations.listConversations(tx, c.query.scope === 'direct'),
   );
+  route('GET', '/v1/team-conversations', empty, (_c, tx) =>
+    conversations.listTeamConversations(tx),
+  );
+  route('POST', '/v1/studios/:id/team-conversation', empty, (c, tx) =>
+    conversations.findStudioTeam(tx, c.params.id),
+  );
   route('GET', '/v1/conversations/:id/quotes', empty, (c, tx) =>
     conversations.listQuotes(tx, c.params.id),
   );
   route('POST', '/v1/conversations/:id/quotes', schemas.quoteInputSchema, (c, tx, i) =>
     conversations.sendQuote(tx, c.params.id, c.userId, i),
   );
-  route('GET', '/v1/project-conversations', empty, (_c, tx) =>
-    conversations.listProjectThreads(tx),
+  route('GET', '/v1/project-conversations', empty, (c, tx) =>
+    conversations.listProjectThreads(tx, {
+      projectId: c.query.project ? schemas.idSchema.parse(c.query.project) : null,
+      roomId: c.query.room ? schemas.idSchema.parse(c.query.room) : null,
+    }),
   );
   route('POST', '/v1/conversations', schemas.conversationInputSchema, (c, tx, i) =>
     conversations.contact(tx, {
@@ -440,7 +465,8 @@ function registerBusiness(app: FastifyInstance, deps: ApiDependencies) {
     '/v1/shoot-rooms/:id/milestones/:milestoneId',
     z.object({ status: z.enum(['todo', 'done']) }),
     async (c, tx, i) => {
-      await room.openRoom(tx, c.params.id);
+      const currentRoom = await room.openRoom(tx, c.params.id);
+      await providerSide(tx, currentRoom.bookingId);
       return tx.one(
         'update room_milestones set status=$3,updated_by=$4,updated_at=now() where id=$1 and room_id=$2 returning *',
         [c.params.milestoneId, c.params.id, i.status, c.userId],
@@ -480,8 +506,9 @@ function registerBusiness(app: FastifyInstance, deps: ApiDependencies) {
             );
       requireCondition(gallery, 422, 'gallery_locked');
       const file = await media.verify('gallery-previews', i.storagePath, c.params.id);
-      return tx.one(
-        'insert into gallery_images(gallery_id,storage_path,width,height,caption,provenance,proof_round) values($1,$2,$3,$4,$5,$6,$7) returning *',
+      const image = await tx.optional(
+        `insert into gallery_images(gallery_id,storage_path,width,height,caption,provenance,proof_round)
+         values($1,$2,$3,$4,$5,$6,$7) on conflict(storage_path) do nothing returning *`,
         [
           gallery.id,
           i.storagePath,
@@ -492,7 +519,31 @@ function registerBusiness(app: FastifyInstance, deps: ApiDependencies) {
           gallery.round,
         ],
       );
+      return (
+        image ??
+        tx.one(
+          'select * from gallery_images where gallery_id=$1 and storage_path=$2 and proof_round=$3',
+          [gallery.id, i.storagePath, gallery.round],
+        )
+      );
     },
+  );
+  route(
+    'POST',
+    '/v1/bookings/:id/gallery-groups/retry',
+    empty,
+    async (c, tx) => {
+      await providerSide(tx, c.params.id);
+      await tx.execute(
+        `update private.gallery_group_jobs j
+       set revision=j.revision+1,status='pending',attempts=0,run_after=now(),lease_until=null
+       from galleries g where g.booking_id=$1 and j.gallery_id=g.id and j.proof_round=g.round
+         and j.status='failed'`,
+        [c.params.id],
+      );
+      return { ok: true };
+    },
+    { status: 200 },
   );
   route('POST', '/v1/bookings/:id/selections', schemas.selectionInputSchema, (c, tx, i) =>
     room.submitSelection(tx, c.userId, c.params.id, i),

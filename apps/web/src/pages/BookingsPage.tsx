@@ -4,7 +4,7 @@ import type { Booking } from '@frameroom/shared';
 import type { Workspace } from '../lib/types';
 import { isOptimisticId } from '../lib/optimistic-cache';
 import { useApi, useTask } from '../lib/hooks';
-import { useStrings } from '../lib/i18n';
+import { useLanguage, useStrings } from '../lib/i18n';
 import { api, currency, dateTime, patch, post, supabase } from '../lib/api';
 import { uploadDelivery, type DeliveryUpload } from '../features/booking/deliveryUpload';
 import { useQueryClient } from '@tanstack/react-query';
@@ -14,6 +14,7 @@ import {
   Feedback,
   FilePicker,
   Form,
+  Modal,
   NumberField,
   PageHeading,
   QueryState,
@@ -21,12 +22,14 @@ import {
 } from '../components/ui';
 import { BriefEditor } from '../features/projects/BriefEditor';
 import { BookingControls } from '../features/booking/BookingControls';
-import { RoomPanel } from '../features/booking/RoomPanel';
+import { BookingMilestones } from '../features/booking/BookingMilestones';
 import { GalleryPanel } from '../features/booking/GalleryPanel';
 import { CompletionStatus } from '../features/booking/CompletionStatus';
 import { BookingCalendar } from '../features/booking/BookingCalendar';
 import { BookingTimeRange } from '../features/booking/BookingTimeRange';
 import { confirmedBookings, SHOOT_TIME_ZONE } from '../features/booking/booking-schedule';
+import { projectMessagesUrl } from '../features/messaging/inbox-data';
+import '../features/booking/booking-detail.css';
 
 export function BookingsPage() {
   const t = useStrings();
@@ -71,26 +74,32 @@ export function BookingsPage() {
   );
 }
 export function BookingPage() {
-  const t = useStrings();
   const { id = '' } = useParams();
-  const data = useApi<Workspace>(`/v1/bookings/${id}/workspace`, true, 30000);
+  return <BookingDetails key={id} id={id} />;
+}
+
+export function BookingDetails({
+  id,
+  inProject = false,
+  photosOnly = false,
+}: {
+  id: string;
+  inProject?: boolean;
+  photosOnly?: boolean;
+}) {
+  const t = useStrings();
+  const { language } = useLanguage();
+  const data = useApi<Workspace>(`/v1/bookings/${id}/workspace`, true, (workspace) =>
+    ['pending', 'running'].includes(workspace?.gallery?.groupingStatus ?? '') ? 4000 : 30000,
+  );
   const [tab, setTab] = useState('brief');
+  const [uploadingPreviews, setUploadingPreviews] = useState(false);
   const client = useQueryClient();
   useEffect(() => {
     const roomId = data.data?.room?.id;
     if (!supabase || !roomId) return;
     const channel = supabase
       .channel(`room:${roomId}`)
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'room_messages', filter: `room_id=eq.${roomId}` },
-        () => void client.invalidateQueries({ queryKey: ['api'] }),
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'room_decisions', filter: `room_id=eq.${roomId}` },
-        () => void client.invalidateQueries({ queryKey: ['api'] }),
-      )
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'room_milestones', filter: `room_id=eq.${roomId}` },
@@ -106,57 +115,161 @@ export function BookingPage() {
   const b = w.booking;
   const hasRoom = Boolean(w.room) && ['confirmed', 'in_progress'].includes(b.status);
   const canProof = ['in_progress', 'proofing', 'delivered', 'completed'].includes(b.status);
-  const tabs = (['brief', 'room', 'gallery', 'delivery'] as const).filter((key) =>
-    key === 'room' ? hasRoom : key === 'gallery' || key === 'delivery' ? canProof : true,
-  );
-  const selected = tabs.find((key) => key === tab) ?? 'brief';
-  return (
-    <>
-      <PageHeading
-        title={b.serviceName}
-        subtitle={`${dateTime(b.scheduledStart)} — ${currency(b.totalPrice)}`}
-        action={<Status status={b.status} />}
-      />
-      {b.status === 'delivered' ? <CompletionStatus booking={b} /> : null}
-      <BookingControls key={b.version} workspace={w} />
-      <div className="tabs" role="tablist">
-        {tabs.map((k) => (
-          <button role="tab" key={k} aria-selected={selected === k} onClick={() => setTab(k)}>
-            {t.booking[k]}
-          </button>
-        ))}
+  if (photosOnly) {
+    return (
+      <div className="booking-detail">
+        {canProof && (w.gallery || w.isProvider) ? (
+          <GalleryPanel
+            key={`${w.gallery?.round}-${w.gallery?.status}`}
+            workspace={w}
+            onUploadBusyChange={setUploadingPreviews}
+          />
+        ) : (
+          <p className="empty-state">{t.workspaceUi.photosWaiting}</p>
+        )}
+        {canProof && (w.isProvider || ['delivered', 'completed'].includes(b.status)) ? (
+          <DeliveryPanel workspace={w} />
+        ) : null}
+        {canProof && (w.isProvider || b.status === 'delivered') ? (
+          <BookingControls
+            key={b.version}
+            workspace={w}
+            photoDeliveryOnly
+            uploadsPending={uploadingPreviews}
+          />
+        ) : null}
       </div>
-      {selected === 'brief' ? (
-        <BriefPanel workspace={w} />
-      ) : selected === 'room' && w.room ? (
-        <RoomPanel workspace={w} />
-      ) : selected === 'gallery' ? (
-        <GalleryPanel key={`${w.gallery?.round}-${w.gallery?.status}`} workspace={w} />
-      ) : selected === 'delivery' ? (
-        <DeliveryPanel
-          key={w.review?.reassessmentRequestedAt ?? String(w.review?.isHidden)}
-          workspace={w}
-        />
+    );
+  }
+  const tabs = canProof ? (['brief', 'gallery', 'delivery'] as const) : (['brief'] as const);
+  const selected = tabs.find((key) => key === tab) ?? 'brief';
+  const pendingText = b.studioId ? t.booking.waitingForStudio : t.booking.waitingForPhotographer;
+  const locale = language === 'vi' ? 'vi-VN' : 'en-GB';
+  const formatDate = new Intl.DateTimeFormat(locale, {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    timeZone: SHOOT_TIME_ZONE,
+  });
+  const formatTime = new Intl.DateTimeFormat(locale, {
+    timeStyle: 'short',
+    hourCycle: 'h23',
+    timeZone: SHOOT_TIME_ZONE,
+  });
+  return (
+    <div className="booking-detail">
+      {!inProject ? (
+        <nav className="row wrap booking-project-links" aria-label={t.booking.project}>
+          <Link to={`/projects/${b.projectId}`}>{w.project.title}</Link>
+          {w.room ? <Link to={projectMessagesUrl(b.projectId)}>{t.project.messages}</Link> : null}
+        </nav>
       ) : null}
-    </>
+      <section className="panel booking-summary">
+        <header className="booking-section-heading">
+          {inProject ? <h2>{b.serviceName}</h2> : <h1>{b.serviceName}</h1>}
+          <Status status={b.status} />
+        </header>
+        <dl className="booking-facts">
+          {(['start', 'end'] as const).map((endpoint) => {
+            const value = endpoint === 'start' ? b.scheduledStart : b.scheduledEnd;
+            const date = new Date(value);
+            return (
+              <div key={endpoint}>
+                <dt>{t.booking[endpoint]}</dt>
+                <dd>
+                  <time className="booking-date-time" dateTime={value}>
+                    <span>{formatTime.format(date)}</span>
+                    <span>{formatDate.format(date)}</span>
+                  </time>
+                </dd>
+              </div>
+            );
+          })}
+          <div>
+            <dt>{t.booking.price}</dt>
+            <dd>{currency(b.totalPrice)}</dd>
+          </div>
+        </dl>
+        {b.status === 'pending' &&
+        w.isClient &&
+        w.briefs[0]?.clientApproved &&
+        w.briefs[0].status !== 'closed' ? (
+          <p className="muted">{pendingText}</p>
+        ) : null}
+        <BookingControls key={b.version} workspace={w} />
+      </section>
+      {b.status === 'delivered' ? <CompletionStatus booking={b} /> : null}
+      {canProof ? (
+        <div className="tabs" role="tablist" aria-label={t.project.booking}>
+          {tabs.map((k) => (
+            <button
+              role="tab"
+              key={k}
+              id={`booking-tab-${k}`}
+              aria-controls="booking-tab-content"
+              aria-selected={selected === k}
+              onClick={() => setTab(k)}
+            >
+              {t.booking[k]}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      <div
+        id="booking-tab-content"
+        className="booking-tab-content"
+        role={canProof ? 'tabpanel' : undefined}
+        aria-labelledby={canProof ? `booking-tab-${selected}` : undefined}
+      >
+        {selected === 'brief' ? (
+          <>
+            <BriefPanel workspace={w} />
+            {hasRoom && w.room ? (
+              <BookingMilestones
+                room={w.room}
+                milestones={w.milestones}
+                canManage={w.isProvider && !w.isClient}
+              />
+            ) : null}
+          </>
+        ) : selected === 'gallery' ? (
+          <GalleryPanel key={`${w.gallery?.round}-${w.gallery?.status}`} workspace={w} />
+        ) : selected === 'delivery' ? (
+          <DeliveryPanel
+            key={w.review?.reassessmentRequestedAt ?? String(w.review?.isHidden)}
+            workspace={w}
+          />
+        ) : null}
+      </div>
+    </div>
   );
 }
 function BriefPanel({ workspace: w }: { workspace: Workspace }) {
   const t = useStrings();
-  const create = useTask(async (brief: Workspace['briefs'][number]['content']) =>
-    post(`/v1/bookings/${w.booking.id}/brief-versions`, brief),
-  );
+  const [editing, setEditing] = useState(false);
+  const [requesting, setRequesting] = useState(false);
+  const create = useTask(async (brief: Workspace['briefs'][number]['content']) => {
+    await post(`/v1/bookings/${w.booking.id}/brief-versions`, brief);
+    setEditing(false);
+  });
   const approve = useTask(async (id: string) =>
     post(`/v1/bookings/${w.booking.id}/brief-versions/${id}/approve`),
   );
   const [reason, setReason] = useState('');
-  const request = useTask(async (id: string) =>
-    post(`/v1/bookings/${w.booking.id}/brief-versions/${id}/revision`, { reason }),
-  );
+  const request = useTask(async (id: string) => {
+    await post(`/v1/bookings/${w.booking.id}/brief-versions/${id}/revision`, { reason });
+    setRequesting(false);
+  });
   const editable =
     ['confirmed', 'in_progress'].includes(w.booking.status) ||
     (w.booking.status === 'pending' && (w.isClient || w.canManage));
   const latest = w.briefs[0];
+  const needsApproval =
+    editable &&
+    latest &&
+    latest.status !== 'closed' &&
+    (w.isClient ? !latest.clientApproved : !latest.providerApproved);
+  const pendingProvider = w.booking.status === 'pending' && w.canManage;
   const baseline = latest?.content ??
     w.project.brief ?? {
       title: w.project.title,
@@ -167,73 +280,59 @@ function BriefPanel({ workspace: w }: { workspace: Workspace }) {
       milestones: [],
     };
   return (
-    <div className="two-col">
-      <section>
+    <section className="panel booking-brief">
+      <header className="booking-section-heading">
         <h2>{t.booking.brief}</h2>
-        {w.briefs.map((v) => (
-          <article key={v.id} className="panel">
-            <div className="row between">
+        {editable ? (
+          <Action secondary onClick={() => setEditing(true)}>
+            {t.booking.editBrief}
+          </Action>
+        ) : null}
+      </header>
+      {latest ? <BriefContent workspace={w} brief={latest} /> : <p>{t.booking.noBrief}</p>}
+      {latest && (needsApproval || (pendingProvider && latest.status !== 'closed')) ? (
+        <div className="row wrap">
+          {needsApproval && !pendingProvider ? (
+            <Action
+              pending={approve.isPending}
+              disabled={isOptimisticId(latest.id)}
+              onClick={() => approve.mutate(latest.id)}
+            >
+              {t.booking.approveBrief}
+            </Action>
+          ) : null}
+          <Action
+            secondary
+            disabled={isOptimisticId(latest.id) || latest.version === w.booking.agreedBriefVersion}
+            onClick={() => {
+              setReason('');
+              setRequesting(true);
+            }}
+          >
+            {t.booking.requestBriefRevision}
+          </Action>
+        </div>
+      ) : null}
+      <Feedback error={approve.error} success={request.isSuccess ? t.saved : null} />
+      {w.briefs.length > 1 ? (
+        <details className="booking-brief-history">
+          <summary>{t.booking.briefHistory}</summary>
+          {w.briefs.slice(1).map((brief) => (
+            <article key={brief.id}>
               <h3>
-                {t.booking.version} {v.version}
+                {t.booking.version} {brief.version}
               </h3>
-              <span className="status">
-                {w.booking.agreedBriefVersion === v.version ? t.booking.agreed : t.booking.waiting}
-              </span>
-            </div>
-            <p>{v.content.concept}</p>
-            {v.content.requirements ? (
-              <BriefRequirements bookingId={w.booking.id} brief={v} />
-            ) : null}
-            {(['shotList', 'lighting', 'checklist', 'milestones'] as const).map((k) =>
-              v.content[k].length ? (
-                <div key={k}>
-                  <h4>{t.project[k]}</h4>
-                  <ul>
-                    {v.content[k].map((s, i) => (
-                      <li key={i}>{s}</li>
-                    ))}
-                  </ul>
-                </div>
-              ) : null,
-            )}
-            {editable &&
-            latest.id === v.id &&
-            v.status !== 'closed' &&
-            (!(w.isClient ? v.clientApproved : v.providerApproved) ||
-              (w.booking.status === 'pending' && w.canManage)) ? (
-              <>
-                {!(w.isClient ? v.clientApproved : v.providerApproved) ? (
-                  <Action
-                    secondary
-                    pending={approve.isPending}
-                    disabled={isOptimisticId(v.id)}
-                    onClick={() => approve.mutate(v.id)}
-                  >
-                    {t.booking.approveBrief}
-                  </Action>
-                ) : null}
-                <Area label={t.booking.reason} value={reason} onChange={setReason} />
-                <Action
-                  secondary
-                  pending={request.isPending}
-                  disabled={!reason.trim() || isOptimisticId(v.id)}
-                  onClick={() => request.mutate(v.id)}
-                >
-                  {t.booking.requestBriefRevision}
-                </Action>
-              </>
-            ) : null}
-          </article>
-        ))}
-        {!w.briefs.length ? <p>{t.booking.noBrief}</p> : null}
-        <Feedback
-          error={approve.error ?? request.error}
-          success={request.isSuccess ? t.saved : null}
-        />
-      </section>
-      {editable ? (
-        <section className="panel">
-          <h2>{t.booking.proposeBrief}</h2>
+              <BriefContent workspace={w} brief={brief} />
+            </article>
+          ))}
+        </details>
+      ) : null}
+      {editing ? (
+        <Modal
+          title={t.booking.editBrief}
+          pending={create.isPending}
+          onClose={() => setEditing(false)}
+        >
           <BriefEditor
             booking={w.booking}
             key={latest?.id ?? w.booking.id}
@@ -261,55 +360,105 @@ function BriefPanel({ workspace: w }: { workspace: Workspace }) {
             pending={create.isPending}
             error={create.error}
           />
-        </section>
+        </Modal>
       ) : null}
-    </div>
+      {requesting && latest ? (
+        <Modal title={t.booking.requestBriefRevision} onClose={() => setRequesting(false)}>
+          <Form onSubmit={() => request.mutate(latest.id)}>
+            <Area label={t.booking.reason} value={reason} onChange={setReason} />
+            <Feedback error={request.error} />
+            <Action type="submit" disabled={!reason.trim()} pending={request.isPending}>
+              {t.booking.send}
+            </Action>
+          </Form>
+        </Modal>
+      ) : null}
+    </section>
+  );
+}
+
+function BriefContent({
+  workspace: w,
+  brief,
+}: {
+  workspace: Workspace;
+  brief: Workspace['briefs'][number];
+}) {
+  const t = useStrings();
+  return (
+    <>
+      {brief.content.concept ? (
+        <p className="project-description">{brief.content.concept}</p>
+      ) : null}
+      {brief.content.requirements ? <BriefRequirements booking={w.booking} brief={brief} /> : null}
+      {(['shotList', 'lighting', 'checklist', 'milestones'] as const).map((key) =>
+        brief.content[key].length ? (
+          <div key={key}>
+            <h3>{t.project[key]}</h3>
+            <ul>
+              {brief.content[key].map((item, index) => (
+                <li key={index}>{item}</li>
+              ))}
+            </ul>
+          </div>
+        ) : null,
+      )}
+    </>
   );
 }
 
 function BriefRequirements({
-  bookingId,
+  booking,
   brief,
 }: {
-  bookingId: string;
+  booking: Booking;
   brief: Workspace['briefs'][number];
 }) {
   const t = useStrings();
   const scope = brief.content.requirements!;
+  const changedDate = (date: string | undefined, current: string) =>
+    date && Date.parse(date) !== Date.parse(current)
+      ? dateTime(date, undefined, SHOOT_TIME_ZONE)
+      : undefined;
+  const facts = [
+    [t.workspaceUi.genre, t.genreLabels[scope.genre]],
+    [t.workspaceUi.location, scope.location],
+    [t.booking.start, changedDate(scope.scheduledStart, booking.scheduledStart)],
+    [t.booking.end, changedDate(scope.scheduledEnd, booking.scheduledEnd)],
+    [t.workspaceUi.photos, scope.photoCount],
+    [t.workspaceUi.retouched, scope.retouchedCount],
+    [t.workspaceUi.revisions, scope.revisionLimit],
+    [
+      t.workspaceUi.shootSize,
+      ['event', 'yearbook', 'wedding', 'family'].includes(scope.genre) ? scope.people : undefined,
+    ],
+    [t.workspaceUi.crew, scope.crew],
+    [
+      t.workspaceUi.highlightsDue,
+      scope.highlightsDueAt && dateTime(scope.highlightsDueAt, undefined, SHOOT_TIME_ZONE),
+    ],
+    [
+      t.workspaceUi.deliveryDue,
+      scope.deliveryDueAt && dateTime(scope.deliveryDueAt, undefined, SHOOT_TIME_ZONE),
+    ],
+  ];
   return (
     <>
-      <p>
-        {t.genreLabels[scope.genre]}
-        {scope.quantity !== undefined && ` · ${t.workspaceUi.quantity} ${scope.quantity}`}
-        {['event', 'yearbook', 'wedding', 'family'].includes(scope.genre) &&
-          ` · ${t.workspaceUi.shootSize} ${scope.people}`}
-      </p>
-      <p>
-        {scope.location ? `${scope.location} · ` : ''}
-        {scope.scheduledStart ? dateTime(scope.scheduledStart) : ''}
-        {scope.scheduledEnd ? ` – ${dateTime(scope.scheduledEnd)}` : ''}
-      </p>
-      <p>
-        {t.workspaceUi.photos} {scope.photoCount} · {t.workspaceUi.retouched} {scope.retouchedCount}{' '}
-        · {t.workspaceUi.revisions} {scope.revisionLimit} · {currency(scope.budget)}
-      </p>
-      {scope.crew ? <p>{scope.crew}</p> : null}
-      {scope.highlightsDueAt && (
-        <p>
-          {t.workspaceUi.highlightsDue} ·{' '}
-          {dateTime(scope.highlightsDueAt, undefined, SHOOT_TIME_ZONE)}
-        </p>
-      )}
-      {scope.deliveryDueAt && (
-        <p>
-          {t.workspaceUi.deliveryDue} · {dateTime(scope.deliveryDueAt, undefined, SHOOT_TIME_ZONE)}
-        </p>
-      )}
-      {scope.notes ? <p>{scope.notes}</p> : null}
+      <dl className="booking-facts booking-scope">
+        {facts.map(([label, value]) =>
+          value !== undefined && value !== '' ? (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd>{value}</dd>
+            </div>
+          ) : null,
+        )}
+      </dl>
+      {scope.notes ? <p className="project-description">{scope.notes}</p> : null}
       {scope.referencePaths.map((path, index) => (
         <BriefReference
           key={path}
-          url={`/v1/bookings/${bookingId}/brief-versions/${brief.id}/reference?index=${index}`}
+          url={`/v1/bookings/${booking.id}/brief-versions/${brief.id}/reference?index=${index}`}
           index={index}
         />
       ))}

@@ -24,16 +24,17 @@ export function ConversationThread({
   userId: string;
   currentUserName: string;
   currentUserAvatarPath?: string | null;
-  onBack: () => void;
+  onBack?: () => void;
 }) {
   const t = useStrings();
   const client = useQueryClient();
   const id = conversation.id;
   const isRoom = Boolean(conversation.bookingId);
+  const isTeam = conversation.kind === 'studio_team';
   const [showActions, setShowActions] = useState(false);
   const actionsButton = useRef<HTMLButtonElement>(null);
   const quotePath = `/v1/conversations/${id}/quotes`;
-  const quotes = useApi<PrivateQuote[]>(quotePath, !isRoom, 10000);
+  const quotes = useApi<PrivateQuote[]>(quotePath, !isRoom && !isTeam, 10000);
   const queryKey = ['conversation', userId, isRoom ? 'room' : 'direct', id];
   const draftKey = ['message-draft', userId, id];
   const [connected, setConnected] = useState(false);
@@ -125,12 +126,21 @@ export function ConversationThread({
     : isClient
       ? t.workspaceUi.bookQuote
       : t.messaging.providerActions;
-  const peerName = isClient ? conversation.providerName : conversation.clientName;
+  const peerName = isTeam
+    ? (conversation.title ?? conversation.providerName)
+    : isClient
+      ? conversation.providerName
+      : conversation.clientName;
   const peerAvatarPath = isClient ? conversation.providerAvatarPath : conversation.clientAvatarPath;
   const provider = conversation.studioId
     ? `studio/${conversation.studioId}`
     : `photographer/${conversation.photographerId}`;
-  const items = messages.data?.pages.flatMap((page) => page.items).reverse() ?? [];
+  const items =
+    messages.data?.pages
+      .flatMap((page) =>
+        isRoom ? page.items.map((message) => ({ ...message, bookingId: null })) : page.items,
+      )
+      .reverse() ?? [];
   const latestIncoming = conversation.latestIncomingMessageId;
   const latestIsLoaded = Boolean(
     latestIncoming && items.some((item) => item.id === latestIncoming),
@@ -172,22 +182,24 @@ export function ConversationThread({
   return (
     <section className="messenger-thread" aria-label={`${t.workspaceUi.messages}: ${peerName}`}>
       <header className="messenger-thread-header">
-        <button
-          type="button"
-          className="messenger-back"
-          onClick={onBack}
-          aria-label={t.messaging.backToConversations}
-        >
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <path
-              d="M19 12H5m0 0 7-7m-7 7 7 7"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
-        </button>
+        {onBack && (
+          <button
+            type="button"
+            className="messenger-back"
+            onClick={onBack}
+            aria-label={t.messaging.backToConversations}
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path
+                d="M19 12H5m0 0 7-7m-7 7 7 7"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </button>
+        )}
         <UserAvatar
           name={peerName}
           avatarPath={peerAvatarPath}
@@ -195,11 +207,12 @@ export function ConversationThread({
         />
         <div className="messenger-thread-heading">
           <h2>{conversation.projectTitle ?? peerName}</h2>
-          {isRoom ? (
-            <Link className="messenger-profile-link" to={`/bookings/${conversation.bookingId}`}>
-              {peerName} · {t.booking.title}
-            </Link>
-          ) : isClient ? (
+          {isTeam ? (
+            <small>{t.messaging.teamAudience}</small>
+          ) : isRoom ? (
+            <small>{t.messaging.projectAudience}</small>
+          ) : null}
+          {!isRoom && !isTeam && isClient ? (
             <Link className="messenger-profile-link" to={`/providers/${provider}`}>
               {t.discovery.viewProfile}
             </Link>
@@ -234,7 +247,8 @@ export function ConversationThread({
           isUploading={file.isPending}
           error={(confirmed ? null : send.error) ?? file.error}
           quickAction={
-            !isRoom && (
+            !isRoom &&
+            !isTeam && (
               <button
                 ref={actionsButton}
                 className="messenger-quick-action"

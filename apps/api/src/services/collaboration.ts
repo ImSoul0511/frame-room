@@ -74,7 +74,8 @@ export async function milestone(
   roomId: string,
   input: z.infer<typeof milestoneInputSchema>,
 ) {
-  await openRoom(tx, roomId);
+  const room = await openRoom(tx, roomId);
+  await providerSide(tx, room.bookingId);
   return tx.one(
     'insert into room_milestones(room_id,title,due_at,created_by) values($1,$2,$3,$4) returning *',
     [roomId, input.title, input.dueAt, userId],

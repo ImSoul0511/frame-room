@@ -47,6 +47,7 @@ export function UnavailableTimeForm({
   return (
     <Modal
       title={t.studio.blocks}
+      pending={create.isPending}
       onClose={() => {
         if (!create.isPending) onClose();
       }}

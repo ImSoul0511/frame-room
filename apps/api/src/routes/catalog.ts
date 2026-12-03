@@ -46,7 +46,8 @@ import {
 } from '../schemas/catalog.js';
 import * as catalog from '../services/catalog.js';
 import { createCloudCatalog } from '../services/cloud-catalog.js';
-import { MediaService, requireStoragePath } from '../services/media.js';
+import { createPhotoSearch } from '../services/photo-search.js';
+import { MediaService, requireStoragePath, thumbnailPath } from '../services/media.js';
 import { requireCondition } from '../lib/errors.js';
 
 /** 102: Provider discovery and catalog routes (/v1/*). */
@@ -54,6 +55,7 @@ export const catalogModule: ApiModule = {
   name: 'catalog',
   register(app, deps) {
     const cloud = deps.db.isConfigured ? null : createCloudCatalog(deps.env);
+    const preparePhotoSearch = createPhotoSearch(deps.env.PHOTO_ENCODER_URL);
     const { API_PUBLIC_ORIGIN, SUPABASE_URL } = deps.env;
     const media = new MediaService(deps.env);
     const providerDetail = (type: 'photographer' | 'studio', lookup: ProviderLookup) =>
@@ -63,7 +65,9 @@ export const catalogModule: ApiModule = {
             catalog.getProviderDetail(tx, type, lookup, SUPABASE_URL, API_PUBLIC_ORIGIN),
           );
     app.get('/v1/portfolio-media', async (request, reply) => {
-      const { path } = z.object({ path: z.string().max(500) }).parse(request.query);
+      const { path, size } = z
+        .object({ path: z.string().max(500), size: z.literal('thumb').optional() })
+        .parse(request.query);
       requireStoragePath(path);
       const visible = cloud
         ? await cloud.publicImageExists(path)
@@ -77,7 +81,12 @@ export const catalogModule: ApiModule = {
             ),
           );
       requireCondition(visible, 404, 'file_not_found');
-      const bytes = await media.download('portfolio-images', path);
+      const preview = size === 'thumb' && path.endsWith('.webp') ? thumbnailPath(path) : path;
+      const bytes = await media.download(
+        'portfolio-images',
+        preview,
+        preview !== path ? path : undefined,
+      );
       return reply
         .header('Cache-Control', 'private, max-age=60, must-revalidate')
         .header('X-Content-Type-Options', 'nosniff')
@@ -407,16 +416,25 @@ export const catalogModule: ApiModule = {
     defineRoute(app, deps, {
       method: 'GET',
       url: '/v1/photos',
-      summary: 'Browse individual public photographs with image tag filters.',
+      summary: 'Browse and search public photographs with caption, tag and visual relevance.',
       access: 'public',
       query: photoListQuerySchema,
       response: z.array(discoveryPhotoSchema),
-      handler: ({ query, transaction }) =>
-        cloud
+      handler: async ({ query, transaction }) => {
+        if (query.q) {
+          const args = await preparePhotoSearch(query);
+          return cloud
+            ? cloud.searchPhotos(args)
+            : transaction((tx) =>
+                catalog.searchDiscoveryPhotos(tx, args, SUPABASE_URL, API_PUBLIC_ORIGIN),
+              );
+        }
+        return cloud
           ? cloud.photos(query)
           : transaction((tx) =>
               catalog.listDiscoveryPhotos(tx, query, SUPABASE_URL, API_PUBLIC_ORIGIN),
-            ),
+            );
+      },
     });
 
     // ---------- 102d: Portfolios & Images ----------

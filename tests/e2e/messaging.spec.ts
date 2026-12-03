@@ -5,6 +5,9 @@ const providerUserId = '22222222-2222-4222-8222-222222222222';
 const photographerId = '01a21166-ebdf-7226-b434-e0878e6c77b3';
 const serviceId = '33333333-3333-4333-8333-333333333333';
 const quoteId = '44444444-4444-4444-8444-444444444444';
+const projectId = '55555555-5555-4555-8555-555555555555';
+const bookingId = '66666666-6666-4666-8666-666666666666';
+const roomId = '77777777-7777-4777-8777-777777777777';
 const service = {
   id: serviceId,
   name: 'Portrait session',
@@ -67,6 +70,7 @@ async function prepare(page: Page, side: 'client' | 'provider' = 'client', withQ
     senderId: string;
     senderName: string;
     createdAt: string;
+    submissionId?: string;
   };
   const directMessages: FixtureMessage[] = withQuote
     ? [
@@ -81,6 +85,7 @@ async function prepare(page: Page, side: 'client' | 'provider' = 'client', withQ
       ]
     : [];
   const roomMessages: FixtureMessage[] = [];
+  const teamMessages: FixtureMessage[] = [];
   const quotes = withQuote
     ? [
         {
@@ -99,12 +104,34 @@ async function prepare(page: Page, side: 'client' | 'provider' = 'client', withQ
     let data: unknown = [];
     if (path === '/v1/me') data = { id, displayName, roles: ['client', 'photographer'] };
     if (path === '/v1/conversations') data = [{ ...peer, id: 'direct-thread' }];
+    if (path === '/v1/team-conversations')
+      data = [
+        {
+          ...peer,
+          id: 'team-thread',
+          kind: 'studio_team',
+          clientId: null,
+          photographerId: null,
+          studioId: 'studio',
+          title: 'Daylight Studio',
+        },
+      ];
+    if (path === `/v1/creative-projects/${projectId}`)
+      data = {
+        id: projectId,
+        ownerId: clientId,
+        title: 'City portraits',
+        idea: 'Early light',
+        bookingId,
+        canAccessBooking: true,
+      };
     if (path === '/v1/project-conversations')
       data = [
         {
           ...peer,
-          id: 'project-room',
-          bookingId: 'booking',
+          id: roomId,
+          bookingId,
+          projectId,
           projectTitle: 'City portraits',
           roomStatus: 'open',
         },
@@ -130,9 +157,11 @@ async function prepare(page: Page, side: 'client' | 'provider' = 'client', withQ
     const messages =
       path === '/v1/conversations/direct-thread/messages'
         ? directMessages
-        : path === '/v1/shoot-rooms/project-room/messages'
-          ? roomMessages
-          : null;
+        : path === '/v1/conversations/team-thread/messages'
+          ? teamMessages
+          : path === `/v1/shoot-rooms/${roomId}/messages`
+            ? roomMessages
+            : null;
     if (messages) {
       if (isPost) {
         const input = route.request().postDataJSON();
@@ -144,6 +173,7 @@ async function prepare(page: Page, side: 'client' | 'provider' = 'client', withQ
           senderId: id,
           senderName: displayName,
           createdAt: new Date().toISOString(),
+          submissionId: route.request().headers()['idempotency-key'],
         });
       }
       data = { items: messages, before: null };
@@ -153,24 +183,231 @@ async function prepare(page: Page, side: 'client' | 'provider' = 'client', withQ
   return { sentMessages, quotes, bookingRequests };
 }
 
-test('quick chat expands into the same project room and keeps its draft', async ({ page }) => {
+test('internal studio groups have a separate audience and no customer booking actions', async ({
+  page,
+}) => {
+  await prepare(page, 'provider');
+  await page.goto('/messages');
+  await page.getByRole('button', { name: 'Work groups', exact: true }).click();
+  await expect(page.getByRole('link', { name: 'Client', exact: true })).toHaveCount(0);
+  await page.getByRole('link', { name: 'Daylight Studio', exact: true }).click();
+  await expect(page.locator('.messenger-thread')).toContainText('Current studio members');
+  await expect(page.locator('.messenger-quick-action')).toHaveCount(0);
+  await page.locator('.messenger-composer textarea').fill('Internal lighting plan');
+  await page.locator('.messenger-composer textarea').press('Enter');
+  await expect(page.getByRole('log')).toContainText('Internal lighting plan');
+  await page.screenshot({ path: '.artifacts/studio-team-chat.png', fullPage: true });
+  await page.getByRole('button', { name: 'Personal', exact: true }).click();
+  await page.getByRole('link', { name: 'Client', exact: true }).click();
+  await expect(page.getByRole('log')).not.toContainText('Internal lighting plan');
+});
+
+test('the inbox opens an existing studio group and supports returning to the list', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await prepare(page, 'provider');
+  await page.route('**/v1/project-conversations', (route) => route.fulfill({ json: { data: [] } }));
+  const groupActions: string[] = [];
+  page.on('request', (request) => {
+    if (request.url().includes('/studios/studio/team-conversation'))
+      groupActions.push(request.method());
+  });
+  await page.goto('/messages?tab=team');
+  await expect(page.locator('.messenger-thread')).toContainText('Daylight Studio');
+  await expect(page).toHaveURL(/\/messages\?conversation=team-thread$/);
+  await page.locator('.messenger-back').click();
+  const group = page.getByRole('link', { name: 'Daylight Studio', exact: true });
+  await expect(group).toBeVisible();
+  await expect(page.locator('.messenger-thread')).toHaveCount(0);
+  await group.click();
+  await expect(page.locator('.messenger-thread')).toContainText('Daylight Studio');
+  expect(groupActions).toEqual([]);
+});
+
+test('studio members can open their existing group directly from the studio', async ({ page }) => {
+  await prepare(page, 'provider');
+  await page.route('**/v1/me/studios', (route) =>
+    route.fulfill({
+      json: {
+        data: [{ id: 'studio', name: 'Daylight Studio', city: 'Hanoi', role: 'photographer' }],
+      },
+    }),
+  );
+  await page.route('**/v1/studios/studio/team-conversation', (route) => route.abort());
+  await page.goto('/studio/studio');
+  await page.getByRole('button', { name: 'Open studio group', exact: true }).click();
+  const quickChat = page.getByRole('dialog', { name: 'Messages' });
+  await expect(quickChat.locator('.messenger-thread')).toContainText('Daylight Studio');
+  await expect(quickChat.getByRole('combobox')).toHaveCount(0);
+});
+
+test('the work inbox shows an empty state without projects or studio groups', async ({ page }) => {
+  await prepare(page, 'provider');
+  await page.route('**/v1/team-conversations', (route) => route.fulfill({ json: { data: [] } }));
+  await page.route('**/v1/project-conversations', (route) => route.fulfill({ json: { data: [] } }));
+  await page.goto('/messages?tab=team');
+  await expect(page.getByText('No projects or studio groups to show.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Open studio group', exact: true })).toHaveCount(0);
+});
+
+test('the inbox links directly to each existing group for members of multiple studios', async ({
+  page,
+}) => {
+  await prepare(page, 'provider');
+  await page.route('**/v1/team-conversations', (route) =>
+    route.fulfill({
+      json: {
+        data: [
+          { id: 'team-thread', studioId: 'studio', kind: 'studio_team', title: 'Daylight Studio' },
+          { id: 'other-thread', studioId: 'other', kind: 'studio_team', title: 'Evening Studio' },
+        ],
+      },
+    }),
+  );
+  await page.goto('/messages?tab=team');
+  await expect(page.getByRole('link', { name: 'Evening Studio', exact: true })).toBeVisible();
+  await expect(page.locator('.messenger-thread')).toHaveCount(0);
+  await page.getByRole('link', { name: 'Daylight Studio', exact: true }).click();
+  await expect(page.locator('.messenger-thread')).toContainText('Daylight Studio');
+});
+
+test('work groups include booked projects and shared projects without bookings', async ({
+  page,
+}) => {
+  const studioProjectId = '88888888-8888-4888-8888-888888888888';
+  const studioRoomId = '99999999-9999-4999-8999-999999999999';
+  const sharedProjectId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  await prepare(page, 'provider');
+  await page.route('**/v1/project-conversations**', (route) => {
+    const room = new URL(route.request().url()).searchParams.get('room');
+    const threads = [
+      { id: roomId, projectId, bookingId, projectTitle: 'City portraits', clientName: 'Client' },
+      {
+        id: studioRoomId,
+        projectId: studioProjectId,
+        bookingId: 'studio-booking',
+        studioId: 'studio',
+        projectTitle: 'Studio editorial',
+        clientName: 'Client',
+        providerName: 'Daylight Studio',
+      },
+    ];
+    return route.fulfill({
+      json: { data: room ? threads.filter((thread) => thread.id === room) : threads },
+    });
+  });
+  await page.route(`**/v1/shoot-rooms/${studioRoomId}/messages**`, (route) =>
+    route.fulfill({ json: { data: { items: [], before: null } } }),
+  );
+  const shared = {
+    id: sharedProjectId,
+    title: 'Crew planning',
+    ownerId: clientId,
+    idea: 'Lighting',
+  };
+  await page.route('**/v1/creative-projects', (route) =>
+    route.fulfill({
+      json: {
+        data: [
+          { id: projectId, title: 'City portraits' },
+          { id: studioProjectId, title: 'Studio editorial' },
+          shared,
+        ],
+      },
+    }),
+  );
+  await page.route(`**/v1/creative-projects/${sharedProjectId}`, (route) =>
+    route.fulfill({ json: { data: shared } }),
+  );
+  await page.goto('/messages');
+  const work = page.getByRole('button', { name: 'Work groups', exact: true });
+  await expect(page.getByRole('button', { name: 'Personal', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect(page.getByRole('link', { name: 'Client', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: /City portraits/ })).toHaveCount(0);
+  await work.click();
+  await expect(page.getByRole('link', { name: /City portraits/ })).toHaveCount(1);
+  await expect(page.getByRole('link', { name: 'Daylight Studio', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: /Studio editorial/ })).toHaveCount(1);
+  await page.getByRole('link', { name: /Studio editorial/ }).click();
+  await expect(page).toHaveURL(`/messages?room=${studioRoomId}`);
+  await expect(work).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('heading', { name: 'Studio editorial', exact: true })).toBeVisible();
+  await page.getByRole('link', { name: /Crew planning/ }).click();
+  await expect(page).toHaveURL(`/projects/${sharedProjectId}`);
+  await expect(page.getByRole('heading', { name: 'Crew planning' })).toBeVisible();
+  await page.goto('/about');
+  await page.locator('button.floating-chat').click();
+  const mini = page.getByRole('dialog', { name: 'Messages' });
+  await mini.getByRole('button', { name: 'Work groups', exact: true }).click();
+  await mini.getByRole('link', { name: /Crew planning/ }).click();
+  await expect(page).toHaveURL(`/projects/${sharedProjectId}`);
+  await expect(mini).toBeHidden();
+});
+
+test('quick chat expands into the same direct conversation and keeps its draft', async ({
+  page,
+}) => {
   await prepare(page);
   await page.goto('/about');
   await page.locator('button.floating-chat').click();
   const mini = page.getByRole('dialog');
-  await expect(mini.getByRole('link', { name: /Alex/ })).toBeVisible();
-  await mini.locator('.inbox-filters button').nth(1).click();
-  await mini.getByRole('link', { name: /City portraits/ }).click();
+  await expect(mini.getByRole('link', { name: 'Alex', exact: true })).toBeVisible();
+  await expect(mini.getByRole('link', { name: /City portraits/ })).toHaveCount(0);
+  await mini.getByRole('link', { name: 'Alex', exact: true }).click();
   await mini.getByRole('textbox').fill('See you at sunrise');
   await expect(page).toHaveURL(/\/about$/);
   await mini.locator('a.chat-icon').click();
-  await expect(page).toHaveURL(/\/messages\?room=project-room$/);
+  await expect(page).toHaveURL(/\/messages\?conversation=direct-thread$/);
   const input = page.getByRole('textbox').filter({ visible: true }).last();
   await expect(input).toHaveValue('See you at sunrise');
   await input.press('Enter');
   await expect(page.locator('.messenger-history')).toContainText('See you at sunrise');
   await page.setViewportSize({ width: 375, height: 800 });
   await page.locator('.messenger-back').click();
+  await expect(page.getByRole('link', { name: 'Alex', exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+});
+
+test('project messages use the shared quick chat and Messages inbox with the same draft', async ({
+  page,
+}) => {
+  await prepare(page);
+  await page.goto(`/projects/${projectId}`);
+  await page
+    .locator('.project-workspace .page-heading')
+    .getByRole('button', { name: 'Messages', exact: true })
+    .click();
+  await expect(page).toHaveURL(`/projects/${projectId}`);
+  const mini = page.locator('#quick-chat');
+  await expect(mini).toBeVisible();
+  await page.locator('.messenger-composer textarea').fill('Meet at the north entrance');
+  await mini.getByRole('button', { name: 'Back to conversations' }).click();
+  await expect(mini.getByRole('button', { name: 'Work groups' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await mini.getByRole('link', { name: /City portraits/ }).click();
+  await mini.locator('a.chat-icon').click();
+  await expect(page).toHaveURL(`/messages?room=${roomId}`);
+  await expect(page.locator('.messenger-composer textarea')).toHaveValue(
+    'Meet at the north entrance',
+  );
+  await page.locator('.messenger-composer textarea').press('Enter');
+  await expect(page.getByRole('log')).toContainText('Meet at the north entrance');
+  await page.goto(`/projects/${projectId}?tab=messages`);
+  await expect(page).toHaveURL(`/messages?room=${roomId}`);
+  await expect(page.getByRole('heading', { name: 'City portraits', exact: true })).toBeVisible();
+  await expect(page.getByRole('log')).toContainText('Meet at the north entrance');
+  await page.setViewportSize({ width: 375, height: 800 });
+  await page.locator('.messenger-back').click();
+  await expect(page.getByRole('button', { name: 'Work groups' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
   await expect(page.getByRole('link', { name: /City portraits/ })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
 });
@@ -214,6 +451,36 @@ test('the provider sends an existing package and creates a quote from the compos
   await expect(input).toHaveValue('Draft advice');
 });
 
+test('saving a quote closes the popup immediately and restores the draft on failure', async ({
+  page,
+}) => {
+  await prepare(page, 'provider');
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route('**/v1/conversations/direct-thread/quotes', async (route) => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: { data: [] } });
+    await gate;
+    return route.fulfill({ status: 503, json: {} });
+  });
+  await page.goto('/messages?conversation=direct-thread');
+  await page.getByRole('button', { name: 'Packages and quotes', exact: true }).click();
+  await page.getByRole('button', { name: 'Create private quote' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Private quote', exact: true });
+  await dialog.getByRole('textbox').first().fill('Preserved quote');
+  await dialog.getByRole('button', { name: 'Send quote' }).click();
+  try {
+    await expect(dialog).toBeHidden();
+    await expect(page.locator('.sync-status')).toHaveCount(0);
+  } finally {
+    release();
+  }
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('textbox').first()).toHaveValue('Preserved quote');
+  await expect(dialog.getByRole('alert')).toBeVisible();
+});
+
 test('the customer can book from a received quote in compact chat without provider tools', async ({
   page,
 }) => {
@@ -222,7 +489,7 @@ test('the customer can book from a received quote in compact chat without provid
   await page.goto('/about');
   await page.locator('button.floating-chat').click();
   const chat = page.locator('#quick-chat');
-  await chat.getByRole('link', { name: 'Alex' }).click();
+  await chat.getByRole('link', { name: 'Alex', exact: true }).click();
   const composer = chat.locator('.messenger-composer');
   const input = composer.locator('textarea');
   await input.fill('My draft');
@@ -245,7 +512,7 @@ test('the customer can book from a received quote in compact chat without provid
   await booking.getByLabel(/^Project name/).fill('Portraits next year');
   await booking.getByLabel(/^Concept/).fill('Outdoor headshots');
   await booking.getByLabel('Starts', { exact: true }).fill('2040-01-01T10:00');
-  await booking.getByRole('button', { name: 'Request booking' }).click();
+  await booking.getByRole('button', { name: 'Send booking invitation' }).click();
   await expect.poll(() => bookingRequests.length).toBe(1);
   expect(bookingRequests[0]).toMatchObject({ quoteId });
   await expect(page).toHaveURL(/\/about$/);

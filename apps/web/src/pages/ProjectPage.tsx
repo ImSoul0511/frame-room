@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import type { CreativeProject } from '@frameroom/shared';
 import { api } from '../lib/api';
 import { useApi, useTask } from '../lib/hooks';
@@ -7,6 +7,10 @@ import { useStrings } from '../lib/i18n';
 import { useAuth } from '../lib/auth';
 import { Action, Feedback, Modal, PageHeading, QueryState } from '../components/ui';
 import { ProjectMembers } from '../features/projects/ProjectMembers';
+import { ProjectChatButton } from '../features/projects/ProjectChatButton';
+import { projectMessagesUrl } from '../features/messaging/inbox-data';
+import { BookingDetails } from './BookingsPage';
+import '../features/projects/project-workspace.css';
 
 export function ProjectPage() {
   const t = useStrings();
@@ -14,7 +18,7 @@ export function ProjectPage() {
   const navigate = useNavigate();
   const { id = '' } = useParams();
   const project = useApi<CreativeProject>(`/v1/creative-projects/${id}`);
-  const [tab, setTab] = useState<'details' | 'settings'>('details');
+  const [params, setParams] = useSearchParams();
   const [deleteOpen, setDeleteOpen] = useState(false);
   const remove = useTask(async () => {
     await api(`/v1/creative-projects/${id}`, { method: 'DELETE' });
@@ -23,43 +27,48 @@ export function ProjectPage() {
   if (!project.data) return <QueryState query={project} />;
   const p = project.data;
   const isOwner = p.ownerId === session?.user.id;
-  const selected = isOwner ? tab : 'details';
+  const canAccessBooking = Boolean(p.bookingId && (p.canAccessBooking ?? isOwner));
+  const tabs = (['details', 'booking', 'photos', 'settings'] as const).filter(
+    (key) => key === 'details' || (key === 'settings' ? isOwner : canAccessBooking),
+  );
+  const selected = tabs.find((key) => key === params.get('tab')) ?? 'details';
+  if (params.get('tab') === 'messages' && canAccessBooking)
+    return <Navigate replace to={projectMessagesUrl(id)} />;
   return (
-    <>
+    <div className="project-workspace">
       <PageHeading
         title={p.title}
         action={
-          isOwner ? (
-            <Link
-              className="button-link dark"
-              to={p.bookingId ? `/bookings/${p.bookingId}` : `/explore?project=${id}`}
-            >
-              {p.bookingId ? t.project.booking : t.project.findProvider} ↗
+          canAccessBooking ? (
+            <ProjectChatButton projectId={id} />
+          ) : isOwner && !p.bookingId ? (
+            <Link className="button-link dark" to={`/explore?project=${id}`}>
+              {t.project.findProvider}
             </Link>
           ) : undefined
         }
       />
-      {isOwner ? (
+      {tabs.length > 1 ? (
         <div className="tabs" role="tablist" aria-label={t.project.title}>
-          {(['details', 'settings'] as const).map((key) => (
+          {tabs.map((key) => (
             <button
               key={key}
               id={`project-tab-${key}`}
               role="tab"
               aria-controls={`project-panel-${key}`}
               aria-selected={selected === key}
-              onClick={() => setTab(key)}
+              onClick={() => setParams(key === 'details' ? {} : { tab: key })}
             >
-              {t.project[key]}
+              {key === 'photos' ? t.workspaceUi.projectPhotos : t.project[key]}
             </button>
           ))}
         </div>
       ) : null}
       <div
-        className="narrow-page project-content"
+        className={`project-content project-content-${selected}`}
         id={`project-panel-${selected}`}
-        role={isOwner ? 'tabpanel' : undefined}
-        aria-labelledby={isOwner ? `project-tab-${selected}` : undefined}
+        role={tabs.length > 1 ? 'tabpanel' : undefined}
+        aria-labelledby={tabs.length > 1 ? `project-tab-${selected}` : undefined}
       >
         {selected === 'details' ? (
           <section className="panel">
@@ -67,11 +76,19 @@ export function ProjectPage() {
             <p className="project-description">{p.idea}</p>
           </section>
         ) : null}
-        <ProjectMembers
-          key={`${id}-${selected}`}
-          projectId={id}
-          canManage={selected === 'settings' && isOwner}
-        />
+        {selected === 'details' || selected === 'settings' ? (
+          <ProjectMembers
+            key={`${id}-${selected}`}
+            projectId={id}
+            canManage={selected === 'settings'}
+          />
+        ) : null}
+        {selected === 'booking' && p.bookingId ? (
+          <BookingDetails key={p.bookingId} id={p.bookingId} inProject />
+        ) : null}
+        {selected === 'photos' && p.bookingId ? (
+          <BookingDetails key={p.bookingId} id={p.bookingId} inProject photosOnly />
+        ) : null}
         {selected === 'settings' ? (
           <section className="panel">
             <h2>{t.project.deleteProject}</h2>
@@ -109,6 +126,6 @@ export function ProjectPage() {
           </div>
         </Modal>
       ) : null}
-    </>
+    </div>
   );
 }

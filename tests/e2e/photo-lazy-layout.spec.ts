@@ -27,6 +27,7 @@ for (const width of [1280, 375]) {
             caption: `Photo ${index}`,
             tags: [],
             url: `/delayed-photo-${number}-${index}`,
+            thumbnailUrl: `/delayed-photo-thumb-${number}-${index}`,
             width: index === 0 ? null : 800,
             height: index === 0 ? null : 1200 + index * 80,
           })),
@@ -52,6 +53,7 @@ for (const width of [1280, 375]) {
     await expect.poll(async () => (await positions())[0].width).toBeGreaterThan(0);
     const before = await positions();
     await expect(photos.first().locator('img')).toHaveAttribute('loading', 'lazy');
+    await expect(photos.first().locator('img')).toHaveAttribute('src', '/delayed-photo-thumb-1-0');
     release();
     await expect
       .poll(() =>

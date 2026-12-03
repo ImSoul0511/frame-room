@@ -1,19 +1,60 @@
 import { useApi } from '../../lib/hooks';
 import type { Conversation } from './types';
 
-export type InboxSelection = { kind: 'direct' | 'project'; id?: string };
-export const inboxUrl = ({ kind, id }: InboxSelection) => {
-  if (kind === 'project')
-    return id ? `/messages?room=${encodeURIComponent(id)}` : '/messages?tab=projects';
-  return id ? `/messages?conversation=${encodeURIComponent(id)}` : '/messages';
+export type InboxSelection = {
+  id?: string;
+  kind?: 'client' | 'project' | 'studio_team';
+  tab?: 'personal' | 'work';
+  showWorkList?: boolean;
 };
+export const conversationKind = (conversation: Conversation) =>
+  conversation.bookingId ? 'project' : (conversation.kind ?? 'client');
 
-export function useInbox(enabled: boolean) {
+export const inboxUrl = ({ id, kind, tab, showWorkList }: InboxSelection = {}) =>
+  id
+    ? `/messages?${kind === 'project' ? 'room' : 'conversation'}=${encodeURIComponent(id)}`
+    : tab === 'work' || kind === 'project' || kind === 'studio_team'
+      ? `/messages?tab=team${showWorkList ? '&view=list' : ''}`
+      : '/messages';
+
+export const projectMessagesUrl = (projectId: string) => `/messages?project=${projectId}`;
+
+export function useTeamConversations(enabled = true) {
+  return useApi<Conversation[]>('/v1/team-conversations', enabled, 15000);
+}
+
+export function useInbox(enabled: boolean, selection: InboxSelection = {}) {
   const direct = useApi<Conversation[]>('/v1/conversations?scope=direct', enabled, 15000);
-  const project = useApi<Conversation[]>('/v1/project-conversations', enabled, 15000);
-  return { direct, project };
+  const projects = useApi<Conversation[]>('/v1/project-conversations', enabled, 15000);
+  const teams = useTeamConversations(enabled);
+  const selected = useApi<Conversation[]>(
+    `/v1/project-conversations?room=${selection.id}`,
+    enabled && Boolean(selection.id && selection.kind === 'project'),
+    15000,
+  );
+  const queries = [
+    direct,
+    projects,
+    teams,
+    ...(selection.kind === 'project' && selection.id ? [selected] : []),
+  ];
+  const data = Array.from(
+    new Map(
+      queries.flatMap((query) => query.data ?? []).map((entry) => [entry.id, entry]),
+    ).values(),
+  );
+  return {
+    data,
+    isPending: queries.some((query) => query.isPending),
+    error: queries.find((query) => query.error)?.error ?? null,
+    refetch: () => Promise.all(queries.map((query) => query.refetch())),
+  };
+}
+
+export function openChat(selection: InboxSelection) {
+  window.dispatchEvent(new CustomEvent('frameroom:open-chat', { detail: selection }));
 }
 
 export function openDirectChat(id: string) {
-  window.dispatchEvent(new CustomEvent('frameroom:open-chat', { detail: id }));
+  openChat({ id, kind: 'client' });
 }

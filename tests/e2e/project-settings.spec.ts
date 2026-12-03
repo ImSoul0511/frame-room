@@ -256,7 +256,7 @@ test('booking agreement edits reuse the existing project title and concept', asy
           isClient: true,
           canManage: false,
           isProvider: false,
-          room: null,
+          room: { id: '66666666-6666-4666-8666-666666666666', status: 'open' },
           briefs: [brief],
           cancellation: null,
           gallery: null,
@@ -264,7 +264,14 @@ test('booking agreement edits reuse the existing project title and concept', asy
           proofing: { quota: 5, revisions: 2 },
           messages: [],
           decisions: [],
-          milestones: [],
+          milestones: [
+            {
+              id: '77777777-7777-4777-8777-777777777777',
+              title: 'Chuẩn bị ánh sáng',
+              status: 'todo',
+              dueAt: null,
+            },
+          ],
           photoFeedback: [],
           images: [],
           selections: [],
@@ -282,8 +289,24 @@ test('booking agreement edits reuse the existing project title and concept', asy
   await page.goto(`/bookings/${bookingId}`);
   await expect(page.getByRole('heading', { name: 'Chụp chân dung', exact: true })).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Trợ lý sáng tạo', exact: true })).toHaveCount(0);
+  await expect(
+    page.locator('.booking-summary').getByText('Kết thúc', { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText('Quản lý tài nguyên', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('Quyết định', { exact: true })).toHaveCount(0);
+  await page.locator('.booking-milestones summary').click();
+  await expect(page.locator('.booking-milestones input[type="checkbox"]')).toBeDisabled();
+  await expect(page.locator('.booking-milestones form')).toHaveCount(0);
   await expect(page.getByRole('textbox', { name: /^Tên dự án/ })).toHaveCount(0);
   await expect(page.getByRole('textbox', { name: 'Ý tưởng tổng thể', exact: true })).toHaveCount(0);
+  for (const width of [1280, 375]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width,
+    );
+    await page.screenshot({ path: `.artifacts/booking-detail-${width}.png`, fullPage: true });
+  }
+  await page.getByRole('button', { name: 'Chỉnh yêu cầu chụp', exact: true }).click();
   const submitted = page.waitForRequest(
     (request) =>
       request.method() === 'POST' &&

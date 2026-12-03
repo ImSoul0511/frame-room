@@ -27,4 +27,8 @@ originals before applying if you need archival copies of the original pixels.
 
 The API validates uploaded bytes and creates normalized images and paired thumbnails. The initial SQL permits authenticated direct inserts only for owner-prefixed public/profile/reference/search paths; gallery, room, delivery and generated assets are API-only writes. `private.storage_read` controls private reads; API signs private URLs for five minutes. Published portfolio URLs are public even if later hidden through the API. Do not store sensitive or unlicensed content there. Reassignment can stop new reads but cannot revoke an already issued signed URL before expiry.
 
+Public portfolio grids use the 320 px WebP thumbnail through the media endpoint. The endpoint checks
+the source photo's publication status and serves the full-size source for older uploads without a
+thumbnail. Photo detail pages continue to use the full-size URL.
+
 Cloud setup must create buckets and policies before media flows, configure the server-only service role key, verify object key conventions used in `media.ts`, and test cross-account read/insert denial. Storage files themselves are not contained in a Git archive or SQL migration.

@@ -50,19 +50,22 @@ function PhotographerEditor({ initial }: { initial: OwnPhotographer | null }) {
     initial?.genres ?? ['portrait'],
   );
   const [contact, setContact] = useState(initial?.contactEmail ?? '');
-  const task = useTask(async () => {
-    const input = photographerInputSchema.parse({
-      displayName: profile?.displayName ?? initial?.displayName ?? '',
-      bio,
-      city,
-      district,
-      genres: selectedGenres,
-      contactEmail: contact || null,
-      styles: initial?.styles,
-    });
-    if (initial) await patch('/v1/photographers/me', input);
-    else await post('/v1/photographers/me', input);
-  });
+  const task = useTask(
+    async () => {
+      const input = photographerInputSchema.parse({
+        displayName: profile?.displayName ?? initial?.displayName ?? '',
+        bio,
+        city,
+        district,
+        genres: selectedGenres,
+        contactEmail: contact || null,
+        styles: initial?.styles,
+      });
+      if (initial) await patch('/v1/photographers/me', input);
+      else await post('/v1/photographers/me', input);
+    },
+    { dismissModal: true },
+  );
   return (
     <Form onSubmit={() => task.mutate()}>
       <Area label={t.bio} value={bio} onChange={setBio} />
@@ -129,37 +132,41 @@ export function ServiceForm({
     initial?.proofingMode ?? '',
   );
   const proofingMode = mode || (genre === 'event' || genre === 'yearbook' ? 'album' : 'select');
-  const task = useTask(async () => {
-    const input = serviceInputSchema.parse({
-      name,
-      description,
-      genre,
-      price,
-      durationMinutes: duration,
-      deliveryDays,
-      highlightsDays,
-      photoCount: photos,
-      retouchedCount: retouched,
-      isActive: active,
-      selectionQuota: proofingMode === 'album' ? 0 : quota,
-      revisionLimit: revisions,
-      billingUnit: unit,
-      proofingMode,
-    });
-    if (onQuote) {
-      await onQuote(quoteInputSchema.parse({ ...input, quantity }));
-    } else {
-      const catalogInput = catalogServiceInputSchema.parse({
-        ...input,
-        portfolioIds: selectedPortfolios?.filter((id) =>
-          eligiblePortfolios?.some((portfolio) => portfolio.id === id),
-        ),
+  const task = useTask(
+    async () => {
+      const input = serviceInputSchema.parse({
+        name,
+        description,
+        genre,
+        price,
+        durationMinutes: duration,
+        deliveryDays,
+        highlightsDays,
+        photoCount: photos,
+        retouchedCount: retouched,
+        isActive: active,
+        selectionQuota: proofingMode === 'album' ? 0 : quota,
+        revisionLimit: revisions,
+        billingUnit: unit,
+        proofingMode,
       });
-      if (initial) await patch(`/v1/services/${initial.id}`, catalogInput);
-      else await post(studioId ? `/v1/studios/${studioId}/services` : '/v1/services', catalogInput);
-      setSelectedPortfolios(undefined);
-    }
-  });
+      if (onQuote) {
+        await onQuote(quoteInputSchema.parse({ ...input, quantity }));
+      } else {
+        const catalogInput = catalogServiceInputSchema.parse({
+          ...input,
+          portfolioIds: selectedPortfolios?.filter((id) =>
+            eligiblePortfolios?.some((portfolio) => portfolio.id === id),
+          ),
+        });
+        if (initial) await patch(`/v1/services/${initial.id}`, catalogInput);
+        else
+          await post(studioId ? `/v1/studios/${studioId}/services` : '/v1/services', catalogInput);
+        setSelectedPortfolios(undefined);
+      }
+    },
+    { dismissModal: true },
+  );
   return (
     <Form onSubmit={() => task.mutate(undefined, { onSuccess: onDone })}>
       <Field label={t.studio.services} value={name} onChange={setName} required />

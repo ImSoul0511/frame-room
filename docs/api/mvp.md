@@ -43,6 +43,11 @@ are in `packages/shared/src/business.ts` and `locale.ts`.
 | Moderation | POST reports on public content; audited report decisions and review reassessment |
 | Media | POST `/v1/uploads?bucket=...&scopeId=...` with one multipart image; API validates, normalizes and writes Storage |
 
+`GET /v1/team-conversations` lists existing studio groups for the caller's current
+studio memberships. The legacy `POST /v1/studios/:id/team-conversation` returns the
+same existing conversation ID to a current member, or `404 not_found` if no group
+is accessible. Opening a group is read-only.
+
 `GET /v1/services/:id` returns `{ service, provider, portfolios, addOns }` for an
 active service of a visible provider. Linked portfolios appear once published,
 with up to four visible image previews each. Add-ons must be active and undeleted.
@@ -191,9 +196,13 @@ Public discovery displays database-backed portfolio photographs, descriptions an
 `GET /v1/portfolios` accepts `genre`, `tag` (slug), `q` (literal substring of title or description),
 `sort` (`newest`, `oldest`, `name`), `page` and `pageSize`. Ordering includes an ID tie-breaker.
 Responses include visible-image tags with optional Vietnamese names and taxonomy categories.
+Public photo listings and album details can also return `thumbnailUrl` for grid images. The
+`url` field still serves the full-size photo. The media endpoint uses the same visibility check
+for both sizes and falls back to the full-size image for legacy uploads without thumbnails.
 Anonymous Cloud reads retain RLS, publication, deletion and hidden-image checks; direct PostgreSQL
 reads apply the same visibility conditions. Existing schemas without extended taxonomy columns
-retain their original kind/name labels. No schema migration is required.
+retain their original kind/name labels. The optional photo discovery indexes are in
+`20261203000500_photo_discovery_indexes.sql`.
 
 The browser has no role switcher, seeded fallback state or simulated workflow. Existing account
 routes use authenticated APIs. Bookings include a month calendar and owned schedule blocks;

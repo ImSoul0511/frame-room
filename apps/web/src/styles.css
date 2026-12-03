@@ -1152,7 +1152,7 @@ details summary {
 }
 .owned-service-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
   gap: 18px;
   margin: 20px 0 36px;
 }
@@ -1200,12 +1200,17 @@ details summary {
   margin-top: auto;
 }
 .service-add-ons {
+  width: 100%;
   margin-top: 30px;
   padding-top: 24px;
   border-top: 1px solid var(--fr-line);
 }
-.service-add-ons h3 {
+.service-add-ons h3,
+.service-add-ons h4 {
   margin-bottom: 18px;
+}
+.studio-service-grid {
+  margin-top: 16px;
 }
 .service-edit-layout {
   display: grid;
@@ -1636,6 +1641,20 @@ details summary {
   font-size: 0.8125rem;
   color: var(--fr-muted);
   margin-top: 5px;
+}
+.studio-role-summary {
+  padding: 16px;
+  margin: 16px 0;
+  border: 1px solid var(--fr-line);
+  border-radius: 10px;
+  background: var(--fr-surface, #fff);
+}
+.studio-role-summary h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+.studio-role-summary p {
+  margin: 8px 0 14px;
 }
 .portfolio-summary {
   border: 1px solid var(--fr-line);

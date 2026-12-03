@@ -2,9 +2,9 @@ import { Link, useParams } from 'react-router-dom';
 import type { CatalogService } from '@frameroom/shared';
 import { PageHeading, QueryState } from '../components/ui';
 import { ServiceForm } from '../features/catalog/ProviderForms';
+import { AddOnEditor } from '../features/catalog/ServiceAddOnEditor';
 import { useApi } from '../lib/hooks';
 import { useStrings } from '../lib/i18n';
-import { AddOnEditor } from './StudioPage';
 
 export function ServiceEditPage() {
   const t = useStrings();

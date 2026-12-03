@@ -107,7 +107,6 @@ CREATE TABLE public.services (
   proofing_mode text CHECK (proofing_mode = ANY (ARRAY['select'::text, 'album'::text, 'print'::text])),
   delivery_days smallint CHECK (delivery_days >= 0),
   highlights_days smallint CHECK (highlights_days >= 0),
-  CONSTRAINT services_highlights_before_delivery_check CHECK (highlights_days <= delivery_days),
   CONSTRAINT services_pkey PRIMARY KEY (id),
   CONSTRAINT services_photographer_id_fkey FOREIGN KEY (photographer_id) REFERENCES public.photographers(id),
   CONSTRAINT services_studio_id_fkey FOREIGN KEY (studio_id) REFERENCES public.studios(id)
@@ -483,6 +482,7 @@ CREATE TABLE public.image_embeddings (
   embedding USER-DEFINED NOT NULL,
   created_at timestamp with time zone NOT NULL DEFAULT now(),
   updated_at timestamp with time zone NOT NULL DEFAULT now(),
+  source_sha256 text CHECK (source_sha256 ~ '^[a-f0-9]{64}$'::text),
   CONSTRAINT image_embeddings_pkey PRIMARY KEY (image_id),
   CONSTRAINT image_embeddings_image_id_fkey FOREIGN KEY (image_id) REFERENCES public.portfolio_images(id)
 );
@@ -547,10 +547,11 @@ CREATE TABLE public.dataset_image_rejections (
 );
 CREATE TABLE public.conversations (
   id uuid NOT NULL DEFAULT uuid_generate_v7(),
-  client_id uuid NOT NULL,
+  client_id uuid,
   photographer_id uuid,
   studio_id uuid,
   created_at timestamp with time zone NOT NULL DEFAULT now(),
+  kind text NOT NULL DEFAULT 'client'::text,
   CONSTRAINT conversations_pkey PRIMARY KEY (id),
   CONSTRAINT conversations_client_id_fkey FOREIGN KEY (client_id) REFERENCES public.profiles(id),
   CONSTRAINT conversations_photographer_id_fkey FOREIGN KEY (photographer_id) REFERENCES public.photographers(id),

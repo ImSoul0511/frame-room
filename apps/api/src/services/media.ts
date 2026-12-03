@@ -119,9 +119,19 @@ export class MediaService {
     if (!this.storage) throw new ApiError(503, 'SERVICE_UNAVAILABLE', 'storage_not_configured');
     return this.storage;
   }
-  async download(bucket: string, path: string) {
+  async download(bucket: string, path: string, fallbackPath?: string, signal?: AbortSignal) {
     requireStoragePath(path);
-    const { data, error } = await this.client().storage.from(bucket).download(path);
+    const storage = this.client().storage.from(bucket);
+    let { data, error } = await storage.download(path, {}, { signal });
+    if (
+      fallbackPath &&
+      error &&
+      'status' in error &&
+      ['400', '404'].includes(String(error.status))
+    ) {
+      requireStoragePath(fallbackPath);
+      ({ data, error } = await storage.download(fallbackPath, {}, { signal }));
+    }
     if (error || !data) throw new ApiError(404, 'NOT_FOUND', 'file_not_found');
     requireCondition(data.size <= 20 * 1024 * 1024, 400, 'image_too_large');
     return Buffer.from(await data.arrayBuffer());

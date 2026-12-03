@@ -68,6 +68,20 @@ async function prepare(page: Page, language = 'en') {
   });
 }
 
+test('studio managers without a photographer profile have no personal portfolio navigation', async ({
+  page,
+}) => {
+  await prepare(page);
+  await page.route('**/v1/me', (route) =>
+    route.fulfill({
+      json: { data: { ...profile, roles: ['client', 'studio_manager'] } },
+    }),
+  );
+  await page.goto('/projects');
+  await expect(page.locator('a[href="/portfolio"]')).toHaveCount(0);
+  await expect(page.locator('.photographer-account-nav a[href="/studio"]')).toBeVisible();
+});
+
 function deferred() {
   let release!: () => void;
   const promise = new Promise<void>((resolve) => {
@@ -100,7 +114,8 @@ for (const width of [375, 1280]) {
       const card = page.locator('.project-card').filter({ hasText: 'Instant project' });
       await expect(card).toBeVisible();
       await expect(card).toHaveAttribute('aria-disabled', 'true');
-      await expect(page.getByText('Saving changes…', { exact: true })).toBeVisible();
+      await expect(page.locator('.sync-status')).toHaveCount(0);
+      await expect(page.getByRole('dialog')).toHaveCount(0);
       expect(new URL(page.url()).pathname).toBe('/projects');
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
@@ -110,9 +125,7 @@ for (const width of [375, 1280]) {
       gate.release();
     }
     await expect(page.locator('.project-card')).toHaveCount(0);
-    await expect(
-      page.getByText('Could not save. The unsaved change was rolled back.', { exact: false }),
-    ).toBeVisible();
+    await expect(page.getByRole('dialog').getByRole('alert')).toBeVisible();
     await expect(page.getByRole('textbox', { name: /^Project name/ })).toHaveValue(
       'Instant project',
     );
@@ -145,7 +158,7 @@ test('successful creation navigates using the real server ID', async ({ page }) 
   await expect(page.locator('.sync-status')).toHaveCount(0);
 });
 
-test('profile updates immediately and failure stays visible after leaving the form', async ({
+test('profile updates immediately and rolls back without a floating synchronization card', async ({
   page,
 }) => {
   await prepare(page);
@@ -161,6 +174,8 @@ test('profile updates immediately and failure stays visible after leaving the fo
     });
   });
   await page.goto('/settings');
+  await expect(page.locator('.settings-avatar-card')).toBeVisible();
+  await page.screenshot({ path: '.artifacts/settings-avatar.png', fullPage: true });
   await page.getByRole('textbox', { name: /^Display name/ }).fill('Changed Name');
   await page.getByRole('button', { name: /^Save/ }).click();
   try {
@@ -172,12 +187,10 @@ test('profile updates immediately and failure stays visible after leaving the fo
     gate.release();
   }
   await expect(page.locator('.avatar-trigger')).toHaveText('ON');
-  await expect(page.locator('.sync-status [role="alert"]')).toBeVisible();
-  await page.getByRole('button', { name: 'Dismiss', exact: true }).click();
   await expect(page.locator('.sync-status')).toHaveCount(0);
 });
 
-test('Vietnamese synchronization feedback is localized', async ({ page }) => {
+test('failed saves show inline feedback without synchronization cards', async ({ page }) => {
   await prepare(page, 'vi');
   const gate = deferred();
   await page.route('**/v1/me', async (route) => {
@@ -189,13 +202,11 @@ test('Vietnamese synchronization feedback is localized', async ({ page }) => {
   await page.getByRole('textbox', { name: /^Tên hiển thị/ }).fill('Tên mới');
   await page.getByRole('button', { name: /^Lưu/ }).click();
   try {
-    await expect(page.getByText('Đang lưu thay đổi…', { exact: true })).toBeVisible();
+    await expect(page.locator('.sync-status')).toHaveCount(0);
     await expect(page.locator('.settings-avatar-card-name')).toHaveText('Tên mới');
   } finally {
     gate.release();
   }
   await expect(page.locator('.settings-avatar-card-name')).toHaveText('Original Name');
-  await expect(
-    page.getByText('Không thể lưu. Thay đổi chưa lưu đã được hoàn tác.', { exact: false }),
-  ).toBeVisible();
+  await expect(page.locator('.form-stack [role="alert"]').first()).toBeVisible();
 });

@@ -23,12 +23,7 @@ export function ProvinceSelect({
           { value: '', label: required ? t.curation.cityPlaceholder : t.all },
           ...vietnamLocalities.map(({ name, english }) => ({
             value: name,
-            label:
-              language === 'vi'
-                ? english !== name
-                  ? `${name} · ${english}`
-                  : name
-                : `${english} · ${name}`,
+            label: language === 'vi' ? name : english,
           })),
         ]}
         value={canonical ?? ''}

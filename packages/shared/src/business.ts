@@ -297,6 +297,7 @@ export const projectSchema = projectInputSchema.extend({
   id: idSchema,
   ownerId: idSchema,
   bookingId: idSchema.nullable(),
+  canAccessBooking: z.boolean().optional(),
   brief: briefContentSchema.nullable(),
   referencePaths: z.array(z.string()),
   version: z.number().int(),

@@ -36,9 +36,11 @@ export interface Image {
   source?: string | null;
   licenseNote?: string | null;
   proofRound?: number;
+  similarityGroupKey?: string | null;
   id: string;
   storagePath: string;
   url: string;
+  thumbnailUrl?: string;
   caption: string;
   crewCredits?: string;
   tags?: { id: string; name: string; nameVi?: string | null }[];
@@ -126,6 +128,7 @@ export interface Workspace {
     round: number;
     revisionRequestedAt: string | null;
     approvedRound?: number | null;
+    groupingStatus?: 'pending' | 'running' | 'ready' | 'failed' | null;
   } | null;
   proofing: { quota: number; revisions: number; mode?: 'select' | 'album' | 'print' };
   roundNotes?: { round: number; note: string }[];

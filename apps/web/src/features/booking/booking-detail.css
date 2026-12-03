@@ -1,0 +1,101 @@
+.booking-detail {
+  width: 100%;
+  max-width: 58rem;
+  margin-inline: auto;
+}
+
+.booking-detail,
+.booking-tab-content,
+.booking-brief,
+.booking-summary {
+  display: grid;
+  min-width: 0;
+  gap: 1rem;
+}
+
+.booking-detail > .panel,
+.booking-tab-content > .panel,
+.booking-detail > .tabs {
+  margin: 0;
+}
+
+.booking-section-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+}
+
+.booking-section-heading > :is(h1, h2) {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.booking-section-heading > h1 {
+  font-size: clamp(1.65rem, 4vw, 2.5rem);
+}
+
+.booking-facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.875rem 1.25rem;
+  margin: 0;
+}
+
+.booking-facts dt {
+  margin-bottom: 0.25rem;
+  color: var(--fr-muted);
+  font-size: 0.875rem;
+}
+
+.booking-facts dd {
+  margin: 0;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+
+.booking-date-time {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.125rem 0.4rem;
+}
+
+.booking-detail :is(.booking-summary, .booking-brief) > p {
+  margin: 0;
+}
+
+.booking-actions:empty {
+  display: none;
+}
+
+.booking-project-links a {
+  color: var(--fr-ink);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+:is(.booking-milestones, .booking-brief-history) summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.booking-milestones .checkbox-row,
+.booking-brief-history article {
+  margin-top: 0.75rem;
+}
+
+.booking-milestones .checkbox-row small {
+  display: block;
+}
+
+@media (max-width: 36rem) {
+  .booking-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .booking-date-time {
+    display: grid;
+  }
+}

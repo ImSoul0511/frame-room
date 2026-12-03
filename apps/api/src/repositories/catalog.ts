@@ -862,6 +862,13 @@ export async function listPublicPortfolios(
   );
 }
 
+export function searchDiscoveryPhotos(tx: Transaction, values: unknown[]) {
+  return tx.rows(
+    'select * from public.search_portfolio_photos($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',
+    values,
+  );
+}
+
 export async function listDiscoveryPhotos(tx: Transaction, query: PhotoListQuery) {
   const conditions = [
     "pf.status = 'published'",
@@ -889,6 +896,10 @@ export async function listDiscoveryPhotos(tx: Transaction, query: PhotoListQuery
     );
   const limit = params.push(query.pageSize);
   const offset = params.push((query.page - 1) * query.pageSize);
+  const order =
+    query.sort === 'name'
+      ? 'caption asc, id'
+      : `created_at ${query.sort === 'oldest' ? 'asc' : 'desc'}, id`;
   return tx.rows<{
     id: string;
     portfolioId: string;
@@ -897,15 +908,29 @@ export async function listDiscoveryPhotos(tx: Transaction, query: PhotoListQuery
     ownerName: string | null;
     width?: number | null;
     height?: number | null;
+    tags: Tag[];
   }>(
-    `select pi.id, pi.portfolio_id, pi.width, pi.height, coalesce(pi.caption,'') as caption, pi.storage_path as url,
-       coalesce(ph.display_name,st.name) as owner_name
-     from portfolio_images pi join portfolios pf on pf.id=pi.portfolio_id
-     left join photographers ph on ph.id=pf.photographer_id
-     left join studios st on st.id=pf.studio_id
-     where ${conditions.join(' and ')}
-     order by ${query.sort === 'name' ? "coalesce(pi.caption,'') asc" : `pi.created_at ${query.sort === 'oldest' ? 'asc' : 'desc'}`}, pi.id
-     limit $${limit} offset $${offset}`,
+    `select page.id, page.portfolio_id, page.width, page.height, page.caption,
+       page.url, page.owner_name, coalesce(image_tags.tags, '[]'::jsonb) as tags
+     from (
+       select pi.id, pi.portfolio_id, pi.width, pi.height, pi.caption, pi.created_at,
+         pi.storage_path as url, coalesce(ph.display_name, st.name) as owner_name
+       from portfolio_images pi join portfolios pf on pf.id=pi.portfolio_id
+       left join photographers ph on ph.id=pf.photographer_id
+       left join studios st on st.id=pf.studio_id
+       where ${conditions.join(' and ')}
+       order by ${order}
+       limit $${limit} offset $${offset}
+     ) page
+     left join lateral (
+       select jsonb_agg(jsonb_build_object(
+         'id', t.id, 'name', t.name, 'slug', t.slug, 'kind', t.kind,
+         'nameVi', to_jsonb(t)->>'name_vi', 'category', to_jsonb(t)->>'category'
+       ) order by t.kind, t.name) as tags
+       from image_tags it join tags t on t.id=it.tag_id
+       where it.portfolio_image_id=page.id
+     ) image_tags on true
+     order by ${order}`,
     params,
   );
 }
@@ -1184,6 +1209,7 @@ export async function replacePortfolioImageTags(
 /** Acquires a transaction-scoped advisory lock per studio to serialize membership mutations. */
 export async function lockStudioMembers(tx: Transaction, studioId: string): Promise<void> {
   await tx.execute("select pg_advisory_xact_lock(hashtext('studio_members:' || $1))", [studioId]);
+  await tx.one('select id from studios where id=$1 and deleted_at is null for update', [studioId]);
 }
 
 /** Lists pending invitations addressed to the caller's photographer profile. */
@@ -1274,6 +1300,7 @@ export async function findInvitationWithRecipient(
             p.user_id as recipient_user_id
      from studio_invitations si
      join photographers p on p.id = si.photographer_id
+     join studios s on s.id=si.studio_id and s.deleted_at is null
      where si.id = $1`,
     [invitationId],
   );

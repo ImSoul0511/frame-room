@@ -121,6 +121,7 @@ export const discoveryPhotoSchema = z.object({
   portfolioId: idSchema,
   caption: z.string(),
   url: z.string(),
+  thumbnailUrl: z.string().optional(),
   width: z.number().int().nullish(),
   height: z.number().int().nullish(),
   ownerName: z.string().nullish(),
@@ -242,6 +243,7 @@ export const portfolioImageSchema = z.object({
   portfolioId: idSchema,
   storagePath: z.string(),
   url: z.string().nullable(),
+  thumbnailUrl: z.string().optional(),
   width: z.number().int(),
   height: z.number().int(),
   caption: z.string(),
@@ -268,6 +270,7 @@ export type PortfolioListQuery = z.infer<typeof portfolioListQuerySchema>;
 export const photoListQuerySchema = portfolioListQuerySchema.extend({
   photographerId: idSchema.optional(),
   studioId: idSchema.optional(),
+  sort: z.enum(['relevance', 'newest', 'oldest', 'name']).optional(),
 });
 export type PhotoListQuery = z.infer<typeof photoListQuerySchema>;
 export type PortfolioInput = z.infer<typeof portfolioInputSchema>;

@@ -219,6 +219,47 @@ export async function transition(
     input.resourceIds,
   ]);
 }
+
+export async function acceptBooking(
+  tx: Transaction,
+  id: string,
+  actorId: string,
+  input: { version: number; briefId: string; photographerIds?: string[] },
+) {
+  const b = await booking(tx, id, true);
+  await manageProvider(tx, b.photographerId, b.studioId);
+  requireCondition(b.version === input.version, 409, 'stale_version');
+  requireCondition(b.status === 'pending', 422, 'invalid_transition');
+  requireCondition(Boolean(b.studioId) || !input.photographerIds, 422, 'invalid_assignment');
+  const latest = await tx.optional<{
+    id: string;
+    status: string;
+    clientApproved: boolean;
+    providerApproved: boolean;
+  }>(
+    'select id,status,client_approved,provider_approved from brief_versions where booking_id=$1 order by version desc limit 1',
+    [id],
+  );
+  requireCondition(latest?.id === input.briefId, 409, 'stale_brief');
+  requireCondition(latest.clientApproved && latest.status === 'open', 422, 'brief_required');
+
+  if (!latest.providerApproved) await approveBrief(tx, id, latest.id, actorId);
+  const current = await booking(tx, id);
+  const assigned = input.photographerIds
+    ? await updateTeam(tx, id, actorId, {
+        photographerIds: input.photographerIds,
+        version: current.version,
+        reason: '',
+      })
+    : current;
+  return transition(tx, id, {
+    version: assigned.version,
+    to: 'confirmed',
+    reason: '',
+    resourceIds: [],
+  });
+}
+
 export async function reschedule(
   tx: Transaction,
   id: string,
@@ -350,7 +391,12 @@ export async function assignPhotographer(
   return updated;
 }
 
-export async function availablePhotographers(tx: Transaction, id: string, attendance = false) {
+export async function availablePhotographers(
+  tx: Transaction,
+  id: string,
+  attendance = false,
+  forAcceptance = false,
+) {
   const b = await booking(tx, id);
   requireCondition(b.studioId, 422, 'invalid_assignment');
   await manageProvider(tx, null, b.studioId);
@@ -370,6 +416,14 @@ export async function availablePhotographers(tx: Transaction, id: string, attend
     from eligible e join photographers p on p.id=e.id order by p.display_name,p.id`,
       [id],
     );
+  const latest =
+    forAcceptance && b.status === 'pending'
+      ? await tx.optional<{ content: unknown }>(
+          'select content from brief_versions where booking_id=$1 order by version desc limit 1',
+          [id],
+        )
+      : undefined;
+  const scope = briefContentSchema.safeParse(latest?.content).data?.requirements;
   return tx.rows(
     `select p.id,p.display_name, not exists (
       select 1 from schedule_entries e where e.photographer_id=p.id and e.booking_id is distinct from $2::uuid
@@ -377,7 +431,12 @@ export async function availablePhotographers(tx: Transaction, id: string, attend
     ) as is_available, exists (select 1 from booking_team t where t.booking_id=$2 and t.photographer_id=p.id) as is_assigned
     from studio_members m join photographers p on p.user_id=m.user_id
      where m.studio_id=$1 and not p.is_hidden order by p.display_name,p.id`,
-    [b.studioId, id, b.scheduledStart, b.scheduledEnd],
+    [
+      b.studioId,
+      id,
+      scope?.scheduledStart ?? b.scheduledStart,
+      scope?.scheduledEnd ?? b.scheduledEnd,
+    ],
   );
 }
 
@@ -883,7 +942,18 @@ export async function workspace(tx: Transaction, id: string, userId: string) {
             [room.id],
           )
         : [],
-    gallery: gallery ?? null,
+    gallery: gallery
+      ? {
+          ...gallery,
+          groupingStatus:
+            (
+              await tx.optional<{ status: string }>(
+                'select status from private.gallery_group_jobs where gallery_id=$1 and proof_round=$2',
+                [gallery.id, gallery.round],
+              )
+            )?.status ?? null,
+        }
+      : null,
     proofing: proofingTerms(b),
     roundNotes: gallery
       ? await tx.rows(
@@ -902,7 +972,10 @@ export async function workspace(tx: Transaction, id: string, userId: string) {
         : [],
     images: gallery
       ? await tx.rows(
-          'select * from gallery_images where gallery_id=$1 order by proof_round desc,created_at,id',
+          `select i.*, case when j.status='ready' then i.similarity_group_key end as similarity_group_key
+           from gallery_images i
+           left join private.gallery_group_jobs j on j.gallery_id=i.gallery_id and j.proof_round=i.proof_round
+           where i.gallery_id=$1 order by i.proof_round desc,i.created_at,i.id`,
           [gallery.id],
         )
       : [],

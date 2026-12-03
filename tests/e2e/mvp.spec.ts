@@ -101,31 +101,23 @@ test('real client and studio manager complete a private shoot workflow', async (
     await client
       .getByLabel('Ends', { exact: true })
       .fill(local(new Date(start.getTime() + 7200000)));
-    await client.getByRole('button', { name: 'Request booking', exact: true }).click();
-    await expect(client).toHaveURL(/\/bookings\/[a-f0-9-]+/);
-    const bookingUrl = new URL(client.url()).pathname;
+    await client.getByRole('button', { name: 'Send booking invitation', exact: true }).click();
+    await expect(client).toHaveURL(/\/projects\/[a-f0-9-]+\?tab=booking$/);
+    const bookingUrl = `/projects/${projectId}?tab=booking`;
     await login(manager, process.env.FRAME_ROOM_E2E_MANAGER_EMAIL!, '/studio');
     await manager.goto(bookingUrl);
-    await expect(
-      manager.getByRole('button', { name: 'Confirm booking', exact: true }),
-    ).toBeDisabled();
-    await manager.getByRole('button', { name: 'Approve this version', exact: true }).click();
-    await manager.getByRole('button', { name: 'Assigned photographer', exact: true }).click();
-    await manager.getByRole('dialog').getByLabel('Photographer', { exact: true }).click();
-    await manager.getByRole('option', { name: 'Linh Nguyen', exact: true }).click();
+    await manager.getByRole('button', { name: 'Confirm booking', exact: true }).click();
     await manager
       .getByRole('dialog')
-      .getByRole('button', { name: 'Assigned photographer', exact: true })
-      .click();
-    await manager.getByRole('button', { name: 'Confirm booking', exact: true }).click();
-    await manager.getByRole('dialog').getByLabel('Daylight room', { exact: true }).check();
+      .getByRole('checkbox', { name: 'Linh Nguyen', exact: true })
+      .check();
     await manager
       .getByRole('dialog')
       .getByRole('button', { name: 'Confirm booking', exact: true })
       .click();
     await expect(manager.getByText('Confirmed', { exact: true })).toBeVisible();
     await client.reload();
-    await expect(client.getByRole('heading', { name: 'Version 1', exact: true })).toBeVisible();
+    await expect(client.getByText('Confirmed', { exact: true })).toBeVisible();
     await manager.getByRole('button', { name: 'Start shoot', exact: true }).click();
     await expect(manager.getByText('In progress', { exact: true })).toBeVisible();
     await manager.getByRole('tab', { name: 'Photo selection', exact: true }).click();

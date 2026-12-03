@@ -19,6 +19,33 @@
   align-items: center;
   gap: 0.5rem;
 }
+.inbox-filters {
+  display: flex;
+  gap: 0.25rem;
+  padding: 0.5rem;
+}
+.inbox-filters button {
+  flex: 1;
+  padding: 0.65rem 0.4rem;
+  border-radius: 0.5rem;
+  font-size: 0.8rem;
+  color: #53617f;
+}
+.inbox-filters button[aria-pressed='true'] {
+  background: #eeeaf4;
+  font-weight: 600;
+}
+.messenger-conversation-name small {
+  display: block;
+  color: #666f80;
+  font-size: 0.75rem;
+}
+.messenger-thread-heading > small {
+  display: block;
+  margin-top: 0.25rem;
+  color: #666f80;
+  font-size: 0.75rem;
+}
 .messenger-quick-action {
   position: relative;
   display: grid;
@@ -73,38 +100,6 @@
 .messenger-action-list .list-row p {
   margin: 0.2rem 0 0;
   color: var(--fr-muted);
-}
-.messenger-layout .messenger-conversation-name small {
-  display: block;
-  overflow: hidden;
-  margin-top: 0.2rem;
-  color: var(--fr-muted);
-  font-weight: 400;
-  text-overflow: ellipsis;
-}
-.inbox-filters {
-  display: flex;
-  gap: 0.25rem;
-  margin: 0.75rem;
-  padding: 0.25rem;
-  background: #f1f1f4;
-  border-radius: 0.8rem;
-}
-.inbox-filters button {
-  flex: 1;
-  min-height: 2.5rem;
-  padding: 0.25rem 0.4rem;
-  border: 0;
-  border-radius: 0.55rem;
-  background: transparent;
-  color: #50576b;
-  font-size: 0.875rem;
-}
-.inbox-filters button[aria-pressed='true'] {
-  background: #fff;
-  color: #30394c;
-  box-shadow: 0 1px 4px #3236441c;
-  font-weight: 600;
 }
 .inbox-list-empty,
 .inbox-room-closed {

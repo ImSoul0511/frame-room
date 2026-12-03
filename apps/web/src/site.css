@@ -672,6 +672,13 @@
   border: 0;
   border-radius: inherit;
 }
+.album-photo-grid .discovery-photo img {
+  object-fit: contain;
+}
+.discovery-photo .image-unavailable {
+  height: 100%;
+  min-height: 0;
+}
 .discovery-photo-caption {
   position: absolute;
   inset: auto 0 0;
@@ -690,7 +697,8 @@
   outline: 2px solid var(--fr-accent);
   outline-offset: 4px;
 }
-.discovery-results .discovery-photo-grid {
+.discovery-results .discovery-photo-grid,
+.album-photo-grid {
   --photo-columns: 3;
 }
 .profile-main .discovery-photo-grid {
@@ -700,7 +708,8 @@
   .discovery-photo-grid {
     --photo-columns: 3;
   }
-  .discovery-results .discovery-photo-grid {
+  .discovery-results .discovery-photo-grid,
+  .album-photo-grid {
     --photo-columns: 2;
   }
 }

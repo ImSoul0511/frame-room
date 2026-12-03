@@ -1,0 +1,61 @@
+.proofing-upload-progress {
+  max-block-size: 9rem;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+
+.proofing-group-cards {
+  margin-block: 1rem;
+}
+
+.proofing-group-cards figure > img {
+  inline-size: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+}
+
+.proofing-group-cards figcaption {
+  overflow-wrap: anywhere;
+}
+
+.modal:has(.photo-comparison) {
+  width: min(74rem, calc(100% - 2rem));
+  max-width: none;
+}
+
+.photo-comparison-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.photo-comparison-frame {
+  margin-block: 0.5rem;
+  overflow: hidden;
+  background: #161616;
+}
+
+.photo-comparison-frame img {
+  display: block;
+  width: 100%;
+  height: min(55vh, 34rem);
+  object-fit: contain;
+}
+
+.photo-comparison-switch {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .photo-comparison-grid {
+    display: block;
+  }
+
+  .photo-comparison-grid > :not(.photo-comparison-active) {
+    display: none;
+  }
+
+  .photo-comparison-switch {
+    display: block;
+  }
+}

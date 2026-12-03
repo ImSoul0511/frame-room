@@ -12,7 +12,9 @@ export async function listQuotes(tx: Transaction, conversationId: string) {
   await readConversation(tx, conversationId);
   return tx.rows<PrivateQuote>(
     `select q.id,q.version,q.terms,b.id as booking_id from conversation_quotes q
-    left join bookings b on b.quote_id=q.id where q.conversation_id=$1 order by q.version desc limit 20`,
+    left join bookings b on b.quote_id=q.id
+    join conversations c on c.id=q.conversation_id
+    where q.conversation_id=$1 and c.kind='client' order by q.version desc limit 20`,
     [conversationId],
   );
 }
@@ -24,7 +26,7 @@ export async function sendQuote(
   terms: z.infer<typeof quoteInputSchema>,
 ) {
   const pair = await tx.one<ConversationPair>(
-    'select client_id,photographer_id,studio_id from conversations where id=$1 and private.can_read_conversation(id) for update',
+    "select client_id,photographer_id,studio_id from conversations where id=$1 and kind='client' and private.can_read_conversation(id) for update",
     [conversationId],
   );
   requireCondition(pair.clientId !== userId);
@@ -100,9 +102,33 @@ export function listConversations(tx: Transaction, directOnly = false) {
          and m.type <> 'system' and private.can_read_conversation_message(m.id)
        order by m.created_at desc, m.id desc limit 1
      ) latest_incoming on true
-     where private.can_read_conversation(c.id)
+     where c.kind='client' and private.can_read_conversation(c.id)
      order by coalesce((select max(m.created_at) from room_messages m where m.conversation_id=c.id ${scope}),
        c.created_at) desc, c.id desc limit 100`,
+  );
+}
+
+export function listTeamConversations(tx: Transaction) {
+  return tx.rows(
+    `select c.*, s.name as title, s.name as provider_name, '' as client_name,
+      latest.id as latest_incoming_message_id
+     from conversations c join studios s on s.id=c.studio_id
+     left join lateral (
+       select m.id from room_messages m where m.conversation_id=c.id
+         and m.sender_id <> auth.uid() and private.can_read_conversation_message(m.id)
+       order by m.created_at desc,m.id desc limit 1
+     ) latest on true
+     where c.kind='studio_team' and private.can_read_conversation(c.id)
+     order by coalesce((select max(m.created_at) from room_messages m where m.conversation_id=c.id),
+       c.created_at) desc,c.id desc`,
+  );
+}
+
+export function findStudioTeam(tx: Transaction, studioId: string) {
+  return tx.one<{ id: string }>(
+    `select id from conversations
+     where studio_id=$1 and kind='studio_team' and private.can_read_conversation(id)`,
+    [studioId],
   );
 }
 
@@ -110,10 +136,14 @@ export function listConversations(tx: Transaction, directOnly = false) {
 const readableRoom = `private.can_read_booking(b.id) and
   (private.can_read_room(r.id) or private.can_read_conversation(b.conversation_id))`;
 
-export function listProjectThreads(tx: Transaction) {
+export function listProjectThreads(
+  tx: Transaction,
+  { projectId, roomId }: { projectId: string | null; roomId: string | null },
+) {
   return tx.rows(
     `select r.id, case when b.status in ('confirmed', 'in_progress') then r.status
-         else 'closed' end as room_status, b.id as booking_id, cp.title as project_title,
+         else 'closed' end as room_status, b.id as booking_id, cp.id as project_id,
+       cp.title as project_title,
        b.client_id, b.photographer_id, b.studio_id, p.display_name as client_name,
        p.avatar_path as client_avatar_path, coalesce(s.name, ph.display_name) as provider_name,
        pp.avatar_path as provider_avatar_path, latest.id as latest_incoming_message_id
@@ -126,9 +156,10 @@ export function listProjectThreads(tx: Transaction) {
          and m.type <> 'system' and private.can_read_conversation_message(m.id)
        order by m.created_at desc, m.id desc limit 1
      ) latest on true
-     where ${readableRoom}
+     where ${readableRoom} and ($1::uuid is null or cp.id=$1) and ($2::uuid is null or r.id=$2)
      order by coalesce((select max(m.created_at) from room_messages m where m.room_id=r.id),
        r.created_at) desc, r.id desc limit 100`,
+    [projectId, roomId],
   );
 }
 

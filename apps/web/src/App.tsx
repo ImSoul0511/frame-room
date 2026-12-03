@@ -225,7 +225,7 @@ export function App() {
                     <Route
                       path="/portfolio"
                       element={
-                        <RequireAuth roles={['photographer', 'studio_manager']}>
+                        <RequireAuth roles={['photographer']}>
                           <PortfolioPage />
                         </RequireAuth>
                       }
