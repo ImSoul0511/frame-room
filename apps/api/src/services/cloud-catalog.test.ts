@@ -17,6 +17,114 @@ const settings = envSchema.parse({
 afterEach(() => vi.unstubAllGlobals());
 
 describe('Cloud catalog without a direct Postgres connection', () => {
+  it('searches public provider contact emails literally and retains discovery filters', async () => {
+    const fetch = vi.fn(async (url: string, init: RequestInit) => {
+      const request = new URL(url);
+      const query = request.searchParams;
+      expect(new Headers(init.headers).get('apikey')).toBe('public-test-key');
+      if (request.pathname.endsWith('/studios') || request.pathname.endsWith('/photographers')) {
+        expect(query.get('contact_email')).toBe('ilike.minh\\_lens@example.test');
+        expect(query.get('is_hidden')).toBe('eq.false');
+        expect(query.get('select')).toBe('id');
+        if (request.pathname.endsWith('/studios')) {
+          expect(query.get('deleted_at')).toBe('is.null');
+          return Response.json([{ id: USER }]);
+        }
+        return Response.json([]);
+      }
+      expect(request.pathname).toMatch(/\/providers$/);
+      expect(query.get('id')).toBe(`in.(${USER})`);
+      expect(query.get('genres')).toContain('portrait');
+      return Response.json([]);
+    });
+    vi.stubGlobal('fetch', fetch);
+    await expect(
+      createCloudCatalog(settings)!.list({
+        q: 'Minh_Lens@Example.Test',
+        genre: 'portrait',
+        page: 1,
+        pageSize: 12,
+      }),
+    ).resolves.toEqual([]);
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+
+  it('reads public service details, published album previews and active add-ons with anonymous access', async () => {
+    const fetch = vi.fn(async (url: string, init: RequestInit) => {
+      const request = new URL(url);
+      const query = request.searchParams;
+      expect(new Headers(init.headers).get('apikey')).toBe('public-test-key');
+      switch (request.pathname.split('/').at(-1)) {
+        case 'services':
+          expect(query.get('id')).toBe(`eq.${USER}`);
+          expect(query.get('is_active')).toBe('eq.true');
+          expect(query.get('deleted_at')).toBe('is.null');
+          return Response.json([
+            {
+              id: USER,
+              name: 'Portrait session',
+              genre: 'portrait',
+              owner_type: 'photographer',
+              photographer_id: USER,
+              studio_id: null,
+              price: 1000000,
+              duration_minutes: 120,
+              is_active: true,
+            },
+          ]);
+        case 'photographers':
+          return Response.json([
+            { id: USER, display_name: 'Mai', profiles: { user_name: 'demo_client' } },
+          ]);
+        case 'portfolios':
+          expect(query.get('service_portfolios.service_id')).toBe(`eq.${USER}`);
+          expect(query.get('photographer_id')).toBe(`eq.${USER}`);
+          expect(query.get('status')).toBe('eq.published');
+          expect(query.get('deleted_at')).toBe('is.null');
+          expect(query.get('portfolio_images.is_hidden')).toBe('eq.false');
+          expect(query.get('portfolio_images.limit')).toBe('4');
+          return Response.json([
+            {
+              id: USER,
+              title: 'Portraits',
+              description: 'Studio work',
+              portfolio_images: [
+                { id: USER, caption: 'Example', storage_path: 'album/visible.webp' },
+              ],
+            },
+          ]);
+        case 'service_add_ons':
+          expect(query.get('service_id')).toBe(`eq.${USER}`);
+          expect(query.get('is_active')).toBe('eq.true');
+          expect(query.get('deleted_at')).toBe('is.null');
+          return Response.json([
+            {
+              id: USER,
+              service_id: USER,
+              name: 'Retouching',
+              price: 240000,
+              is_active: true,
+              created_at: PROFILE.created_at,
+              updated_at: PROFILE.created_at,
+            },
+          ]);
+        default:
+          throw new Error(`Unexpected catalog table ${request.pathname}`);
+      }
+    });
+    vi.stubGlobal('fetch', fetch);
+
+    await expect(createCloudCatalog(settings)!.service(USER)).resolves.toMatchObject({
+      service: { id: USER, price: 1000000 },
+      provider: { id: USER, displayName: 'Mai', userName: 'demo_client' },
+      portfolios: [
+        { title: 'Portraits', previews: [{ url: expect.stringContaining('album/visible.webp') }] },
+      ],
+      addOns: [{ name: 'Retouching', price: 240000 }],
+    });
+    expect(fetch).toHaveBeenCalledTimes(4);
+  });
+
   it('paginates individual photos and filters tags on the matching photo', async () => {
     vi.stubGlobal(
       'fetch',

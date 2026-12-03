@@ -176,6 +176,7 @@ describe('booking routes (105a)', () => {
         studioId: null,
         name: 'Editorial Portrait',
         price: 1000,
+        durationMinutes: 120,
         photoCount: 15,
         retouchedCount: 3,
       })
@@ -245,18 +246,27 @@ describe('booking routes (105a)', () => {
     await app.close();
   });
 
-  it('accepts a private quote as the price source without consulting the service catalog', async () => {
+  it('takes the price and deadlines from a private quote without consulting the service catalog', async () => {
     const { app, tx } = createTestApp();
     const quoteId = '99999999-9999-4999-8999-999999999999';
     const terms = {
       name: 'Product catalog',
       genre: 'product',
-      durationMinutes: 120,
+      durationMinutes: 15,
+      billingUnit: 'sku',
       price: 100,
       photoCount: 3,
       retouchedCount: 1,
+      deliveryDays: 5,
+      highlightsDays: 0,
       quantity: 12,
     };
+    vi.mocked(access.booking).mockResolvedValueOnce({
+      ...SAMPLE_BOOKING,
+      quantity: 12,
+      scheduledEnd: '2030-05-10T11:00:00.000Z',
+      serviceSnapshot: terms,
+    });
     tx.one
       .mockResolvedValueOnce({ id: quoteId })
       .mockResolvedValueOnce({ photographerId: PHOTOGRAPHER_ID, studioId: null, terms })
@@ -266,7 +276,9 @@ describe('booking routes (105a)', () => {
         serviceId: null,
         quoteId,
         quantity: 12,
+        scheduledEnd: '2030-05-10T11:00:00.000Z',
         totalPrice: 1200,
+        serviceSnapshot: { ...terms, photoCount: 36, retouchedCount: 12 },
       })
       .mockResolvedValueOnce({ id: 'brief-id', version: 1 });
     const response = await app.inject({
@@ -278,7 +290,6 @@ describe('booking routes (105a)', () => {
         quoteId,
         quantity: 1,
         scheduledStart: SAMPLE_BOOKING.scheduledStart,
-        scheduledEnd: SAMPLE_BOOKING.scheduledEnd,
         brief: {
           title: 'Catalog',
           concept: 'Pack shots',
@@ -293,6 +304,8 @@ describe('booking routes (105a)', () => {
             retouchedCount: 12,
             revisionLimit: 2,
             budget: 1200,
+            deliveryDueAt: '2030-05-20T10:00:00.000Z',
+            highlightsDueAt: '2030-05-19T10:00:00.000Z',
           },
         },
       },
@@ -307,6 +320,15 @@ describe('booking routes (105a)', () => {
     expect(tx.one.mock.calls[0]?.[1]).toEqual([quoteId, CLIENT_ID]);
     expect(tx.one.mock.calls.some(([sql]) => sql.includes('from services'))).toBe(false);
     expect(tx.one.mock.calls[3]?.[1]?.[2]).toBeNull();
+    expect(tx.one.mock.calls[3]?.[1]?.[7]).toBe('2030-05-10T11:00:00.000Z');
+    expect(JSON.parse(tx.one.mock.calls[3]?.[1]?.[10])).toMatchObject({
+      deliveryDays: 5,
+      highlightsDays: 0,
+    });
+    expect(JSON.parse(tx.one.mock.calls[4]?.[1]?.[1]).requirements).toMatchObject({
+      deliveryDueAt: '2030-05-15T11:00:00.000Z',
+      highlightsDueAt: '2030-05-10T11:00:00.000Z',
+    });
     await app.close();
   });
 
@@ -615,6 +637,49 @@ describe('brief versions and approval (105c)', () => {
       ...SAMPLE_BOOKING,
       status: 'confirmed',
     } as unknown as Booking);
+  });
+
+  it('recalculates deadlines from the booked package when the proposed schedule changes', async () => {
+    const { app, tx } = createTestApp();
+    vi.mocked(access.booking).mockResolvedValue({
+      ...SAMPLE_BOOKING,
+      status: 'confirmed',
+      serviceSnapshot: { durationMinutes: 120, deliveryDays: 7, highlightsDays: null },
+    });
+    tx.one.mockResolvedValueOnce(SAMPLE_BRIEF);
+
+    const submit = (scheduledStart: string, scheduledEnd?: string) =>
+      app.inject({
+        method: 'POST' as const,
+        url: `/v1/bookings/${BOOKING_ID}/brief-versions`,
+        headers: { authorization: 'Bearer client-token' },
+        payload: {
+          ...SAMPLE_BRIEF.content,
+          requirements: {
+            genre: 'portrait',
+            people: 1,
+            photoCount: 10,
+            retouchedCount: 5,
+            revisionLimit: 2,
+            budget: 1200,
+            scheduledStart,
+            scheduledEnd,
+            deliveryDueAt: '2030-05-10T10:00:00.000Z',
+            highlightsDueAt: '2030-05-11T11:00:00.000Z',
+          },
+        },
+      });
+    const rejected = await submit(SAMPLE_BOOKING.scheduledStart, '2030-05-10T12:00:00.000Z');
+    expect(rejected.statusCode).toBe(422);
+    expect(rejected.json().error.details[0]?.reason).toBe('service_duration_mismatch');
+
+    const response = await submit('2030-05-11T08:00:00.000Z');
+    expect(response.statusCode).toBe(201);
+    const { requirements } = JSON.parse(tx.one.mock.calls[0]?.[1]?.[1]);
+    expect(requirements.scheduledEnd).toBe('2030-05-11T10:00:00.000Z');
+    expect(requirements.deliveryDueAt).toBe('2030-05-18T10:00:00.000Z');
+    expect(requirements).not.toHaveProperty('highlightsDueAt');
+    await app.close();
   });
 
   it('creates a brief version with 201 and bumps agreed_brief_version once both sides approve', async () => {

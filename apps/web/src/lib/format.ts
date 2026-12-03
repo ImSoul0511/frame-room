@@ -9,9 +9,10 @@ export function currency(value: number | null, language: Language = getLanguage(
         maximumFractionDigits: 0,
       }).format(value);
 }
-export function dateTime(value: string, language: Language = getLanguage()) {
+export function dateTime(value: string, language: Language = getLanguage(), timeZone?: string) {
   return new Intl.DateTimeFormat(language === 'vi' ? 'vi-VN' : 'en-US', {
     dateStyle: 'medium',
     timeStyle: 'short',
+    timeZone,
   }).format(new Date(value));
 }

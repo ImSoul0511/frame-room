@@ -4,9 +4,7 @@ export function shootTime(value: string) {
   return Date.parse(value ? `${value}+07:00` : '');
 }
 
-export function suggestedBookingEnd(start: string, durationMinutes: number) {
-  const time = shootTime(start);
-  if (!Number.isFinite(time) || !Number.isFinite(durationMinutes) || durationMinutes <= 0)
-    return '';
-  return new Date(time + durationMinutes * 60000 + SHOOT_OFFSET_MS).toISOString().slice(0, 16);
+export function shootLocalDateTime(time: number) {
+  const date = new Date(time + SHOOT_OFFSET_MS);
+  return Number.isFinite(date.getTime()) ? date.toISOString().slice(0, 16) : '';
 }

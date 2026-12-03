@@ -1,6 +1,7 @@
 import { ApiError } from '../lib/errors.js';
 import type { VerifyPortfolioUpload } from '../lib/portfolio-upload.js';
 import * as repo from '../repositories/catalog.js';
+import { findProfileByVerifiedEmail } from '../repositories/profiles.js';
 import type { Transaction } from '../repositories/database.js';
 import type {
   ExploreProvider,
@@ -22,6 +23,7 @@ import type {
   PublicPortfolio,
   ServiceAddOn,
   ServiceAddOnInput,
+  ServiceDetail,
   ServiceInput,
   Studio,
   StudioInput,
@@ -145,6 +147,18 @@ export async function requireStudioManager(
   }
 }
 
+export async function searchInvitablePhotographers(
+  tx: Transaction,
+  userId: string,
+  studioId: string,
+  search: { term: string } | { email: string },
+) {
+  await requireStudioManager(tx, studioId, userId);
+  if ('term' in search) return repo.listInvitablePhotographers(tx, studioId, search);
+  const profile = await findProfileByVerifiedEmail(tx, search.email);
+  return profile ? repo.listInvitablePhotographers(tx, studioId, { userId: profile.userId }) : [];
+}
+
 /** Lists active studios where the caller is a member. */
 export async function listMyStudios(tx: Transaction, userId: string): Promise<MyStudio[]> {
   return repo.listStudiosForUser(tx, userId);
@@ -183,6 +197,44 @@ export async function getStudioTeam(
 }
 
 // ---------- 102c: Services ----------
+
+export async function getServiceDetail(
+  tx: Transaction,
+  id: string,
+  supabaseUrl?: string,
+  apiOrigin?: string,
+): Promise<ServiceDetail> {
+  const detail = await repo.findActivePublicService(tx, id);
+  if (!detail) throw new ApiError(404, 'NOT_FOUND', 'service_not_found');
+
+  const [portfolios, addOns] = await Promise.all([
+    repo.listPublicServicePortfolios(tx, id),
+    repo.listActiveServiceAddOns(tx, id),
+  ]);
+  return {
+    ...detail,
+    portfolios: portfolios.map((portfolio) => ({
+      ...portfolio,
+      previews: portfolio.previews.map((photo) => ({
+        ...photo,
+        url: buildPublicPortfolioImageUrl(supabaseUrl, photo.url, apiOrigin)!,
+      })),
+    })),
+    addOns,
+  };
+}
+
+async function saveServicePortfolios(
+  tx: Transaction,
+  service: OwnedService,
+  portfolioIds: string[] | undefined,
+): Promise<OwnedService> {
+  if (portfolioIds === undefined) return service;
+  if (!(await repo.replaceServicePortfolios(tx, service.id, portfolioIds))) {
+    throw new ApiError(404, 'NOT_FOUND', 'portfolio_not_found');
+  }
+  return { ...service, portfolioIds };
+}
 
 /** Resolves the caller's photographer profile id or throws 403 if missing. */
 async function requirePhotographerId(tx: Transaction, userId: string): Promise<string> {
@@ -231,7 +283,8 @@ export async function createPersonalService(
   input: ServiceInput,
 ): Promise<OwnedService> {
   const photographerId = await requirePhotographerId(tx, userId);
-  return repo.insertPersonalService(tx, photographerId, input);
+  const service = await repo.insertPersonalService(tx, photographerId, input);
+  return saveServicePortfolios(tx, service, input.portfolioIds);
 }
 
 /** Creates a service owned by a studio (current manager only). */
@@ -242,7 +295,8 @@ export async function createStudioService(
   input: ServiceInput,
 ): Promise<OwnedService> {
   await requireStudioManager(tx, studioId, userId);
-  return repo.insertStudioService(tx, studioId, input);
+  const service = await repo.insertStudioService(tx, studioId, input);
+  return saveServicePortfolios(tx, service, input.portfolioIds);
 }
 
 /** Updates an owned photographer or studio service. */
@@ -257,7 +311,8 @@ export async function updateService(
     throw new ApiError(404, 'NOT_FOUND', 'service_not_found');
   }
   await assertProviderOwnership(tx, userId, existing);
-  return repo.updateService(tx, serviceId, input);
+  const service = await repo.updateService(tx, serviceId, input);
+  return saveServicePortfolios(tx, service, input.portfolioIds);
 }
 
 /** Soft-deletes an owned service and marks it inactive. */

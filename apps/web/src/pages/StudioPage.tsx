@@ -1,7 +1,13 @@
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import type { Service, Booking, OwnPhotographer } from '@frameroom/shared';
+import {
+  lookupEmailSchema,
+  type CatalogService,
+  type Service,
+  type Booking,
+  type OwnPhotographer,
+} from '@frameroom/shared';
 import type { Studio, Member, Resource } from '../lib/types';
 import { api, post, patch, currency, dateTime, RequestError } from '../lib/api';
 import { useAuth } from '../lib/auth';
@@ -24,6 +30,7 @@ import { PhotographerForm, ServiceForm } from '../features/catalog/ProviderForms
 import { GenreChoices } from '../features/catalog/GenreChoices';
 import { ProvinceSelect } from '../features/catalog/ProvinceSelect';
 import { AvailabilitySetting } from '../features/booking/Availability';
+import { AccountLookup } from '../components/AccountLookup';
 
 export function StudioPage() {
   const t = useStrings();
@@ -175,7 +182,7 @@ function StudioManager({ studio }: { studio: Studio }) {
   const [tab, setTab] = useState('dashboard');
   const [creatingPhotographer, setCreatingPhotographer] = useState(false);
   const [modal, setModal] = useState<'service' | 'resource' | null>(null);
-  const [editing, setEditing] = useState<Service | undefined>();
+  const [editing, setEditing] = useState<CatalogService>();
   const [inviteId, setInviteId] = useState('');
   const [search, setSearch] = useState('');
   const [memberToRemove, setMemberToRemove] = useState<Member>();
@@ -187,18 +194,17 @@ function StudioManager({ studio }: { studio: Studio }) {
   const selfMember = team.data?.find((member) => member.userId === session?.user.id);
   const isLastManager = (member: Member) => member.role === 'manager' && managerCount <= 1;
   const resources = useApi<Resource[]>(`/v1/studios/${studio.id}/resources`);
-  const services = useApi<Service[]>('/v1/me/services');
-  const photographers = useApi<{ id: string; displayName: string; userName: string }[]>(
-    `/v1/studios/${studio.id}/invitable-photographers?${new URLSearchParams({ term: search.trim() })}`,
-    tab === 'team' && search.trim().length >= 2,
-  );
+  const services = useApi<CatalogService[]>('/v1/me/services');
+  const invitationSearch = `/v1/studios/${studio.id}/invitable-photographers`;
   const dashboard = useApi<{
     stats: { bookings: number; completed: number; completedValue: string };
     upcoming: Booking[];
   }>(`/v1/studios/${studio.id}/dashboard`);
-  const invite = useTask(async () =>
-    post(`/v1/studios/${studio.id}/invitations`, { photographerId: inviteId, role }),
-  );
+  const invite = useTask(async () => {
+    await post(`/v1/studios/${studio.id}/invitations`, { photographerId: inviteId, role });
+    setInviteId('');
+    setSearch('');
+  });
   const resource = useTask(async () => {
     await post(`/v1/studios/${studio.id}/resources`, {
       name: resourceName,
@@ -351,31 +357,45 @@ function StudioManager({ studio }: { studio: Studio }) {
           </section>
           <section className="panel">
             <h2>{t.studio.invite}</h2>
-            <Form onSubmit={() => invite.mutate()}>
-              <Field
-                label={t.photographer}
+            <Form
+              onSubmit={() => {
+                if (inviteId && !invite.isPending) invite.mutate();
+              }}
+            >
+              <AccountLookup
+                label={t.studio.findPhotographer}
                 value={search}
                 onChange={(value) => {
                   setSearch(value);
                   setInviteId('');
+                  invite.reset();
                 }}
+                onSelect={(candidate) => {
+                  setSearch(`${candidate.displayName} · @${candidate.userName}`);
+                  setInviteId(candidate.id);
+                }}
+                scope={invitationSearch}
+                search={(term, signal) => {
+                  const email = lookupEmailSchema.safeParse(term);
+                  if (!email.success && term.length > 100) return Promise.resolve([]);
+                  return api<{ id: string; displayName: string; userName: string }[]>(
+                    email.success
+                      ? invitationSearch
+                      : `${invitationSearch}?${new URLSearchParams({ term })}`,
+                    email.success
+                      ? { signal, method: 'POST', body: JSON.stringify({ email: email.data }) }
+                      : { signal },
+                  );
+                }}
+                emptyMessage={t.studio.noInvitablePhotographers}
+                selected={Boolean(inviteId)}
+                disabled={invite.isPending}
               />
-              <Select label={t.photographer} value={inviteId} onChange={setInviteId}>
-                <option value="">—</option>
-                {photographers.data?.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.displayName} · @{p.userName}
-                  </option>
-                ))}
-              </Select>
               <Select label={t.role} value={role} onChange={setRole}>
                 <option value="photographer">{t.studio.member}</option>
                 <option value="manager">{t.studio.manager}</option>
               </Select>
-              <Feedback
-                error={invite.error ?? photographers.error}
-                success={invite.isSuccess ? t.saved : null}
-              />
+              <Feedback error={invite.error} success={invite.isSuccess ? t.saved : null} />
               <Action type="submit" pending={invite.isPending} disabled={!inviteId}>
                 {t.studio.invite}
               </Action>

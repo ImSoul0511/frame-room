@@ -81,16 +81,120 @@ describe('project member HTTP boundary', () => {
     ]);
   });
 
+  it('adds a uniquely matched verified email and returns only the member identity', async () => {
+    tx.rows.mockResolvedValueOnce([member]);
+    const app = await createApp();
+    const result = await app.inject({
+      method: 'POST',
+      url: `${path}/members`,
+      headers: AUTH,
+      payload: { email: ' Linh@Example.Test ' },
+    });
+    expect(result.statusCode).toBe(201);
+    expect(result.json()).toEqual({ data: { ...member, role: 'member' } });
+    expect(tx.rows).toHaveBeenCalledWith(
+      expect.stringContaining('lower(u.email) = $1 and u.email_confirmed_at is not null'),
+      ['linh@example.test'],
+    );
+  });
+
+  it('rejects ambiguous email matches and checks ownership before lookup', async () => {
+    const payload = { email: 'linh@example.test' };
+    const outsider = await createApp(memberId);
+    const forbidden = await outsider.inject({
+      method: 'POST',
+      url: `${path}/members`,
+      headers: AUTH,
+      payload,
+    });
+    expect(forbidden.statusCode).toBe(403);
+    expect(tx.rows).not.toHaveBeenCalled();
+
+    tx.rows.mockResolvedValueOnce([member, { ...member, userId: ownerId }]);
+    const app = await createApp();
+    const result = await app.inject({
+      method: 'POST',
+      url: `${path}/members`,
+      headers: AUTH,
+      payload,
+    });
+    expect(result.statusCode).toBe(404);
+    expect(result.body).toContain('project_member_not_found');
+    expect(tx.execute).not.toHaveBeenCalled();
+  });
+
   it('rejects forged owner identity and role fields from a member', async () => {
     const app = await createApp(memberId);
     const result = await app.inject({
       method: 'POST',
       url: `${path}/members`,
       headers: AUTH,
-      payload: { userName: 'linh', ownerId, userId: ownerId, role: 'owner' },
+      payload: { ownerId, userId: ownerId, role: 'owner' },
     });
     expect(result.statusCode).toBe(403);
     expect(tx.execute).not.toHaveBeenCalled();
+  });
+
+  it('suggests candidates to the owner and adds the selected account by ID', async () => {
+    tx.rows.mockResolvedValueOnce([member]);
+    const app = await createApp();
+    const suggestions = await app.inject({
+      method: 'POST',
+      url: `${path}/member-candidates`,
+      headers: AUTH,
+      payload: { term: 'Li' },
+    });
+    expect(suggestions.statusCode).toBe(200);
+    expect(suggestions.json()).toEqual({ data: [member] });
+    expect(tx.rows).toHaveBeenLastCalledWith(expect.stringContaining('from project_members'), [
+      projectId,
+      ownerId,
+      'Li',
+    ]);
+    expect(tx.execute).not.toHaveBeenCalled();
+
+    const result = await app.inject({
+      method: 'POST',
+      url: `${path}/members`,
+      headers: AUTH,
+      payload: { userId: memberId },
+    });
+    expect(result.statusCode).toBe(201);
+    expect(tx.optional).toHaveBeenLastCalledWith(expect.stringContaining('where id = $1'), [
+      memberId,
+    ]);
+  });
+
+  it('matches verified email in suggestions and blocks private lookups by non-owners', async () => {
+    const payload = { term: 'Linh@Example.Test' };
+    const outsider = await createApp(memberId);
+    const denied = await outsider.inject({
+      method: 'POST',
+      url: `${path}/member-candidates`,
+      headers: AUTH,
+      payload,
+    });
+    expect(denied.statusCode).toBe(403);
+    expect(tx.rows).not.toHaveBeenCalled();
+
+    tx.rows.mockResolvedValueOnce([member]).mockResolvedValueOnce([member]);
+    const app = await createApp();
+    const result = await app.inject({
+      method: 'POST',
+      url: `${path}/member-candidates`,
+      headers: AUTH,
+      payload,
+    });
+    expect(result.statusCode).toBe(200);
+    expect(result.json()).toEqual({ data: [member] });
+    expect(tx.rows).toHaveBeenNthCalledWith(1, expect.stringContaining('from auth.users'), [
+      'linh@example.test',
+    ]);
+    expect(tx.rows).toHaveBeenNthCalledWith(2, expect.stringContaining('p.id = $3'), [
+      projectId,
+      ownerId,
+      memberId,
+    ]);
   });
 
   it('protects the project owner from removal', async () => {

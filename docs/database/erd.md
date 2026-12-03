@@ -85,6 +85,8 @@ erDiagram
     timestamptz updated_at
     integer selection_quota
     integer revision_limit
+    smallint delivery_days
+    smallint highlights_days
   }
   service_add_ons {
     uuid id
@@ -96,6 +98,10 @@ erDiagram
     timestamptz deleted_at
     timestamptz created_at
     timestamptz updated_at
+  }
+  service_portfolios {
+    uuid service_id PK, FK
+    uuid portfolio_id PK, FK
   }
   studio_resources {
     uuid id
@@ -450,6 +456,8 @@ erDiagram
   photographers ||--o{ services : "photographer_id"
   studios ||--o{ services : "studio_id"
   services ||--o{ service_add_ons : "service_id"
+  services ||--o{ service_portfolios : "service_id"
+  portfolios ||--o{ service_portfolios : "portfolio_id"
   studios ||--o{ studio_resources : "studio_id"
   photographers ||--o{ portfolios : "photographer_id"
   studios ||--o{ portfolios : "studio_id"

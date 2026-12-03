@@ -1,5 +1,5 @@
 import { Link, useParams } from 'react-router-dom';
-import type { Service } from '@frameroom/shared';
+import type { CatalogService } from '@frameroom/shared';
 import { PageHeading, QueryState } from '../components/ui';
 import { ServiceForm } from '../features/catalog/ProviderForms';
 import { useApi } from '../lib/hooks';
@@ -9,7 +9,7 @@ import { AddOnEditor } from './StudioPage';
 export function ServiceEditPage() {
   const t = useStrings();
   const { id = '' } = useParams();
-  const services = useApi<Service[]>('/v1/me/services');
+  const services = useApi<CatalogService[]>('/v1/me/services');
   const service = services.data?.find(
     (item) => item.id === id && item.ownerType === 'photographer',
   );
@@ -19,9 +19,16 @@ export function ServiceEditPage() {
         title={t.studio.editService}
         subtitle={service?.name}
         action={
-          <Link className="button-link" to="/portfolio">
-            {t.back}
-          </Link>
+          <div className="row wrap">
+            {service?.isActive ? (
+              <Link className="button-link" to={`/services/${service.id}`}>
+                {t.serviceUi.view}
+              </Link>
+            ) : null}
+            <Link className="button-link" to="/portfolio">
+              {t.back}
+            </Link>
+          </div>
         }
       />
       {services.isPending || services.error ? <QueryState query={services} /> : null}

@@ -103,9 +103,10 @@ test('a stationary pagination sentinel continues loading and recovers from failu
 });
 
 test('search, genre filters, reset, and style mode use their own results', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   const searches: URLSearchParams[] = [];
   const portfolios: URLSearchParams[] = [];
-  await page.route('**/v1/photographers?*', (route) => {
+  await page.route('**/v1/explore?*', (route) => {
     const params = new URL(route.request().url()).searchParams;
     searches.push(params);
     return route.fulfill({ json: { data: params.get('q') === 'nobody' ? [] : [photographer] } });
@@ -132,7 +133,7 @@ test('search, genre filters, reset, and style mode use their own results', async
   });
   await page.goto('/explore?project=project-1');
   const search = page.locator('.discovery-sidebar-search');
-  await search.getByRole('searchbox').fill('Linh');
+  await search.getByRole('combobox').fill('Linh');
   await search.getByRole('button').click();
   await expect.poll(() => searches.at(-1)?.get('q')).toBe('Linh');
   await page.locator('.discovery-sidebar').getByLabel('Thể loại', { exact: true }).click();
@@ -142,11 +143,11 @@ test('search, genre filters, reset, and style mode use their own results', async
   await page.getByRole('button', { name: 'Xóa bộ lọc' }).click();
   await expect.poll(() => searches.at(-1)?.has('genre')).toBe(false);
   await expect(page).toHaveURL(/project=project-1/);
-  await search.getByRole('searchbox').fill('nobody');
-  await search.getByRole('searchbox').press('Enter');
+  await search.getByRole('combobox').fill('nobody');
+  await search.getByRole('combobox').press('Enter');
   await expect(page.locator('.discovery-results .empty-state')).toBeVisible();
-  await search.getByRole('searchbox').fill('');
-  await search.getByRole('searchbox').press('Enter');
+  await search.getByRole('combobox').fill('');
+  await search.getByRole('combobox').press('Enter');
   await page.getByRole('button', { name: 'Phong cách', exact: true }).click();
   await expect(page.locator('.discovery-results h2')).toHaveCount(0);
   await expect(page.locator('.photographer-search-card')).toHaveCount(0);

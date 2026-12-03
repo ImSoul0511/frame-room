@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { bookingSchedule, maxBookingDurationMinutes } from '@frameroom/shared';
 import type { Workspace } from '../../lib/types';
 import { post, patch, upload, dateTime } from '../../lib/api';
 import { useTask } from '../../lib/hooks';
@@ -15,6 +16,7 @@ import {
   NumberField,
 } from '../../components/ui';
 import { MessageAttachment } from './MessageAttachment';
+import { shootLocalDateTime, shootTime } from './booking-time';
 
 export function RoomPanel({ workspace: w }: { workspace: Workspace }) {
   const t = useStrings();
@@ -27,8 +29,10 @@ export function RoomPanel({ workspace: w }: { workspace: Workspace }) {
   const [description, setDescription] = useState('');
   const [changeTerms, setChangeTerms] = useState(false);
   const [newStart, setNewStart] = useState('');
-  const [newEnd, setNewEnd] = useState('');
   const [quantity, setQuantity] = useState(w.booking.quantity ?? 1);
+  const start = newStart ? shootTime(newStart) : Date.parse(w.booking.scheduledStart);
+  const schedule = bookingSchedule(w.booking, start, quantity);
+  const invalidDuration = schedule.end - start > maxBookingDurationMinutes * 60000;
   const room = w.room!;
   const closed = room.status === 'closed';
   const send = useTask(
@@ -57,19 +61,17 @@ export function RoomPanel({ workspace: w }: { workspace: Workspace }) {
     setDue('');
   });
   const propose = useTask(async () => {
-    const iso = (value: string) => (value ? new Date(`${value}+07:00`).toISOString() : undefined);
     await post(`/v1/shoot-rooms/${room.id}/decisions`, {
       title: decision,
       description,
       changes: changeTerms
-        ? { scheduledStart: iso(newStart), scheduledEnd: iso(newEnd), quantity }
+        ? { scheduledStart: newStart ? new Date(start).toISOString() : undefined, quantity }
         : undefined,
     });
     setDecision('');
     setDescription('');
     setChangeTerms(false);
     setNewStart('');
-    setNewEnd('');
   });
   const update = useTask(async (value: { path: string; body: unknown }) =>
     patch(value.path, value.body),
@@ -163,12 +165,16 @@ export function RoomPanel({ workspace: w }: { workspace: Workspace }) {
                     : t.booking.waiting}
               </span>
               {d.description && <p>{d.description}</p>}
-              {d.changes?.proposed.scheduledStart && d.changes.before.scheduledStart && (
-                <p>
-                  {dateTime(d.changes.before.scheduledStart)} →{' '}
-                  {dateTime(d.changes.proposed.scheduledStart)}
-                </p>
-              )}
+              {(['scheduledStart', 'scheduledEnd'] as const).map((field) => {
+                const before = d.changes?.before[field];
+                const proposed = d.changes?.proposed[field];
+                return before && proposed && Date.parse(before) !== Date.parse(proposed) ? (
+                  <p key={field}>
+                    {field === 'scheduledStart' ? t.booking.start : t.booking.end} ·{' '}
+                    {dateTime(before)} → {dateTime(proposed)}
+                  </p>
+                ) : null;
+              })}
               {d.changes?.proposed.quantity !== undefined &&
                 d.changes.proposed.quantity !== d.changes.before.quantity && (
                   <p>
@@ -233,9 +239,8 @@ export function RoomPanel({ workspace: w }: { workspace: Workspace }) {
                   />
                   <DateField
                     label={t.booking.end}
-                    value={newEnd}
-                    onChange={setNewEnd}
-                    required={false}
+                    value={shootLocalDateTime(schedule.end)}
+                    error={invalidDuration ? t.errors.invalid_interval : undefined}
                   />
                   <p className="muted">UTC+7</p>
                   <NumberField
@@ -250,9 +255,7 @@ export function RoomPanel({ workspace: w }: { workspace: Workspace }) {
               <Action
                 type="submit"
                 pending={propose.isPending}
-                disabled={
-                  !decision.trim() || (changeTerms && Boolean(newStart) !== Boolean(newEnd))
-                }
+                disabled={!decision.trim() || (changeTerms && invalidDuration)}
               >
                 {t.booking.newDecision}
               </Action>

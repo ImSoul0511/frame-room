@@ -114,6 +114,57 @@ beforeEach(() => {
 });
 afterEach(closeTestApps);
 
+describe('Search for eligible studio invitees', () => {
+  const path = `/v1/studios/${STUDIO_ID}/invitable-photographers`;
+
+  it('looks up a verified email and applies normal eligibility to the matched user', async () => {
+    const candidate = { id: PHOTOGRAPHER_ID, displayName: 'Minh Lens', userName: 'minh_lens' };
+    vi.mocked(repo.isStudioManager).mockResolvedValue(true);
+    vi.mocked(profileRepo.findProfileByVerifiedEmail).mockResolvedValue({
+      ...candidate,
+      userId: USER_ID,
+    });
+    vi.mocked(repo.listInvitablePhotographers).mockResolvedValue([candidate]);
+    const app = await buildTestApp();
+    const res = await app.inject({
+      method: 'POST',
+      url: path,
+      headers: AUTH,
+      payload: { email: ' Minh@Example.Test ' },
+    });
+
+    expect(res.statusCode).toBe(200);
+    expect(bodyData(res)).toEqual([candidate]);
+    expect(profileRepo.findProfileByVerifiedEmail).toHaveBeenCalledWith(
+      expect.anything(),
+      'minh@example.test',
+    );
+    expect(repo.listInvitablePhotographers).toHaveBeenCalledWith(expect.anything(), STUDIO_ID, {
+      userId: USER_ID,
+    });
+  });
+
+  it('checks manager access before a lookup and rejects incomplete emails', async () => {
+    vi.mocked(repo.isStudioManager).mockResolvedValue(false);
+    const app = await buildTestApp();
+    const denied = await app.inject({
+      method: 'POST',
+      url: path,
+      headers: AUTH,
+      payload: { email: 'minh@example.test' },
+    });
+    expect(denied.statusCode).toBe(403);
+    const invalid = await app.inject({
+      method: 'POST',
+      url: path,
+      headers: AUTH,
+      payload: { email: 'minh@' },
+    });
+    expect(invalid.statusCode).toBe(400);
+    expect(profileRepo.findProfileByVerifiedEmail).not.toHaveBeenCalled();
+  });
+});
+
 describe('GET /v1/explore', () => {
   it('accepts the additional genres present in the database', async () => {
     vi.mocked(repo.discoverProviders).mockResolvedValue([
@@ -572,6 +623,52 @@ const OWNED_SERVICE: OwnedService = {
   updatedAt: '2026-11-13T00:00:00.000Z',
 };
 
+describe('GET /v1/services/:id', () => {
+  it('returns service terms, linked album previews and add-ons without requiring auth', async () => {
+    vi.mocked(repo.findActivePublicService).mockResolvedValue({
+      service: SERVICE,
+      provider: {
+        id: PHOTOGRAPHER_ID,
+        type: 'photographer',
+        displayName: 'Minh Lens',
+        userName: 'minh_lens',
+      },
+    });
+    vi.mocked(repo.listPublicServicePortfolios).mockResolvedValue([
+      {
+        id: PORTFOLIO_ID,
+        title: PORTFOLIO.title,
+        description: PORTFOLIO.description,
+        previews: [{ id: TAG_ID, caption: 'Studio portrait', url: 'user/album/portrait.webp' }],
+      },
+    ]);
+    vi.mocked(repo.listActiveServiceAddOns).mockResolvedValue([ADDON]);
+
+    const app = await buildTestApp();
+    const res = await app.inject({ method: 'GET', url: `/v1/services/${SERVICE_ID}` });
+
+    expect(res.statusCode).toBe(200);
+    expect(bodyData(res)).toMatchObject({
+      service: { id: SERVICE_ID, price: SERVICE.price },
+      provider: { userName: 'minh_lens' },
+      portfolios: [
+        { id: PORTFOLIO_ID, previews: [{ url: expect.stringContaining('portrait.webp') }] },
+      ],
+      addOns: [{ id: ADDON.id, name: ADDON.name, price: ADDON.price }],
+    });
+  });
+
+  it('returns 404 for unavailable services before reading their linked content', async () => {
+    const app = await buildTestApp();
+    const res = await app.inject({ method: 'GET', url: `/v1/services/${SERVICE_ID}` });
+
+    expect(res.statusCode).toBe(404);
+    expect(res.body).toContain('service_not_found');
+    expect(repo.listPublicServicePortfolios).not.toHaveBeenCalled();
+    expect(repo.listActiveServiceAddOns).not.toHaveBeenCalled();
+  });
+});
+
 describe('GET /v1/me/services', () => {
   it('lists services owned by the caller or managed studios (200)', async () => {
     vi.mocked(repo.listOwnedServices).mockResolvedValue([OWNED_SERVICE]);
@@ -628,17 +725,25 @@ describe('POST /v1/services and POST /v1/studios/:id/services', () => {
       photographerId: null,
       studioId: STUDIO_ID,
     });
+    vi.mocked(repo.replaceServicePortfolios).mockResolvedValue(true);
 
     const app = await buildTestApp();
     const res = await app.inject({
       method: 'POST',
       url: `/v1/studios/${STUDIO_ID}/services`,
-      payload: SERVICE_INPUT,
+      payload: { ...SERVICE_INPUT, portfolioIds: [PORTFOLIO_ID, PORTFOLIO_ID] },
       headers: AUTH,
     });
 
     expect(res.statusCode).toBe(201);
-    expect(bodyData(res)).toMatchObject({ ownerType: 'studio', studioId: STUDIO_ID });
+    expect(bodyData(res)).toMatchObject({
+      ownerType: 'studio',
+      studioId: STUDIO_ID,
+      portfolioIds: [PORTFOLIO_ID],
+    });
+    expect(repo.replaceServicePortfolios).toHaveBeenCalledWith(expect.anything(), SERVICE_ID, [
+      PORTFOLIO_ID,
+    ]);
   });
 
   it('returns 403 studio_manager_required when non-manager creates a studio service', async () => {
@@ -677,6 +782,35 @@ describe('PATCH /v1/services/:id and DELETE /v1/services/:id', () => {
 
     expect(res.statusCode).toBe(200);
     expect(bodyData(res)).toMatchObject({ price: 2000000 });
+    expect(repo.replaceServicePortfolios).not.toHaveBeenCalled();
+  });
+
+  it('clears links when given an empty array and rejects unavailable albums', async () => {
+    vi.mocked(repo.findServiceOwnership).mockResolvedValue({
+      id: SERVICE_ID,
+      photographerId: PHOTOGRAPHER_ID,
+      studioId: null,
+    });
+    vi.mocked(repo.findPhotographerIdByUser).mockResolvedValue(PHOTOGRAPHER_ID);
+    vi.mocked(repo.updateService).mockResolvedValue(OWNED_SERVICE);
+    vi.mocked(repo.replaceServicePortfolios)
+      .mockResolvedValueOnce(true)
+      .mockResolvedValueOnce(false);
+    const app = await buildTestApp();
+    const update = (portfolioIds: string[]) =>
+      app.inject({
+        method: 'PATCH',
+        url: `/v1/services/${SERVICE_ID}`,
+        headers: AUTH,
+        payload: { ...SERVICE_INPUT, portfolioIds },
+      });
+
+    const cleared = await update([]);
+    expect(cleared.statusCode).toBe(200);
+    expect(bodyData(cleared)).toMatchObject({ portfolioIds: [] });
+    const invalid = await update([PORTFOLIO_ID]);
+    expect(invalid.statusCode).toBe(404);
+    expect(invalid.body).toContain('portfolio_not_found');
   });
 
   it('returns 403 not_resource_owner when updating another photographer service', async () => {

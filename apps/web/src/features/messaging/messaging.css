@@ -13,17 +13,66 @@
 .messenger-layout .messenger-sidebar-header h2 {
   color: #242c3b;
 }
-.messenger-quote-panel {
-  padding: 0.65rem 1rem;
-  max-height: 12rem;
-  overflow: auto;
-  background: var(--fr-surface);
-  color: var(--fr-ink);
-  border-block: 1px solid var(--fr-line);
+.messenger-send-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 0.5rem;
 }
-.messenger-quote-panel summary {
-  cursor: pointer;
-  font-weight: 600;
+.messenger-quick-action {
+  position: relative;
+  display: grid;
+  width: 2.5rem;
+  height: 2.5rem;
+  place-items: center;
+  padding: 0;
+  border: 1px solid var(--fr-line);
+  border-radius: 0.625rem;
+  background: #fff;
+  color: #485b82;
+  font-size: 1.4rem;
+  line-height: 1;
+}
+.messenger-quick-action:hover {
+  background: #f1f1f4;
+}
+.messenger-quick-action:focus-visible {
+  outline: 2px solid #536894;
+  outline-offset: 2px;
+}
+.messenger-quote-dot {
+  position: absolute;
+  inset: 0.32rem 0.32rem auto auto;
+  width: 0.48rem;
+  height: 0.48rem;
+  border-radius: 50%;
+  background: #53658b;
+}
+.messenger-action-content {
+  display: grid;
+  justify-items: start;
+  gap: 1rem;
+  margin-top: 1rem;
+}
+.messenger-action-content > :is(form, section) {
+  width: 100%;
+  min-width: 0;
+}
+.messenger-action-list h3 {
+  color: var(--fr-ink);
+  font-size: 0.95rem;
+}
+.messenger-action-list .list-row {
+  gap: 0.75rem;
+  padding: 0.65rem 0;
+}
+.messenger-action-list .list-row > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.messenger-action-list .list-row p {
+  margin: 0.2rem 0 0;
+  color: var(--fr-muted);
 }
 .messenger-layout .messenger-conversation-name small {
   display: block;

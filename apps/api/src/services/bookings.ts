@@ -7,6 +7,11 @@ import {
   briefContentSchema,
   initialBookingInputSchema,
   assignmentInputSchema,
+  bookingDeliveryDeadlines,
+  bookingDurationMinutes,
+  bookingSchedule,
+  deliveryTermsSchema,
+  maxBookingDurationMinutes,
   quoteInputSchema,
   type Booking,
   type BookingCompletion,
@@ -17,6 +22,8 @@ import type { Transaction } from '../repositories/database.js';
 import { booking, manageProvider, project } from './access.js';
 import { requireCondition } from '../lib/errors.js';
 import { proofingTerms } from './collaboration.js';
+
+type BookingScope = Pick<Service, 'genre' | 'photoCount' | 'retouchedCount' | 'revisionLimit'>;
 
 export async function createBooking(
   tx: Transaction,
@@ -76,10 +83,20 @@ export async function createBooking(
   const quantity = terms?.quantity ?? input.quantity ?? 1;
   const total = s.price * quantity + addons.reduce((sum, addon) => sum + addon.price, 0);
   requireCondition(total <= 2147483647, 422, 'invalid_input');
+  const duration = bookingDurationMinutes(s, quantity);
+  const start = Date.parse(input.scheduledStart);
+  const end = start + duration * 60000;
   requireCondition(
-    Date.parse(input.scheduledEnd) - Date.parse(input.scheduledStart) <= 86400000,
+    duration <= maxBookingDurationMinutes &&
+      (!input.scheduledEnd ||
+        Date.parse(input.scheduledEnd) - start <= maxBookingDurationMinutes * 60000),
     422,
     'invalid_interval',
+  );
+  requireCondition(
+    !input.scheduledEnd || Date.parse(input.scheduledEnd) === end,
+    422,
+    'service_duration_mismatch',
   );
   requireCondition(
     s.photoCount * quantity <= 10000 &&
@@ -88,7 +105,7 @@ export async function createBooking(
     422,
     'invalid_input',
   );
-  const result = await tx.one<Booking>(
+  const result = await tx.one<Booking & { serviceSnapshot?: BookingScope }>(
     `insert into bookings(client_id,project_id,service_id,owner_type,photographer_id,studio_id,assigned_photographer_id,scheduled_start,scheduled_end,total_price,service_name,service_snapshot,note,quote_id,quantity)
     values($1,$2,$3,$4,$5,$6,$5,$7,$8,$9,$10,$11,$12,$13,$14) returning *`,
     [
@@ -99,11 +116,13 @@ export async function createBooking(
       s.photographerId,
       s.studioId,
       input.scheduledStart,
-      input.scheduledEnd,
+      new Date(end).toISOString(),
       total,
       s.name,
       JSON.stringify({
         ...s,
+        deliveryDays: s.deliveryDays ?? null,
+        highlightsDays: s.highlightsDays ?? null,
         addOns: addons,
         unitPhotoCount: s.photoCount,
         unitRetouchedCount: s.retouchedCount,
@@ -164,11 +183,7 @@ export async function requestBooking(
       )
     ).id;
   const created = await createBooking(tx, userId, { ...input, projectId });
-  const agreed = await tx.optional<{ serviceSnapshot: Service }>(
-    'select service_snapshot from bookings where id=$1',
-    [created.id],
-  );
-  const scope = agreed?.serviceSnapshot;
+  const scope = created.serviceSnapshot;
   await tx.execute('update bookings set request_key=$2 where id=$1', [created.id, requestKey]);
   await createBrief(tx, created.id, userId, {
     ...input.brief,
@@ -182,8 +197,8 @@ export async function requestBooking(
         revisionLimit: scope.revisionLimit ?? 2,
         budget: created.totalPrice,
       }),
-      scheduledStart: input.scheduledStart,
-      scheduledEnd: input.scheduledEnd,
+      scheduledStart: created.scheduledStart,
+      scheduledEnd: created.scheduledEnd,
     },
   });
   return created;
@@ -617,6 +632,39 @@ function quantityTerms(b: Booking & { serviceSnapshot?: unknown }, quantity: num
   return { budget, photoCount, retouchedCount, selectionQuota };
 }
 
+export function proposedBookingSchedule(
+  b: Booking & { serviceSnapshot?: unknown },
+  scope: { scheduledStart?: string; scheduledEnd?: string; quantity?: number },
+) {
+  const scheduledStart = scope.scheduledStart ?? b.scheduledStart;
+  const start = Date.parse(scheduledStart);
+  const { end, changed } = bookingSchedule(b, start, scope.quantity);
+  requireCondition(
+    !scope.scheduledEnd || Date.parse(scope.scheduledEnd) === end,
+    422,
+    'service_duration_mismatch',
+  );
+  if (changed)
+    requireCondition(
+      (start === Date.parse(b.scheduledStart) || start > Date.now()) &&
+        end > start &&
+        end - start <= maxBookingDurationMinutes * 60000,
+      422,
+      'invalid_interval',
+    );
+  return { scheduledStart, scheduledEnd: new Date(end).toISOString(), changed };
+}
+
+async function updatePendingSchedule(tx: Transaction, id: string, start: string, end: string) {
+  await tx.execute('delete from booking_team where booking_id=$1', [id]);
+  await tx.execute(
+    `update bookings set scheduled_start=$2,scheduled_end=$3,version=version+1,
+       assigned_photographer_id=case when studio_id is null then assigned_photographer_id else null end
+     where id=$1`,
+    [id, start, end],
+  );
+}
+
 export async function createBrief(
   tx: Transaction,
   id: string,
@@ -627,59 +675,34 @@ export async function createBrief(
   requireCondition(['pending', 'confirmed', 'in_progress'].includes(b.status), 422, 'brief_locked');
   if (b.status === 'pending' && b.clientId !== userId)
     await manageProvider(tx, b.photographerId, b.studioId);
-  if (content.requirements) {
-    const quantity = content.requirements.quantity ?? b.quantity ?? 1;
+  const requirements = content.requirements;
+  if (requirements) {
+    const schedule = proposedBookingSchedule(b, requirements);
+    const quantity = requirements.quantity ?? b.quantity ?? 1;
     const terms = quantityTerms(b, quantity);
-    if (terms)
-      content = {
-        ...content,
-        requirements: {
-          ...content.requirements,
+    const delivery = deliveryTermsSchema.safeParse(b.serviceSnapshot).data;
+    const deadlines =
+      delivery?.deliveryDays !== undefined || delivery?.highlightsDays !== undefined
+        ? bookingDeliveryDeadlines(Date.parse(schedule.scheduledEnd), delivery)
+        : await previousDeliveryDeadlines(tx, id);
+    content = {
+      ...content,
+      requirements: {
+        ...requirements,
+        scheduledStart: schedule.scheduledStart,
+        scheduledEnd: schedule.scheduledEnd,
+        ...(terms && {
           quantity,
           budget: terms.budget,
           photoCount: terms.photoCount,
           retouchedCount: terms.retouchedCount,
           revisionLimit: proofingTerms(b).revisions,
-        },
-      };
-  }
-  const start = content.requirements?.scheduledStart;
-  const end = content.requirements?.scheduledEnd;
-  const delivery = content.requirements?.deliveryDueAt;
-  const highlights = content.requirements?.highlightsDueAt;
-  const shootEnd = Date.parse(end ?? b.scheduledEnd);
-  requireCondition(!delivery || Date.parse(delivery) >= shootEnd, 422, 'invalid_interval');
-  requireCondition(
-    !highlights ||
-      (Date.parse(highlights) >= shootEnd &&
-        (!delivery || Date.parse(highlights) <= Date.parse(delivery))),
-    422,
-    'invalid_interval',
-  );
-  if (start || end) {
-    requireCondition(
-      start &&
-        end &&
-        Date.parse(end) > Date.parse(start) &&
-        Date.parse(end) - Date.parse(start) <= 86400000,
-      422,
-      'invalid_interval',
-    );
-    const scheduleChanged =
-      Date.parse(start) !== Date.parse(b.scheduledStart) ||
-      Date.parse(end) !== Date.parse(b.scheduledEnd);
-    if (scheduleChanged) {
-      requireCondition(Date.parse(start) > Date.now(), 422, 'invalid_interval');
-      if (b.status === 'pending') {
-        await tx.execute('delete from booking_team where booking_id=$1', [id]);
-        await tx.execute(
-          `update bookings set scheduled_start=$2,scheduled_end=$3,version=version+1,
-           assigned_photographer_id=case when studio_id is null then assigned_photographer_id else null end
-         where id=$1`,
-          [id, start, end],
-        );
-      }
-    }
+        }),
+        ...deadlines,
+      },
+    };
+    if (schedule.changed && b.status === 'pending' && quantity === (b.quantity ?? 1))
+      await updatePendingSchedule(tx, id, schedule.scheduledStart, schedule.scheduledEnd);
   }
   const created = await tx.one<{ id: string; version: number }>(
     `insert into brief_versions(booking_id,version,content,created_by,client_approved,provider_approved)
@@ -692,6 +715,22 @@ export async function createBrief(
   });
   return created;
 }
+
+async function previousDeliveryDeadlines(tx: Transaction, bookingId: string) {
+  type Scope = NonNullable<z.output<typeof briefContentSchema>['requirements']>;
+  const previous = await tx.optional<Pick<Scope, 'deliveryDueAt' | 'highlightsDueAt'>>(
+    `select content->'requirements'->>'deliveryDueAt' as delivery_due_at,
+            content->'requirements'->>'highlightsDueAt' as highlights_due_at
+     from brief_versions where booking_id=$1 and content ? 'requirements'
+     order by version desc limit 1`,
+    [bookingId],
+  );
+  return {
+    deliveryDueAt: previous?.deliveryDueAt ?? undefined,
+    highlightsDueAt: previous?.highlightsDueAt ?? undefined,
+  };
+}
+
 export async function approveBrief(
   tx: Transaction,
   bookingId: string,
@@ -743,30 +782,40 @@ export async function approveBrief(
         ],
       );
   }
-  if (b.status !== 'pending' && updated.clientApproved && updated.providerApproved) {
+  if (updated.clientApproved && updated.providerApproved) {
     if (
       scope?.scheduledStart &&
       scope.scheduledEnd &&
       (Date.parse(scope.scheduledStart) !== Date.parse(b.scheduledStart) ||
         Date.parse(scope.scheduledEnd) !== Date.parse(b.scheduledEnd))
     ) {
-      requireCondition(Date.parse(scope.scheduledStart) > Date.now(), 422, 'invalid_interval');
-      const resources = await tx.rows<{ resourceId: string }>(
-        'select resource_id from booking_resources where booking_id=$1',
-        [bookingId],
+      requireCondition(
+        Date.parse(scope.scheduledStart) === Date.parse(b.scheduledStart) ||
+          Date.parse(scope.scheduledStart) > Date.now(),
+        422,
+        'invalid_interval',
       );
-      await tx.execute('select private.reserve_booking($1,$2,$3,$4,$5)', [
-        bookingId,
-        scope.scheduledStart,
-        scope.scheduledEnd,
-        b.assignedPhotographerId,
-        resources.map((item) => item.resourceId),
-      ]);
+      if (b.status === 'pending') {
+        await updatePendingSchedule(tx, bookingId, scope.scheduledStart, scope.scheduledEnd);
+      } else {
+        const resources = await tx.rows<{ resourceId: string }>(
+          'select resource_id from booking_resources where booking_id=$1',
+          [bookingId],
+        );
+        await tx.execute('select private.reserve_booking($1,$2,$3,$4,$5)', [
+          bookingId,
+          scope.scheduledStart,
+          scope.scheduledEnd,
+          b.assignedPhotographerId,
+          resources.map((item) => item.resourceId),
+        ]);
+      }
     }
-    await tx.execute('update bookings set agreed_brief_version=$2,version=version+1 where id=$1', [
-      bookingId,
-      v.version,
-    ]);
+    if (b.status !== 'pending')
+      await tx.execute(
+        'update bookings set agreed_brief_version=$2,version=version+1 where id=$1',
+        [bookingId, v.version],
+      );
   }
   await bookingEvent(tx, bookingId, userId, 'brief_approved', { briefId, version: v.version });
   return updated;

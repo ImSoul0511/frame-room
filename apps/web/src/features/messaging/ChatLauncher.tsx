@@ -38,7 +38,7 @@ export function ChatLauncher() {
     if (!open) return;
     panel.current?.focus();
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') close();
+      if (event.key === 'Escape' && !panel.current?.querySelector('dialog:modal')) close();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);

@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { ProviderWorks } from './ProviderWorks';
 import type { Service } from '@frameroom/shared';
 import type { ProviderDetail } from '../../lib/types';
@@ -27,7 +28,12 @@ export function ProviderProfile({
 }) {
   const t = useStrings();
   const { provider, services, portfolios, reviews } = detail;
-  const [tab, setTab] = useState('works');
+  const [params, setParams] = useSearchParams();
+  const tabs = ['works', 'about', 'services', 'reviews'] as const;
+  const tab = tabs.find((key) => key === params.get('tab')) ?? 'works';
+  const project = params.get('project');
+  const servicePath = (id: string) =>
+    `/services/${id}${project ? `?project=${encodeURIComponent(project)}` : ''}`;
   const [failedCover, setFailedCover] = useState<string>();
   const customCover = detail.coverPath?.startsWith('blob:')
     ? detail.coverPath
@@ -76,12 +82,17 @@ export function ProviderProfile({
       <div className="profile-content-layout">
         <div className="profile-main">
           <nav className="profile-tabs" aria-label={t.profileUi.publicProfile}>
-            {(['works', 'about', 'services', 'reviews'] as const).map((key) => (
+            {tabs.map((key) => (
               <button
                 key={key}
                 className={tab === key ? 'active' : ''}
                 aria-pressed={tab === key}
-                onClick={() => setTab(key)}
+                onClick={() => {
+                  const next = new URLSearchParams(params);
+                  if (key === 'works') next.delete('tab');
+                  else next.set('tab', key);
+                  setParams(next, { replace: true });
+                }}
               >
                 {t.profileUi[key]}
               </button>
@@ -126,7 +137,9 @@ export function ProviderProfile({
                   <article key={service.id} className="profile-package">
                     <div>
                       <span className="eyebrow">{t.genreLabels[service.genre]}</span>
-                      <h3>{service.name}</h3>
+                      <h3>
+                        <Link to={servicePath(service.id)}>{service.name}</Link>
+                      </h3>
                       <p>{service.description}</p>
                       <div className="package-details">
                         {service.billingUnit === 'hour' && (
@@ -147,9 +160,14 @@ export function ProviderProfile({
                         {currency(service.price)} /{' '}
                         {t.workspaceUi[`unit_${service.billingUnit ?? 'package'}`]}
                       </strong>
-                      {canRequest ? (
-                        <Action onClick={() => onBook(service)}>{t.provider.book}</Action>
-                      ) : null}
+                      <div className="package-actions">
+                        <Link className="button-link" to={servicePath(service.id)}>
+                          {t.serviceUi.view}
+                        </Link>
+                        {canRequest ? (
+                          <Action onClick={() => onBook(service)}>{t.provider.book}</Action>
+                        ) : null}
+                      </div>
                     </div>
                   </article>
                 ))
@@ -204,7 +222,13 @@ export function ProviderProfile({
           <section className="profile-inquiry">
             <p className="eyebrow">{t.profileUi.services}</p>
             <h3>{provider.priceFrom !== null ? currency(provider.priceFrom) : t.contactPrice}</h3>
-            <p>{services.length ? services[0].name : t.profileUi.noServices}</p>
+            <p>
+              {services[0] ? (
+                <Link to={servicePath(services[0].id)}>{services[0].name}</Link>
+              ) : (
+                t.profileUi.noServices
+              )}
+            </p>
             {canRequest && services[0] ? (
               <Action onClick={() => onBook(services[0])}>{t.provider.book}</Action>
             ) : canRequest ? (

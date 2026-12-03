@@ -12,7 +12,7 @@ import {
 import type { Transaction } from '../repositories/database.js';
 import { access, booking, manageProvider, providerSide } from './access.js';
 import { requireCondition } from '../lib/errors.js';
-import { approveBrief, createBrief } from './bookings.js';
+import { approveBrief, createBrief, proposedBookingSchedule } from './bookings.js';
 import {
   findOrCreateConversation,
   persistMessage,
@@ -90,15 +90,8 @@ export async function decision(
   if (input.changes) {
     const b = await booking(tx, room.bookingId);
     if (b.clientId !== userId) await manageProvider(tx, b.photographerId, b.studioId);
-    const { scheduledStart, scheduledEnd, quantity } = input.changes;
-    if (scheduledStart && scheduledEnd) {
-      const duration = Date.parse(scheduledEnd) - Date.parse(scheduledStart);
-      requireCondition(
-        Date.parse(scheduledStart) > Date.now() && duration > 0 && duration <= 86400000,
-        422,
-        'invalid_interval',
-      );
-    }
+    const { quantity, notes } = input.changes;
+    const schedule = proposedBookingSchedule(b, input.changes);
     return tx.one(
       'insert into room_decisions(room_id,title,description,proposed_by,changes,booking_version) values($1,$2,$3,$4,$5,$6) returning *',
       [
@@ -112,7 +105,14 @@ export async function decision(
             scheduledEnd: b.scheduledEnd,
             quantity: b.quantity,
           },
-          proposed: { scheduledStart, scheduledEnd, quantity, notes: input.changes.notes },
+          proposed: {
+            ...(schedule.changed && {
+              scheduledStart: schedule.scheduledStart,
+              scheduledEnd: schedule.scheduledEnd,
+            }),
+            quantity,
+            notes,
+          },
         }),
         b.version,
       ],
@@ -165,7 +165,12 @@ export async function updateDecision(
     requireCondition(content.requirements, 422, 'brief_required');
     const version = await createBrief(tx, b.id, d.proposedBy, {
       ...content,
-      requirements: { ...content.requirements, ...d.changes.proposed },
+      requirements: {
+        ...content.requirements,
+        ...d.changes.proposed,
+        scheduledStart: d.changes.proposed.scheduledStart,
+        scheduledEnd: d.changes.proposed.scheduledEnd,
+      },
     });
     await approveBrief(tx, b.id, version.id, userId);
   }

@@ -40,6 +40,7 @@ test('a sole studio manager creates a photographer profile without losing manage
   );
   await page.route(`${projectUrl}/**`, (route) => route.fulfill({ json: user }));
   let photographer: Record<string, unknown> | null = null;
+  let invitationLookup: unknown;
   const memberMutations: string[] = [];
   const member = () => ({
     userId,
@@ -76,7 +77,14 @@ test('a sole studio manager creates a photographer profile without losing manage
     else if (path.endsWith('/team')) data = [member()];
     else if (path.endsWith('/dashboard')) data = { stats: {}, upcoming: [] };
     else if (path.endsWith('/availability-setting')) data = { availabilityPublic: false };
-    else if (path === '/v1/photographers/me') {
+    else if (path.endsWith('/invitable-photographers')) {
+      expect(route.request().method()).toBe('POST');
+      expect(new URL(route.request().url()).search).toBe('');
+      invitationLookup = route.request().postDataJSON();
+      data = [
+        { id: '44444444-4444-4444-8444-444444444444', displayName: 'Linh', userName: 'linh' },
+      ];
+    } else if (path === '/v1/photographers/me') {
       if (route.request().method() === 'POST')
         photographer = {
           ...route.request().postDataJSON(),
@@ -102,6 +110,14 @@ test('a sole studio manager creates a photographer profile without losing manage
   await expect(page.locator('.member-row small')).toContainText('Manager');
   await expect(page.locator('.member-row small')).toContainText('Photographer');
   await expect(page.getByRole('button', { name: 'Remove manager permissions' })).toBeDisabled();
+  const lookup = page.getByRole('combobox', { name: 'Name, username or email' });
+  await lookup.fill('Linh@Example.Test');
+  await expect.poll(() => invitationLookup).toEqual({ email: 'linh@example.test' });
+  await page.getByRole('option', { name: /Linh/ }).click();
+  await expect(lookup).toHaveValue('Linh · @linh');
+  await expect(
+    page.getByRole('button', { name: 'Invite photographer', exact: true }),
+  ).toBeEnabled();
   expect(photographer).not.toBeNull();
   expect(memberMutations).toEqual([]);
 });

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { lookupEmailSchema } from '@frameroom/shared';
 
 import { createPortfolioUploadVerifier } from '../lib/portfolio-upload.js';
 import { availability, availabilitySetting } from '../services/availability.js';
@@ -29,6 +30,7 @@ import {
   respondInvitationInputSchema,
   serviceAddOnInputSchema,
   serviceAddOnSchema,
+  serviceDetailSchema,
   serviceInputSchema,
   studioInputSchema,
   studioInvitationInputSchema,
@@ -273,29 +275,31 @@ export const catalogModule: ApiModule = {
       handler: ({ actor, params, transaction }) =>
         transaction((tx) => catalog.getStudioTeam(tx, actor.id, params.id)),
     });
+    const invitationCandidates = z.array(
+      z.object({ id: idSchema, displayName: z.string(), userName: z.string() }),
+    );
     defineRoute(app, deps, {
       method: 'GET',
       url: '/v1/studios/:id/invitable-photographers',
-      summary: 'Search active photographers eligible for a studio invitation.',
+      summary: 'Search active photographers eligible for a studio invitation by name or username.',
       access: 'verified',
       params: idParamsSchema,
       query: z.object({ term: z.string().trim().min(2).max(100) }),
-      response: z.array(
-        z.object({ id: z.string().uuid(), displayName: z.string(), userName: z.string() }),
-      ),
+      response: invitationCandidates,
       handler: ({ actor, params, query, transaction }) =>
-        transaction(async (tx) => {
-          await catalog.requireStudioManager(tx, params.id, actor.id);
-          return tx.rows(
-            `select p.id,p.display_name,pr.user_name from photographers p join profiles pr on pr.id=p.user_id
-           where not p.is_hidden and (strpos(lower(p.display_name),lower($2))>0
-             or strpos(lower(pr.user_name),lower($2))>0)
-             and not exists (select 1 from studio_members m where m.studio_id=$1 and m.user_id=p.user_id)
-             and not exists (select 1 from studio_invitations i where i.studio_id=$1 and i.photographer_id=p.id and i.status='pending')
-           order by p.display_name,p.id limit 30`,
-            [params.id, query.term],
-          );
-        }),
+        transaction((tx) => catalog.searchInvitablePhotographers(tx, actor.id, params.id, query)),
+    });
+    defineRoute(app, deps, {
+      method: 'POST',
+      url: '/v1/studios/:id/invitable-photographers',
+      summary: 'Look up an eligible photographer by exact verified email (current manager only).',
+      access: 'verified',
+      params: idParamsSchema,
+      body: z.object({ email: lookupEmailSchema }),
+      status: 200,
+      response: invitationCandidates,
+      handler: ({ actor, params, body, transaction }) =>
+        transaction((tx) => catalog.searchInvitablePhotographers(tx, actor.id, params.id, body)),
     });
     defineRoute(app, deps, {
       method: 'GET',
@@ -322,6 +326,22 @@ export const catalogModule: ApiModule = {
     // ---------- 102c: Services ----------
     defineRoute(app, deps, {
       method: 'GET',
+      url: '/v1/services/:id',
+      summary: 'Get an active service with its provider, example portfolios and active add-ons.',
+      access: 'public',
+      params: idParamsSchema,
+      response: serviceDetailSchema,
+      errors: [404],
+      handler: ({ params, transaction }) =>
+        cloud
+          ? cloud.service(params.id)
+          : transaction((tx) =>
+              catalog.getServiceDetail(tx, params.id, SUPABASE_URL, API_PUBLIC_ORIGIN),
+            ),
+    });
+
+    defineRoute(app, deps, {
+      method: 'GET',
       url: '/v1/me/services',
       summary: 'List non-deleted services owned by the caller or their managed studios.',
       access: 'verified',
@@ -337,7 +357,7 @@ export const catalogModule: ApiModule = {
       access: 'verified',
       body: serviceInputSchema,
       response: ownedServiceSchema,
-      errors: [403],
+      errors: [403, 404],
       handler: ({ actor, body, transaction }) =>
         transaction((tx) => catalog.createPersonalService(tx, actor.id, body)),
     });
@@ -687,7 +707,9 @@ export const catalogModule: ApiModule = {
       response: z.array(serviceAddOnSchema),
       errors: [404],
       handler: ({ params, transaction }) =>
-        transaction((tx) => catalog.listServiceAddOns(tx, params.id)),
+        cloud
+          ? cloud.serviceAddOns(params.id)
+          : transaction((tx) => catalog.listServiceAddOns(tx, params.id)),
     });
 
     defineRoute(app, deps, {

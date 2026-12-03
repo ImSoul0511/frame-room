@@ -5,6 +5,7 @@ test.use({ timezoneId: 'America/New_York' });
 const userId = '11111111-1111-4111-8111-111111111111';
 const providerId = '22222222-2222-4222-8222-222222222222';
 const serviceId = '33333333-3333-4333-8333-333333333333';
+const hourlyServiceId = '66666666-6666-4666-8666-666666666666';
 const quoteId = '44444444-4444-4444-8444-444444444444';
 const conversationId = '55555555-5555-4555-8555-555555555555';
 const terms = {
@@ -12,11 +13,12 @@ const terms = {
   description: 'A service with a fixed duration.',
   genre: 'portrait',
   durationMinutes: 120,
+  deliveryDays: 3,
   price: 1500000,
   photoCount: 20,
   retouchedCount: 5,
   revisionLimit: 2,
-  billingUnit: 'hour',
+  billingUnit: 'package',
   quantity: 1,
 };
 const bookingPath = `/bookings/new?providerType=photographer&providerId=${providerId}&service=${serviceId}`;
@@ -70,10 +72,20 @@ async function prepare(page: Page, language = 'vi') {
         : path === `/v1/photographers/${providerId}`
           ? {
               provider: { id: providerId, displayName: 'Booking Photographer' },
-              services: [{ ...terms, id: serviceId }],
+              services: [
+                { ...terms, id: serviceId },
+                { ...terms, id: hourlyServiceId, billingUnit: 'hour', durationMinutes: 60 },
+              ],
             }
           : path === `/v1/conversations/${conversationId}/quotes`
-            ? [{ id: quoteId, bookingId: null, version: 1, terms }]
+            ? [
+                {
+                  id: quoteId,
+                  bookingId: null,
+                  version: 1,
+                  terms: { ...terms, billingUnit: 'hour', durationMinutes: 60, quantity: 3 },
+                },
+              ]
             : [];
     return route.fulfill({ json: { data } });
   });
@@ -88,8 +100,8 @@ test('missing dates show required markers, inline errors and a focused summary',
   const start = page.getByLabel('Bắt đầu', { exact: true });
   const end = page.getByLabel('Kết thúc', { exact: true });
   await expect(start).toHaveAttribute('required', '');
-  await expect(end).toHaveAttribute('required', '');
-  await expect(page.locator('.required-marker')).toHaveCount(3);
+  await expect(end).not.toBeEditable();
+  await expect(page.locator('.required-marker')).toHaveCount(2);
   await expect(page.locator('.required-marker').first()).toHaveCSS('color', 'rgb(180, 35, 24)');
   await expect(page.locator('.fr-required-field')).toHaveCount(2);
   expect(
@@ -100,18 +112,14 @@ test('missing dates show required markers, inline errors and a focused summary',
   ).toBe('" *"');
   await page.getByRole('button', { name: 'Gửi yêu cầu đặt lịch', exact: true }).click();
   await expect(start).toHaveAttribute('aria-invalid', 'true');
-  await expect(end).toHaveAttribute('aria-invalid', 'true');
   await expect(page.locator('.native-field').filter({ has: start }).getByRole('alert')).toHaveText(
     'Vui lòng chọn ngày và giờ bắt đầu.',
-  );
-  await expect(page.locator('.native-field').filter({ has: end }).getByRole('alert')).toHaveText(
-    'Vui lòng chọn ngày và giờ kết thúc.',
   );
   await expect(page.locator('.notice.error[tabindex="-1"]')).toBeFocused();
   expect(submissions).toHaveLength(0);
 });
 
-test('service duration fills the end across midnight and submits UTC+7 times', async ({ page }) => {
+test('package duration fixes the end across midnight regardless of quantity', async ({ page }) => {
   const submissions = await prepare(page);
   await page.goto(bookingPath);
   await page.getByLabel(/^Tên dự án/).fill('Chụp qua nửa đêm');
@@ -120,20 +128,26 @@ test('service duration fills the end across midnight and submits UTC+7 times', a
   const end = page.getByLabel('Kết thúc', { exact: true });
   await start.fill('2040-12-31T23:30');
   await expect(end).toHaveValue('2041-01-01T01:30');
-  await end.fill('2041-01-01T02:00');
-  await expect(end).toHaveValue('2041-01-01T02:00');
+  await expect(page.getByLabel('Hạn bàn giao', { exact: true })).toHaveCount(0);
+  const deadline = page.locator('p').filter({ hasText: 'Hạn bàn giao' }).locator('time');
+  await expect(deadline).toHaveAttribute('datetime', '2041-01-03T18:30:00.000Z');
+  await expect(end).not.toBeEditable();
+  await page.getByRole('spinbutton', { name: 'Số lượng' }).fill('2');
+  await expect(end).toHaveValue('2041-01-01T01:30');
   await start.fill('2040-12-31T23:45');
   await expect(end).toHaveValue('2041-01-01T01:45');
   await page.getByRole('button', { name: 'Gửi yêu cầu đặt lịch', exact: true }).click();
   await expect.poll(() => submissions.length).toBe(1);
   expect(submissions[0]).toMatchObject({
     serviceId,
+    quantity: 2,
     scheduledStart: '2040-12-31T16:45:00.000Z',
     scheduledEnd: '2040-12-31T18:45:00.000Z',
   });
+  expect(submissions[0]).not.toHaveProperty('brief.requirements.deliveryDueAt');
 });
 
-test('quote preserves the selected slot and rejects missing or invalid end dates', async ({
+test('hourly quotes use the quoted quantity and slot links only select the start', async ({
   page,
 }) => {
   const submissions = await prepare(page, 'en');
@@ -144,19 +158,8 @@ test('quote preserves the selected slot and rejects missing or invalid end dates
   const end = page.getByLabel('Ends', { exact: true });
   const submit = page.getByRole('button', { name: 'Request booking', exact: true });
   await start.fill('2040-01-01T10:00');
-  await expect(end).toHaveValue('2040-01-01T12:00');
-  await end.clear();
-  await submit.click();
-  await expect(page.locator('.native-field').filter({ has: end }).getByRole('alert')).toHaveText(
-    'Choose an end date and time.',
-  );
-  await end.fill('2040-01-01T09:00');
-  await submit.click();
-  await expect(end).toHaveAttribute('aria-invalid', 'true');
-  await end.fill('2040-01-02T10:01');
-  await submit.click();
-  await expect(end).toHaveAttribute('aria-invalid', 'true');
-  expect(submissions).toHaveLength(0);
+  await expect(end).toHaveValue('2040-01-01T13:00');
+  await expect(end).not.toBeEditable();
   await start.fill('2000-01-01T10:00');
   await submit.click();
   await expect(page.locator('.native-field').filter({ has: start }).getByRole('alert')).toHaveText(
@@ -164,12 +167,25 @@ test('quote preserves the selected slot and rejects missing or invalid end dates
   );
   expect(submissions).toHaveLength(0);
   await start.fill('2040-01-01T10:00');
-  await end.fill('2040-01-01T13:00');
   await submit.click();
   await expect.poll(() => submissions.length).toBe(1);
   expect(submissions[0]).toMatchObject({ quoteId, scheduledEnd: '2040-01-01T06:00:00.000Z' });
 
   await page.goto(`${bookingPath}&start=2040-01-01T08:00&end=2040-01-01T11:00`);
   await expect(page.getByLabel('Starts', { exact: true })).toHaveValue('2040-01-01T08:00');
-  await expect(page.getByLabel('Ends', { exact: true })).toHaveValue('2040-01-01T11:00');
+  await expect(page.getByLabel('Ends', { exact: true })).toHaveValue('2040-01-01T10:00');
+});
+
+test('hourly bookings update the end and deadline when the quantity changes', async ({ page }) => {
+  await prepare(page, 'en');
+  await page.goto(bookingPath.replace(serviceId, hourlyServiceId));
+  await page.getByLabel('Starts', { exact: true }).fill('2040-01-01T10:00');
+  const end = page.getByLabel('Ends', { exact: true });
+  await expect(end).toHaveValue('2040-01-01T11:00');
+  await page.getByRole('spinbutton', { name: 'Quantity' }).fill('3');
+  await expect(end).not.toBeEditable();
+  await expect(end).toHaveValue('2040-01-01T13:00');
+  await expect(
+    page.locator('p').filter({ hasText: 'Delivery deadline' }).locator('time'),
+  ).toHaveAttribute('datetime', '2040-01-04T06:00:00.000Z');
 });

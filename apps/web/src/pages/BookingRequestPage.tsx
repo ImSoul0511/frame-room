@@ -77,11 +77,7 @@ export function BookingRequestPage() {
         key={`${service.id}:${project.data?.id ?? ''}`}
         service={service}
         project={project.data}
-        slot={
-          params.has('start') && params.has('end')
-            ? { start: params.get('start')!, end: params.get('end')! }
-            : undefined
-        }
+        initialStart={params.get('start') ?? undefined}
       />
     </div>
   );

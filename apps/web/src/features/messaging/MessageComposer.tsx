@@ -1,4 +1,5 @@
 import { TextArea } from '@astryxdesign/core/TextArea';
+import type { ReactNode } from 'react';
 import { Action, Feedback, FilePicker } from '../../components/ui';
 import { useStrings } from '../../lib/i18n';
 
@@ -8,6 +9,7 @@ export function MessageComposer({
   isSending,
   isUploading,
   error,
+  quickAction,
   onTextChange,
   onRemoveAttachment,
   onFile,
@@ -18,6 +20,7 @@ export function MessageComposer({
   isSending: boolean;
   isUploading: boolean;
   error: Error | null;
+  quickAction?: ReactNode;
   onTextChange: (value: string) => void;
   onRemoveAttachment: () => void;
   onFile: (image: File) => void;
@@ -73,13 +76,16 @@ export function MessageComposer({
           onFile={onFile}
           disabled={isUploading || isSending}
         />
-        <Action
-          type="submit"
-          pending={isSending}
-          disabled={isUploading || (!text.trim() && !attachment)}
-        >
-          {t.booking.send}
-        </Action>
+        <div className="messenger-send-actions">
+          {quickAction}
+          <Action
+            type="submit"
+            pending={isSending}
+            disabled={isUploading || (!text.trim() && !attachment)}
+          >
+            {t.booking.send}
+          </Action>
+        </div>
       </div>
       <Feedback error={error} />
     </form>

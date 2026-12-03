@@ -2,13 +2,16 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { z } from 'zod';
 import {
+  bookingDeliveryDeadlines,
+  bookingDurationMinutes,
   initialBookingInputSchema,
+  maxBookingDurationMinutes,
   type PrivateQuote,
   type CreativeProject,
   type Service,
 } from '@frameroom/shared';
 import { useApi, useTask } from '../../lib/hooks';
-import { post, currency, upload, RequestError } from '../../lib/api';
+import { post, currency, dateTime, upload, RequestError } from '../../lib/api';
 import {
   Action,
   Area,
@@ -21,13 +24,15 @@ import {
   Select,
 } from '../../components/ui';
 import { useStrings } from '../../lib/i18n';
-import { shootTime, suggestedBookingEnd } from './booking-time';
+import { SHOOT_TIME_ZONE } from './booking-schedule';
+import { shootLocalDateTime, shootTime } from './booking-time';
 
 export function BookingForm({
   service,
   project,
   quote,
-  slot,
+  initialStart,
+  onBooked,
 }: {
   service: Pick<
     Service,
@@ -40,20 +45,23 @@ export function BookingForm({
     | 'price'
     | 'billingUnit'
     | 'durationMinutes'
+    | 'deliveryDays'
+    | 'highlightsDays'
   > & { id?: string };
   project?: CreativeProject;
   quote?: PrivateQuote;
-  slot?: { start: string; end: string };
+  initialStart?: string;
+  onBooked?: () => void;
 }) {
   const t = useStrings();
 
   const [projectId, setProject] = useState(project?.id ?? '');
-  const [start, setStart] = useState(slot?.start ?? '');
-  const [customEnd, setEnd] = useState<string | null>(slot?.end ?? null);
-  const end = customEnd ?? suggestedBookingEnd(start, service.durationMinutes);
+  const [start, setStart] = useState(initialStart ?? '');
   const [quantity, setQuantity] = useState(quote?.terms.quantity ?? 1);
-  const [deliveryDue, setDeliveryDue] = useState('');
-  const [highlightsDue, setHighlightsDue] = useState('');
+  const duration = bookingDurationMinutes(service, quantity);
+  const startsAt = shootTime(start);
+  const endsAt = duration > 0 ? startsAt + duration * 60000 : NaN;
+  const end = shootLocalDateTime(endsAt);
   const [note, setNote] = useState('');
   const [name, setName] = useState(project?.title ?? '');
   const [idea, setIdea] = useState(project?.brief?.concept ?? project?.idea ?? '');
@@ -83,7 +91,7 @@ export function BookingForm({
       .filter((extra) => addOns.includes(extra.id))
       .reduce((sum, extra) => sum + extra.price, 0);
   const hasAttendance = ['event', 'yearbook', 'wedding', 'family'].includes(service.genre);
-  const hasHighlights = ['event', 'yearbook'].includes(service.genre);
+  const { deliveryDueAt, highlightsDueAt } = bookingDeliveryDeadlines(endsAt, service);
   const reference = useTask(async (file: File) => {
     const result = await upload(file, 'brief-references');
     setScope((current) => ({
@@ -103,28 +111,22 @@ export function BookingForm({
     if (lastSubmission.current?.content !== content)
       lastSubmission.current = { key: crypto.randomUUID(), content };
     const b = await post<{ id: string }>('/v1/booking-requests', input, lastSubmission.current.key);
+    onBooked?.();
     nav(`/bookings/${b.id}`);
   });
-  const startInvalid = !Number.isFinite(shootTime(start)) || shootTime(start) <= submittedAt;
-  const endInvalid =
-    !Number.isFinite(shootTime(end)) ||
-    shootTime(end) <= shootTime(start) ||
-    shootTime(end) - shootTime(start) > 86400000;
+  const startInvalid = !Number.isFinite(startsAt) || startsAt <= submittedAt;
+  const durationInvalid = duration > maxBookingDurationMinutes;
   const submit = () => {
     if (task.isPending || reference.isPending) return;
     const time = Date.now();
     setSubmittedAt(time);
-    const toIso = (value: string) => {
-      const date = new Date(shootTime(value));
-      return Number.isFinite(date.getTime()) ? date.toISOString() : '';
-    };
     const parsed = initialBookingInputSchema.safeParse({
       serviceId: quote ? undefined : service.id,
       quoteId: quote?.id,
       quantity,
       projectId: projectId || undefined,
-      scheduledStart: toIso(start),
-      scheduledEnd: toIso(end),
+      scheduledStart: Number.isFinite(startsAt) ? new Date(startsAt).toISOString() : '',
+      scheduledEnd: end ? new Date(endsAt).toISOString() : '',
       addOnIds: addOns,
       note,
       brief: {
@@ -140,8 +142,6 @@ export function BookingForm({
           budget: total,
           photoCount: scope.photoCount * quantity,
           retouchedCount: scope.retouchedCount * quantity,
-          deliveryDueAt: toIso(deliveryDue) || undefined,
-          highlightsDueAt: toIso(highlightsDue) || undefined,
         },
       },
     });
@@ -172,20 +172,9 @@ export function BookingForm({
           );
         });
     if (!start) errors.push(t.booking.startRequired);
-    else if (!Number.isFinite(shootTime(start)) || shootTime(start) <= time)
+    else if (!Number.isFinite(startsAt) || startsAt <= time)
       errors.push(t.booking.futureStartRequired);
-    if (!end) errors.push(t.booking.endRequired);
-    else if (!Number.isFinite(shootTime(end)) || shootTime(end) <= shootTime(start))
-      errors.push(t.errors.invalid_interval);
-    if (shootTime(end) - shootTime(start) > 86400000) errors.push(t.errors.invalid_interval);
-    if (deliveryDue && shootTime(deliveryDue) < shootTime(end))
-      errors.push(t.workspaceUi.deliveryDue);
-    if (
-      highlightsDue &&
-      (shootTime(highlightsDue) < shootTime(end) ||
-        shootTime(highlightsDue) > shootTime(deliveryDue))
-    )
-      errors.push(t.workspaceUi.highlightsDue);
+    if (durationInvalid) errors.push(t.errors.invalid_interval);
     if (errors.length || !parsed.success) {
       setInvalidFields([...new Set(errors)]);
       return;
@@ -281,10 +270,7 @@ export function BookingForm({
         <DateField
           label={t.booking.start}
           value={start}
-          onChange={(value) => {
-            setStart(value);
-            setEnd(null);
-          }}
+          onChange={setStart}
           error={
             submittedAt && startInvalid
               ? start
@@ -296,32 +282,33 @@ export function BookingForm({
         <DateField
           label={t.booking.end}
           value={end}
-          onChange={setEnd}
-          error={
-            submittedAt && endInvalid
-              ? end
-                ? t.errors.invalid_interval
-                : t.booking.endRequired
-              : undefined
-          }
+          error={durationInvalid ? t.errors.invalid_interval : undefined}
         />
       </div>
-      <div className="two-col">
-        <DateField
-          label={t.workspaceUi.deliveryDue}
-          value={deliveryDue}
-          onChange={setDeliveryDue}
-          required={false}
-        />
-        {hasHighlights && (
-          <DateField
-            label={t.workspaceUi.highlightsDue}
-            value={highlightsDue}
-            onChange={setHighlightsDue}
-            required={false}
-          />
-        )}
-      </div>
+      {service.deliveryDays != null && (
+        <p>
+          {t.workspaceUi.deliveryDue} ·{' '}
+          {deliveryDueAt ? (
+            <time dateTime={deliveryDueAt}>
+              {dateTime(deliveryDueAt, undefined, SHOOT_TIME_ZONE)}
+            </time>
+          ) : (
+            t.serviceUi.daysAfterShoot(service.deliveryDays)
+          )}
+        </p>
+      )}
+      {service.highlightsDays != null && (
+        <p>
+          {t.workspaceUi.highlightsDue} ·{' '}
+          {highlightsDueAt ? (
+            <time dateTime={highlightsDueAt}>
+              {dateTime(highlightsDueAt, undefined, SHOOT_TIME_ZONE)}
+            </time>
+          ) : (
+            t.serviceUi.daysAfterShoot(service.highlightsDays)
+          )}
+        </p>
+      )}
       <p className="muted">UTC+7</p>
       <FilePicker
         label={t.project.addReference}

@@ -26,7 +26,7 @@ import { GalleryPanel } from '../features/booking/GalleryPanel';
 import { CompletionStatus } from '../features/booking/CompletionStatus';
 import { BookingCalendar } from '../features/booking/BookingCalendar';
 import { BookingTimeRange } from '../features/booking/BookingTimeRange';
-import { confirmedBookings } from '../features/booking/booking-schedule';
+import { confirmedBookings, SHOOT_TIME_ZONE } from '../features/booking/booking-schedule';
 
 export function BookingsPage() {
   const t = useStrings();
@@ -235,7 +235,7 @@ function BriefPanel({ workspace: w }: { workspace: Workspace }) {
         <section className="panel">
           <h2>{t.booking.proposeBrief}</h2>
           <BriefEditor
-            booking
+            booking={w.booking}
             key={latest?.id ?? w.booking.id}
             initial={{
               ...baseline,
@@ -296,12 +296,13 @@ function BriefRequirements({
       {scope.crew ? <p>{scope.crew}</p> : null}
       {scope.highlightsDueAt && (
         <p>
-          {t.workspaceUi.highlightsDue} · {dateTime(scope.highlightsDueAt)}
+          {t.workspaceUi.highlightsDue} ·{' '}
+          {dateTime(scope.highlightsDueAt, undefined, SHOOT_TIME_ZONE)}
         </p>
       )}
       {scope.deliveryDueAt && (
         <p>
-          {t.workspaceUi.deliveryDue} · {dateTime(scope.deliveryDueAt)}
+          {t.workspaceUi.deliveryDue} · {dateTime(scope.deliveryDueAt, undefined, SHOOT_TIME_ZONE)}
         </p>
       )}
       {scope.notes ? <p>{scope.notes}</p> : null}

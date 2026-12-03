@@ -37,6 +37,17 @@ export function findProfile(tx: Transaction, userId: string) {
   return tx.optional<Profile>(PROFILE_SQL, [userId]);
 }
 
+export async function findProfileByVerifiedEmail(tx: Transaction, email: string) {
+  const matches = await tx.rows<{ userId: string; userName: string; displayName: string }>(
+    `select p.id as user_id, p.user_name, p.display_name
+     from auth.users u join profiles p on p.id = u.id
+     where lower(u.email) = $1 and u.email_confirmed_at is not null
+     limit 2`,
+    [email],
+  );
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
 export async function updateAvatar(tx: Transaction, userId: string, avatarPath: string | null) {
   return Boolean(
     await tx.optional<{ id: string }>(

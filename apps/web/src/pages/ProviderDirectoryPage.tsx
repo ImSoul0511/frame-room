@@ -3,12 +3,13 @@ import { SearchPagination } from '../features/catalog/SearchPagination';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useInfiniteQuery } from '@tanstack/react-query';
-import { genres, type Provider } from '@frameroom/shared';
+import { genres, maxEmailLength, type Provider } from '@frameroom/shared';
 import { api } from '../lib/api';
 import { useStrings } from '../lib/i18n';
-import { Action, Field, QueryState, Select } from '../components/ui';
+import { Action, QueryState, Select } from '../components/ui';
 import { ProviderCard } from '../features/catalog/ProviderCard';
 import { ProvinceSelect } from '../features/catalog/ProvinceSelect';
+import { ProviderLookup } from '../features/catalog/ProviderLookup';
 
 export function ProviderDirectoryPage({ type }: { type: 'photographer' | 'studio' }) {
   const [params] = useSearchParams();
@@ -60,7 +61,7 @@ function ProviderDirectory({ type }: { type: 'photographer' | 'studio' }) {
           event.preventDefault();
           const next = new URLSearchParams(params);
           for (const [key, value] of [
-            ['q', draftQuery.trim().slice(0, 100)],
+            ['q', draftQuery.trim().slice(0, maxEmailLength)],
             ['city', draftCity],
             ['genre', draftGenre],
           ]) {
@@ -71,11 +72,11 @@ function ProviderDirectory({ type }: { type: 'photographer' | 'studio' }) {
         }}
       >
         <div className="directory-search-field">
-          <Field
-            label={t.discovery.userSearch}
+          <ProviderLookup
+            providerType={type}
+            label={t.discovery.searchNames}
             value={draftQuery}
             onChange={setDraftQuery}
-            placeholder={t.discovery.searchPhotographersPlaceholder}
           />
         </div>
         <ProvinceSelect value={draftCity} onChange={setDraftCity} />

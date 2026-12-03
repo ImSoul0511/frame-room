@@ -2,7 +2,9 @@ import {
   artifactSchema,
   idSchema,
   projectInputSchema,
+  projectMemberCandidateSchema,
   projectMemberInputSchema,
+  projectMemberSearchInputSchema,
   projectMemberSchema,
   projectPatchSchema,
   projectSchema,
@@ -17,6 +19,7 @@ import {
   addProjectMember,
   listProjectMembers,
   removeProjectMember,
+  searchProjectMemberCandidates,
 } from '../services/project-members.js';
 
 export const projectsModule: ApiModule = {
@@ -36,14 +39,27 @@ export const projectsModule: ApiModule = {
     defineRoute(app, deps, {
       method: 'POST',
       url: '/v1/creative-projects/:id/members',
-      summary: 'Add an existing user to an owned project by username.',
+      summary: 'Add an existing user to an owned project by ID, username or verified email.',
       access: 'verified',
       params,
       body: projectMemberInputSchema,
       response: projectMemberSchema,
       errors: [409],
       handler: ({ actor, params, body, transaction }) =>
-        transaction((tx) => addProjectMember(tx, actor.id, params.id, body.userName)),
+        transaction((tx) => addProjectMember(tx, actor.id, params.id, body)),
+    });
+    defineRoute(app, deps, {
+      method: 'POST',
+      url: '/v1/creative-projects/:id/member-candidates',
+      summary:
+        'Suggest eligible members by name, username or exact verified email to the project owner.',
+      access: 'verified',
+      params,
+      body: projectMemberSearchInputSchema,
+      status: 200,
+      response: z.array(projectMemberCandidateSchema),
+      handler: ({ actor, params, body, transaction }) =>
+        transaction((tx) => searchProjectMemberCandidates(tx, actor.id, params.id, body.term)),
     });
     defineRoute(app, deps, {
       method: 'DELETE',

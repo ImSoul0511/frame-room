@@ -1,6 +1,11 @@
 import { createClient, type PostgrestError } from '@supabase/supabase-js';
 import { z } from 'zod';
-import { profileSchema, ownPhotographerSchema, type Profile } from '@frameroom/shared';
+import {
+  lookupEmailSchema,
+  profileSchema,
+  ownPhotographerSchema,
+  type Profile,
+} from '@frameroom/shared';
 
 import type { ApiEnv } from '../config/env.js';
 import { ApiError } from '../lib/errors.js';
@@ -18,6 +23,8 @@ import {
   providerDetailSchema,
   portfolioDetailSchema,
   publicPortfolioSchema,
+  serviceAddOnSchema,
+  serviceDetailSchema,
   tagSchema,
 } from '../schemas/catalog.js';
 import { buildPublicPortfolioImageUrl, singleDisplayNameMatch } from './catalog.js';
@@ -60,6 +67,32 @@ export function createCloudCatalog(env: ApiEnv) {
     return createClient(env.SUPABASE_URL!, env.SUPABASE_SERVICE_ROLE_KEY, options);
   };
 
+  async function publicService(id: string) {
+    const { data, error } = await publicClient
+      .from('services')
+      .select('*')
+      .eq('id', id)
+      .eq('is_active', true)
+      .is('deleted_at', null)
+      .maybeSingle();
+    check(error);
+    if (!data) throw new ApiError(404, 'NOT_FOUND', 'service_not_found');
+    return data;
+  }
+
+  async function publicServiceAddOns(id: string) {
+    const { data, error } = await publicClient
+      .from('service_add_ons')
+      .select('*')
+      .eq('service_id', id)
+      .eq('is_active', true)
+      .is('deleted_at', null)
+      .order('name')
+      .order('id');
+    check(error);
+    return z.array(serviceAddOnSchema).parse(normalizeRow(data ?? []));
+  }
+
   function presentPortfolio(row: unknown, ownerName?: string) {
     const { portfolioImages, photographers, studios, ...portfolio } = portfolioPreviewSchema.parse(
       normalizeRow(row),
@@ -82,7 +115,7 @@ export function createCloudCatalog(env: ApiEnv) {
     };
   }
 
-  const list = async (query: ExploreQuery | ProviderListQuery, type?: string) => {
+  const list = async (query: ExploreQuery | ProviderListQuery, type?: Provider['type']) => {
     let request = publicClient.from('providers').select('*');
     if (type) request = request.eq('type', type);
     if (query.genre) request = request.contains('genres', [query.genre]);
@@ -94,7 +127,25 @@ export function createCloudCatalog(env: ApiEnv) {
           : request.or(names.map((name) => `city.ilike.${name}`).join(','));
     }
     if (query.district) request = request.ilike('district', query.district);
-    if ('q' in query && query.q) {
+    const email = lookupEmailSchema.safeParse(query.q);
+    if (email.success) {
+      const pattern = email.data.replace(/_/g, '\\_');
+      const types = type ? [type] : (['photographer', 'studio'] as const);
+      const matches = await Promise.all(
+        types.map((kind) => {
+          const contact = publicClient
+            .from(kind === 'photographer' ? 'photographers' : 'studios')
+            .select('id')
+            .eq('is_hidden', false)
+            .ilike('contact_email', pattern);
+          return kind === 'studio' ? contact.is('deleted_at', null) : contact;
+        }),
+      );
+      for (const result of matches) check(result.error);
+      const ids = matches.flatMap(({ data }) => (data ?? []).map(({ id }) => id));
+      if (!ids.length) return [];
+      request = request.in('id', ids);
+    } else if (query.q) {
       const keyword = query.q.replace(/[\\%_]/g, '\\$&');
       const matches = await Promise.all(
         ['display_name', 'user_name', 'photographers.display_name'].map((column) =>
@@ -539,6 +590,80 @@ export function createCloudCatalog(env: ApiEnv) {
           authorName: '',
         })),
       });
+    },
+    async service(id: string) {
+      const service = await publicService(id);
+      const ownerId = service.photographer_id ?? service.studio_id;
+      const owner = service.photographer_id ? 'photographer_id' : 'studio_id';
+      const [provider, albums, addOns] = await Promise.all([
+        service.photographer_id
+          ? publicClient
+              .from('photographers')
+              .select('id,display_name,profiles(user_name)')
+              .eq('id', ownerId)
+              .maybeSingle()
+          : publicClient
+              .from('studios')
+              .select('id,display_name:name')
+              .eq('id', ownerId)
+              .maybeSingle(),
+        publicClient
+          .from('portfolios')
+          .select(
+            'id,title,description,service_portfolios!inner(service_id),portfolio_images(id,caption,storage_path)',
+          )
+          .eq('service_portfolios.service_id', id)
+          .eq(owner, ownerId)
+          .eq('status', 'published')
+          .is('deleted_at', null)
+          .eq('portfolio_images.is_hidden', false)
+          .order('published_at', { ascending: false, nullsFirst: false })
+          .order('created_at', { ascending: false })
+          .order('id')
+          .order('sort_order', { referencedTable: 'portfolio_images' })
+          .order('created_at', { referencedTable: 'portfolio_images' })
+          .order('id', { referencedTable: 'portfolio_images' })
+          .limit(4, { referencedTable: 'portfolio_images' }),
+        publicServiceAddOns(id),
+      ]);
+      check(provider.error);
+      check(albums.error);
+      if (!provider.data) throw new ApiError(404, 'NOT_FOUND', 'service_not_found');
+      const identity = z
+        .object({
+          id: z.string(),
+          display_name: z.string(),
+          profiles: z.object({ user_name: z.string().nullish() }).nullish(),
+        })
+        .parse(provider.data);
+      return serviceDetailSchema.parse({
+        service: normalizeRow(service),
+        provider: {
+          id: identity.id,
+          type: service.owner_type,
+          displayName: identity.display_name,
+          userName: identity.profiles?.user_name ?? null,
+        },
+        portfolios: (albums.data ?? []).map((album) => ({
+          id: album.id,
+          title: album.title,
+          description: album.description,
+          previews: album.portfolio_images.map((photo) => ({
+            id: photo.id,
+            caption: photo.caption,
+            url: buildPublicPortfolioImageUrl(
+              env.SUPABASE_URL,
+              photo.storage_path,
+              env.API_PUBLIC_ORIGIN,
+            ),
+          })),
+        })),
+        addOns,
+      });
+    },
+    async serviceAddOns(id: string) {
+      await publicService(id);
+      return publicServiceAddOns(id);
     },
     async publicImageExists(path: string) {
       const { data, error } = await publicClient

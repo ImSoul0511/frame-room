@@ -19,6 +19,11 @@ export function MessageBubble({
   avatarPath?: string | null;
 }) {
   const t = useStrings();
+  const serviceLink =
+    message.type === 'text'
+      ? message.text.match(/\n(\/services\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i)
+      : null;
+  const text = serviceLink ? message.text.slice(0, serviceLink.index) : message.text;
   if (message.type === 'system' && !message.bookingId) {
     return (
       <article className="messenger-system-message">
@@ -41,12 +46,15 @@ export function MessageBubble({
         </div>
         <div className="messenger-bubble">
           {message.type === 'system' ? <small>{t.messaging.bookingUpdate}</small> : null}
-          {message.text ? (
+          {text ? (
             <p>
               {message.type === 'system'
-                ? (t.statuses[message.text as keyof typeof t.statuses] ?? message.text)
-                : message.text}
+                ? (t.statuses[text as keyof typeof t.statuses] ?? text)
+                : text}
             </p>
+          ) : null}
+          {serviceLink && !pendingStatus ? (
+            <Link to={serviceLink[1]}>{t.messaging.viewService}</Link>
           ) : null}
           {message.bookingId ? (
             <Link to={`/bookings/${message.bookingId}`}>{t.booking.title}</Link>

@@ -1,6 +1,12 @@
-import type { ProjectMember } from '@frameroom/shared';
+import {
+  lookupEmailSchema,
+  type ProjectMember,
+  type ProjectMemberCandidate,
+  type ProjectMemberInput,
+} from '@frameroom/shared';
 import type { Transaction } from '../repositories/database.js';
 import { findProject } from '../repositories/projects.js';
+import { findProfileByVerifiedEmail } from '../repositories/profiles.js';
 import { requireCondition } from '../lib/errors.js';
 
 export async function listProjectMembers(tx: Transaction, projectId: string) {
@@ -22,14 +28,16 @@ export async function addProjectMember(
   tx: Transaction,
   actorId: string,
   projectId: string,
-  userName: string,
+  input: ProjectMemberInput,
 ) {
   const project = await findProject(tx, projectId, true);
   requireCondition(project.ownerId === actorId, 403, 'project_owner_required');
-  const profile = await tx.optional<Omit<ProjectMember, 'role'>>(
-    'select id as user_id,user_name,display_name from profiles where lower(user_name)=lower($1)',
-    [userName],
-  );
+  const profile = input.email
+    ? await findProfileByVerifiedEmail(tx, input.email)
+    : await tx.optional<Omit<ProjectMember, 'role'>>(
+        `select id as user_id,user_name,display_name from profiles where ${input.userId ? 'id = $1' : 'lower(user_name) = lower($1)'}`,
+        [input.userId ?? input.userName],
+      );
   requireCondition(profile, 404, 'project_member_not_found');
   requireCondition(profile.userId !== project.ownerId, 409, 'project_owner_protected');
   await tx.execute(
@@ -37,6 +45,32 @@ export async function addProjectMember(
     [projectId, profile.userId],
   );
   return { ...profile, role: 'member' as const };
+}
+
+export async function searchProjectMemberCandidates(
+  tx: Transaction,
+  actorId: string,
+  projectId: string,
+  term: string,
+) {
+  const project = await findProject(tx, projectId);
+  requireCondition(project.ownerId === actorId, 403, 'project_owner_required');
+
+  const email = lookupEmailSchema.safeParse(term);
+  if (term.includes('@') && !email.success) return [];
+  const account = email.success ? await findProfileByVerifiedEmail(tx, email.data) : undefined;
+  if (email.success && !account) return [];
+
+  return tx.rows<ProjectMemberCandidate>(
+    `select p.id as user_id, p.user_name, p.display_name, p.avatar_path
+     from profiles p
+     where p.id <> $2 and not exists (
+       select 1 from project_members m where m.project_id = $1 and m.user_id = p.id
+     ) and ${account ? 'p.id = $3' : '(strpos(lower(p.user_name), lower($3)) > 0 or strpos(lower(p.display_name), lower($3)) > 0)'}
+     order by ${account ? '' : '(lower(p.user_name) = lower($3)) desc,'} p.display_name, p.id
+     limit 8`,
+    [projectId, actorId, account?.userId ?? term],
+  );
 }
 
 export async function removeProjectMember(

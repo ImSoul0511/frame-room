@@ -2,12 +2,13 @@ import { SearchPagination } from '../features/catalog/SearchPagination';
 import { useState } from 'react';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
-import { genres } from '@frameroom/shared';
+import { genres, maxEmailLength } from '@frameroom/shared';
 import { Action, Field, QueryState, Select } from '../components/ui';
 import { PhotoDiscoveryGrid, type DiscoveryPhoto } from '../features/catalog/PhotoDiscoveryGrid';
 import { TagFilterDialog } from '../features/catalog/TagFilterDialog';
 import { ProviderCard } from '../features/catalog/ProviderCard';
 import { ProvinceSelect } from '../features/catalog/ProvinceSelect';
+import { ProviderLookup } from '../features/catalog/ProviderLookup';
 import { api } from '../lib/api';
 import { useApi } from '../lib/hooks';
 import { useStrings } from '../lib/i18n';
@@ -124,45 +125,56 @@ function DiscoverySearch() {
         <aside className="discovery-sidebar">
           <div className="discovery-sidebar-header">
             <h2>{t.discovery.searchResults}</h2>
-            <form
-              className="discovery-sidebar-search"
-              role="search"
-              aria-label={t.discovery.userSearch}
-              onSubmit={(event) => {
-                event.preventDefault();
-                const next = new URLSearchParams(params);
-                const value = draftQuery.trim();
-                if (value) next.set('q', value);
-                else next.delete('q');
-                setParams(next);
-              }}
+            <ProviderLookup
+              label={t.discovery.userSearch}
+              value={draftQuery}
+              onChange={setDraftQuery}
+              enabled={mode === 'photographers'}
+              maxLength={mode === 'style' ? 100 : maxEmailLength}
             >
-              <label className="sr-only" htmlFor="discovery-sidebar-query">
-                {t.discovery.userSearch}
-              </label>
-              <input
-                id="discovery-sidebar-query"
-                type="search"
-                value={draftQuery}
-                onChange={(event) => setDraftQuery(event.target.value)}
-                maxLength={100}
-                placeholder={mode === 'style' ? t.discovery.searchStyles : t.discovery.searchNames}
-              />
-              <button type="submit" aria-label={t.discovery.userSearch}>
-                <svg
-                  viewBox="0 0 24 24"
-                  width="19"
-                  height="19"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.7"
-                  aria-hidden="true"
+              {({ onChange, ...input }) => (
+                <form
+                  className="discovery-sidebar-search"
+                  role="search"
+                  aria-label={t.discovery.userSearch}
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    const next = new URLSearchParams(params);
+                    const value = draftQuery.trim();
+                    if (value) next.set('q', value);
+                    else next.delete('q');
+                    setParams(next);
+                  }}
                 >
-                  <circle cx="10.5" cy="10.5" r="6.5" />
-                  <path d="m16 16 5 5" />
-                </svg>
-              </button>
-            </form>
+                  <label className="sr-only" htmlFor="discovery-sidebar-query">
+                    {t.discovery.userSearch}
+                  </label>
+                  <input
+                    {...input}
+                    id="discovery-sidebar-query"
+                    type="search"
+                    onChange={(event) => onChange(event.target.value)}
+                    placeholder={
+                      mode === 'style' ? t.discovery.searchStyles : t.discovery.searchNames
+                    }
+                  />
+                  <button type="submit" aria-label={t.discovery.userSearch}>
+                    <svg
+                      viewBox="0 0 24 24"
+                      width="19"
+                      height="19"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.7"
+                      aria-hidden="true"
+                    >
+                      <circle cx="10.5" cy="10.5" r="6.5" />
+                      <path d="m16 16 5 5" />
+                    </svg>
+                  </button>
+                </form>
+              )}
+            </ProviderLookup>
           </div>
           <nav className="discovery-tabs" aria-label={t.discovery.resultType}>
             <button

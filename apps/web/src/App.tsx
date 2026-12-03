@@ -79,6 +79,9 @@ const PortfolioCreatePage = lazy(() =>
 const ServiceEditPage = lazy(() =>
   import('./pages/ServiceEditPage').then((m) => ({ default: m.ServiceEditPage })),
 );
+const ServiceDetailPage = lazy(() =>
+  import('./pages/ServiceDetailPage').then((m) => ({ default: m.ServiceDetailPage })),
+);
 const PortfolioDetailPage = lazy(() =>
   import('./pages/PortfolioPage').then((m) => ({ default: m.PortfolioDetailPage })),
 );
@@ -141,6 +144,7 @@ export function App() {
                   <Route path="/reset-password" element={<AuthPage recovery />} />
                   <Route path="/onboarding" element={<OnboardingPage />} />
                   <Route path="/providers/:type/:id" element={<ProviderPage />} />
+                  <Route path="/services/:id" element={<ServiceDetailPage />} />
                   <Route path="/portfolios/:id" element={<PortfolioDetailPage />} />
                   <Route path="/portfolios/:id/photos/:photoId" element={<PhotoDetailPage />} />
                   <Route

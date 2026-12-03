@@ -130,6 +130,7 @@ export function Area({
       onChange={onChange}
       placeholder={placeholder}
       isRequired={required}
+      containerClassName={required ? 'fr-required-field' : undefined}
       status={error ? { type: 'error', message: error } : undefined}
     />
   );
@@ -173,7 +174,7 @@ export function Select({
     ];
   });
   return (
-    <div className="fr-selector-field">
+    <div className={`fr-selector-field${required ? ' fr-required-field' : ''}`}>
       <Selector
         ref={trigger}
         label={label}
@@ -208,14 +209,16 @@ export function NumberField({
   label,
   value,
   onChange,
+  onClear,
   min = 0,
   max,
   required = false,
   error,
 }: {
   label: string;
-  value: number;
+  value: number | '';
   onChange: (v: number) => void;
+  onClear?: () => void;
   min?: number;
   max?: number;
   required?: boolean;
@@ -241,7 +244,10 @@ export function NumberField({
         max={max}
         required={required}
         value={value}
-        onChange={(e) => onChange(e.target.valueAsNumber || 0)}
+        onChange={(e) => {
+          if (e.target.value === '' && onClear) onClear();
+          else onChange(e.target.valueAsNumber || 0);
+        }}
         aria-invalid={error ? true : undefined}
         aria-describedby={error ? `${id}-error` : undefined}
       />
@@ -257,12 +263,12 @@ export function DateField({
   label,
   value,
   onChange,
-  required = true,
+  required = Boolean(onChange),
   error,
 }: {
   label: string;
   value: string;
-  onChange: (v: string) => void;
+  onChange?: (v: string) => void;
   required?: boolean;
   error?: string;
 }) {
@@ -284,7 +290,8 @@ export function DateField({
         aria-label={label}
         required={required}
         value={value}
-        onChange={(e) => onChange(e.target.value)}
+        readOnly={!onChange}
+        onChange={onChange ? (e) => onChange(e.target.value) : undefined}
         aria-invalid={error ? true : undefined}
         aria-describedby={error ? `${id}-error` : undefined}
       />

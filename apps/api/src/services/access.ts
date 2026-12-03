@@ -23,7 +23,10 @@ export async function project(tx: Transaction, id: string, lock = false) {
 }
 export async function booking(tx: Transaction, id: string, lock = false) {
   await access(tx, 'booking', id);
-  return tx.one<Booking>('select * from bookings where id=$1' + (lock ? ' for update' : ''), [id]);
+  return tx.one<Booking & { serviceSnapshot?: unknown }>(
+    'select * from bookings where id=$1' + (lock ? ' for update' : ''),
+    [id],
+  );
 }
 export async function manageProvider(
   tx: Transaction,

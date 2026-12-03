@@ -53,7 +53,9 @@ test('language names stay complete and search focus shows only the caret', async
   const popupBounds = await page.locator('.astryx-selector-popup').boundingBox();
   expect(popupBounds!.y).toBeGreaterThanOrEqual(controlBounds!.y + controlBounds!.height - 1);
   await page.keyboard.press('Escape');
-  const input = page.getByRole('searchbox', { name: 'Search photographers or styles' });
+  const input = page.getByRole('combobox', {
+    name: 'Search photographers by name, contact email or style',
+  });
   await input.click();
   await expect(input).toBeFocused();
   expect(
@@ -70,6 +72,57 @@ test('language names stay complete and search focus shows only the caret', async
   await page.setViewportSize({ width: 375, height: 900 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
   await page.screenshot({ path: '.artifacts/header-language-mobile.png', animations: 'disabled' });
+});
+
+test('header email search opens provider results from the style tab', async ({ page }) => {
+  await page.route('**/v1/**', (route) => route.fulfill({ json: { data: [] } }));
+  await page.goto('/explore?mode=style&tag=soft');
+  const email = 'hello+portrait@example.test';
+  const request = page.waitForRequest((request) => {
+    const url = new URL(request.url());
+    return url.pathname === '/v1/explore' && url.searchParams.get('q') === email;
+  });
+  const search = page.locator('#user-search');
+  await search.fill(email);
+  await search.press('Enter');
+  await request;
+  expect(new URL(page.url()).searchParams.has('mode')).toBe(false);
+});
+
+test('header suggests an account by contact email before submitting the search', async ({
+  page,
+}) => {
+  const email = 'linh@example.test';
+  const provider = {
+    id: '11111111-1111-4111-8111-111111111111',
+    type: 'photographer',
+    displayName: 'Linh Photo',
+    userName: 'linh',
+    genres: [],
+    styles: [],
+  };
+  await page.route('**/v1/**', (route) => {
+    const url = new URL(route.request().url());
+    const data =
+      url.pathname === '/v1/photographers' && url.searchParams.get('q') === email
+        ? [provider]
+        : url.pathname.endsWith('/by-username')
+          ? { provider, userName: 'linh', portfolios: [], services: [], reviews: [] }
+          : [];
+    return route.fulfill({ json: { data } });
+  });
+  await page.setViewportSize({ width: 375, height: 900 });
+  await page.goto('/home');
+  const input = page.locator('#user-search');
+  await input.fill(email);
+  const suggestion = page.getByRole('option', { name: /Linh Photo/ });
+  await expect(suggestion).toBeVisible();
+  await input.press('Escape');
+  await expect(suggestion).toHaveCount(0);
+  await expect(input).toHaveValue(email);
+  await input.press('ArrowDown');
+  await suggestion.click();
+  await expect(page).toHaveURL(/\/providers\/photographer\/linh$/);
 });
 
 test('avatar opens profile, keeps settings inside it and signs out', async ({ page }) => {

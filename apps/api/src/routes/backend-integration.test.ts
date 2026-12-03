@@ -14,9 +14,9 @@ const db: Database = {
   close: async () => {},
 };
 const apps: ReturnType<typeof buildApp>[] = [];
-function app(config: Record<string, string> = {}) {
+function app(config: Record<string, string> = {}, database = db) {
   const instance = buildApp(envSchema.parse({ LOG_LEVEL: 'silent', ...config }), {
-    db,
+    db: database,
     authenticate: async (header) => {
       if (!header) throw new ApiError(401, 'UNAUTHORIZED', 'authentication_required');
       return { id: actor, isVerified: true };
@@ -31,6 +31,29 @@ afterEach(async () => {
 });
 const headers = { authorization: 'Bearer test' };
 describe('catalog discovery routes', () => {
+  it('matches a complete provider contact email in public catalog queries', async () => {
+    const rows = vi.fn().mockResolvedValue([]);
+    const instance = app(
+      {},
+      { ...db, run: async (_id, action) => action({ rows } as unknown as Transaction) },
+    );
+    const email = 'Minh_Lens@Example.Test';
+    for (const route of ['explore', 'photographers', 'studios']) {
+      const response = await instance.inject({
+        url: `/v1/${route}?${new URLSearchParams({ q: email })}`,
+      });
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toEqual({ data: [] });
+    }
+    expect(rows).toHaveBeenCalledTimes(3);
+    for (const [sql, values] of rows.mock.calls) {
+      expect(sql).toContain('lower(ph.contact_email) = lower(');
+      expect(sql).toContain('lower(st.contact_email) = lower(');
+      expect(sql).not.toContain('auth.users');
+      expect(values).toContain(email);
+    }
+  });
+
   it('rejects retired AI search operations and keeps catalog and project routes available', async () => {
     const instance = app({ AI_GATEWAY_API_KEY: 'test-key' });
     for (const url of ['/v1/search', '/v1/portfolio-images/' + projectId + '/index']) {

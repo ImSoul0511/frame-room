@@ -1,14 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import type { PrivateQuote } from '@frameroom/shared';
-import { Action, Modal, QueryState } from '../../components/ui';
-import { ServiceForm } from '../catalog/ProviderForms';
 import { UserAvatar } from '../../components/UserAvatar';
-import { api, currency, post, RequestError, supabase, upload } from '../../lib/api';
+import { api, post, RequestError, supabase, upload } from '../../lib/api';
 import { useApi, useTask } from '../../lib/hooks';
 import { useStrings } from '../../lib/i18n';
 import { isOptimisticId } from '../../lib/optimistic-cache';
+import { ConversationActions } from './ConversationActions';
 import { ConversationHistory } from './ConversationHistory';
 import { MessageComposer } from './MessageComposer';
 import { markConversationSeen } from './readState';
@@ -31,7 +30,8 @@ export function ConversationThread({
   const client = useQueryClient();
   const id = conversation.id;
   const isRoom = Boolean(conversation.bookingId);
-  const [showQuoteForm, setShowQuoteForm] = useState(false);
+  const [showActions, setShowActions] = useState(false);
+  const actionsButton = useRef<HTMLButtonElement>(null);
   const quotePath = `/v1/conversations/${id}/quotes`;
   const quotes = useApi<PrivateQuote[]>(quotePath, !isRoom, 10000);
   const queryKey = ['conversation', userId, isRoom ? 'room' : 'direct', id];
@@ -117,6 +117,14 @@ export function ConversationThread({
     updateDraft({ storagePath: result.storagePath });
   });
   const isClient = conversation.clientId === userId;
+  const latestQuote = quotes.data?.[0];
+  const hasQuote =
+    isClient && latestQuote && !latestQuote.bookingId && !isOptimisticId(latestQuote.id);
+  const actionsLabel = hasQuote
+    ? t.messaging.quoteAvailable
+    : isClient
+      ? t.workspaceUi.bookQuote
+      : t.messaging.providerActions;
   const peerName = isClient ? conversation.providerName : conversation.clientName;
   const peerAvatarPath = isClient ? conversation.providerAvatarPath : conversation.clientAvatarPath;
   const provider = conversation.studioId
@@ -202,60 +210,6 @@ export function ConversationThread({
           {connected ? t.messaging.liveUpdates : t.discovery.messageUpdatesDelayed}
         </span>
       </header>
-      {!isRoom && (
-        <details className="messenger-quote-panel" open={quotes.data?.length ? true : undefined}>
-          <summary>{t.workspaceUi.quote}</summary>
-          <QueryState query={quotes} />
-          {quotes.data?.map((quote, index) => (
-            <div key={quote.id} className="row between wrap">
-              <p>
-                <strong>{quote.terms.name}</strong> · {quote.terms.quantity} ×{' '}
-                {currency(quote.terms.price)}
-              </p>
-              {quote.bookingId ? (
-                <Link to={`/bookings/${quote.bookingId}`}>{t.booking.title}</Link>
-              ) : index === 0 && isClient ? (
-                <Link
-                  to={`/bookings/new?conversation=${id}&quote=${quote.id}`}
-                  aria-disabled={isOptimisticId(quote.id)}
-                  tabIndex={isOptimisticId(quote.id) ? -1 : undefined}
-                >
-                  {t.workspaceUi.bookQuote}
-                </Link>
-              ) : index > 0 ? (
-                <span className="muted">{t.workspaceUi.previousQuotes}</span>
-              ) : null}
-            </div>
-          ))}
-          {!isClient && (
-            <Action secondary onClick={() => setShowQuoteForm(true)}>
-              {t.workspaceUi.quote}
-            </Action>
-          )}
-          {isClient && !quotes.data?.length && (
-            <Link
-              to={`/bookings/new?${new URLSearchParams({
-                providerType: conversation.studioId ? 'studio' : 'photographer',
-                providerId: conversation.studioId ?? conversation.photographerId ?? '',
-              })}`}
-            >
-              {t.workspaceUi.bookQuote}
-            </Link>
-          )}
-        </details>
-      )}
-      {showQuoteForm && (
-        <Modal title={t.workspaceUi.quote} onClose={() => setShowQuoteForm(false)}>
-          <ServiceForm
-            onQuote={async (terms) => {
-              await post(quotePath, terms);
-              await quotes.refetch();
-              setShowQuoteForm(false);
-            }}
-          />
-        </Modal>
-      )}
-
       <ConversationHistory
         query={messages}
         items={items}
@@ -279,12 +233,43 @@ export function ConversationThread({
           isSending={send.isPending}
           isUploading={file.isPending}
           error={(confirmed ? null : send.error) ?? file.error}
+          quickAction={
+            !isRoom && (
+              <button
+                ref={actionsButton}
+                className="messenger-quick-action"
+                type="button"
+                aria-label={actionsLabel}
+                aria-haspopup="dialog"
+                title={actionsLabel}
+                onClick={() => setShowActions(true)}
+              >
+                <span aria-hidden="true">+</span>
+                {hasQuote && <span className="messenger-quote-dot" aria-hidden="true" />}
+              </button>
+            )
+          }
           onTextChange={(value) => updateDraft({ text: value })}
           onRemoveAttachment={() => updateDraft({ storagePath: null })}
           onFile={(image) => file.mutate(image)}
           onSubmit={() => {
             if (!send.isPending && !file.isPending && (text.trim() || attachment))
               send.mutate({ submissionId, text, storagePath: attachment });
+          }}
+        />
+      )}
+      {showActions && (
+        <ConversationActions
+          conversation={conversation}
+          isClient={isClient}
+          quotes={quotes}
+          onClose={() => {
+            setShowActions(false);
+            requestAnimationFrame(() => actionsButton.current?.focus());
+          }}
+          onRecommend={async (text, submissionId) => {
+            await post(path, { text, storagePath: null, submissionId }, submissionId);
+            await client.invalidateQueries({ queryKey });
           }}
         />
       )}

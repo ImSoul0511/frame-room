@@ -1,14 +1,22 @@
 import { useRef, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
+import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
 import {
+  catalogServiceInputSchema,
+  maxBookingDurationMinutes,
+  maxDeliveryDays,
+  quoteInputSchema,
   photographerInputSchema,
   profileInputSchema,
   serviceInputSchema,
+  type CatalogService,
   type OwnPhotographer,
   type Profile,
   type Service,
 } from '@frameroom/shared';
 import { patch, post, RequestError } from '../../lib/api';
+import { isOptimisticId } from '../../lib/optimistic-cache';
+import type { Portfolio } from '../../lib/types';
 import { GenreChoices } from './GenreChoices';
 import { useAuth } from '../../lib/auth';
 import { useApi, useTask } from '../../lib/hooks';
@@ -84,7 +92,7 @@ export function ServiceForm({
   onQuote,
 }: {
   studioId?: string;
-  initial?: Service;
+  initial?: CatalogService;
   onDone?: () => void;
   onQuote?: (input: import('@frameroom/shared').PrivateQuote['terms']) => Promise<unknown>;
 }) {
@@ -94,9 +102,20 @@ export function ServiceForm({
   const [genre, setGenre] = useState(initial?.genre ?? 'portrait');
   const [price, setPrice] = useState(initial?.price ?? 1500000);
   const [duration, setDuration] = useState(initial?.durationMinutes ?? 120);
+  const [deliveryDays, setDeliveryDays] = useState(initial?.deliveryDays ?? null);
+  const [highlightsDays, setHighlightsDays] = useState(initial?.highlightsDays ?? null);
+  const hasHighlights = ['event', 'yearbook'].includes(genre) || highlightsDays != null;
   const [photos, setPhotos] = useState(initial?.photoCount ?? 20);
   const [retouched, setRetouched] = useState(initial?.retouchedCount ?? 5);
   const [active, setActive] = useState(initial?.isActive ?? true);
+  const [selectedPortfolios, setSelectedPortfolios] = useState<string[]>();
+  const portfolios = useApi<Portfolio[]>('/v1/me/portfolios', !onQuote);
+  const eligiblePortfolios = portfolios.data?.filter(
+    (portfolio) =>
+      !isOptimisticId(portfolio.id) &&
+      (studioId ? portfolio.studioId === studioId : portfolio.ownerType === 'photographer'),
+  );
+  const portfolioIds = selectedPortfolios ?? initial?.portfolioIds ?? [];
   const [quota, setQuota] = useState(
     initial?.selectionQuota ?? Math.max(1, Math.min(200, initial?.retouchedCount ?? 5)),
   );
@@ -117,6 +136,8 @@ export function ServiceForm({
       genre,
       price,
       durationMinutes: duration,
+      deliveryDays,
+      highlightsDays,
       photoCount: photos,
       retouchedCount: retouched,
       isActive: active,
@@ -126,14 +147,21 @@ export function ServiceForm({
       proofingMode,
     });
     if (onQuote) {
-      await onQuote({ ...input, quantity });
-    } else if (initial) {
-      await patch(`/v1/services/${initial.id}`, input);
-    } else await post(studioId ? `/v1/studios/${studioId}/services` : '/v1/services', input);
-    onDone?.();
+      await onQuote(quoteInputSchema.parse({ ...input, quantity }));
+    } else {
+      const catalogInput = catalogServiceInputSchema.parse({
+        ...input,
+        portfolioIds: selectedPortfolios?.filter((id) =>
+          eligiblePortfolios?.some((portfolio) => portfolio.id === id),
+        ),
+      });
+      if (initial) await patch(`/v1/services/${initial.id}`, catalogInput);
+      else await post(studioId ? `/v1/studios/${studioId}/services` : '/v1/services', catalogInput);
+      setSelectedPortfolios(undefined);
+    }
   });
   return (
-    <Form onSubmit={() => task.mutate()}>
+    <Form onSubmit={() => task.mutate(undefined, { onSuccess: onDone })}>
       <Field label={t.studio.services} value={name} onChange={setName} required />
       <Area label={t.studio.description} value={description} onChange={setDescription} />
       <GenreSelect value={genre} onChange={(value) => setGenre(value as Service['genre'])} />
@@ -150,9 +178,14 @@ export function ServiceForm({
           ))}
         </Select>
         <NumberField label={t.studio.price} value={price} onChange={setPrice} />
-        {unit === 'hour' ? (
-          <NumberField label={t.studio.duration} value={duration} onChange={setDuration} min={15} />
-        ) : null}
+        <NumberField
+          label={unit === 'package' ? t.studio.duration : t.studio.durationPerUnit}
+          value={duration}
+          onChange={setDuration}
+          min={15}
+          max={maxBookingDurationMinutes}
+          required
+        />
         {onQuote ? (
           <NumberField
             label={t.workspaceUi.quantity}
@@ -164,6 +197,22 @@ export function ServiceForm({
         ) : null}
         <NumberField label={t.studio.photos} value={photos} onChange={setPhotos} />
         <NumberField label={t.studio.retouched} value={retouched} onChange={setRetouched} />
+        <NumberField
+          label={t.workspaceUi.deliveryDays}
+          value={deliveryDays ?? ''}
+          onChange={setDeliveryDays}
+          onClear={() => setDeliveryDays(null)}
+          max={maxDeliveryDays}
+        />
+        {hasHighlights && (
+          <NumberField
+            label={t.workspaceUi.highlightsDays}
+            value={highlightsDays ?? ''}
+            onChange={setHighlightsDays}
+            onClear={() => setHighlightsDays(null)}
+            max={deliveryDays ?? maxDeliveryDays}
+          />
+        )}
         <Select
           label={t.workspaceUi.proofingMode}
           value={proofingMode}
@@ -190,9 +239,39 @@ export function ServiceForm({
           <option value="false">{t.studio.inactive}</option>
         </Select>
       )}
+      {!onQuote && (
+        <fieldset className="service-portfolio-picker" disabled={task.isPending}>
+          <legend>{t.serviceUi.examples}</legend>
+          <p className="muted">{t.serviceUi.examplesHint}</p>
+          <QueryState
+            query={portfolios}
+            empty={eligiblePortfolios?.length === 0}
+            emptyMessage={t.serviceUi.noEligibleAlbums}
+          />
+          <div className="service-portfolio-options">
+            {eligiblePortfolios?.map((album) => (
+              <CheckboxInput
+                key={album.id}
+                label={album.title}
+                description={album.status === 'published' ? undefined : t.portfolio[album.status]}
+                size="sm"
+                width="100%"
+                value={portfolioIds.includes(album.id)}
+                onChange={(checked) =>
+                  setSelectedPortfolios(
+                    checked
+                      ? [...portfolioIds, album.id]
+                      : portfolioIds.filter((id) => id !== album.id),
+                  )
+                }
+              />
+            ))}
+          </div>
+        </fieldset>
+      )}
       <Feedback error={task.error} success={task.isSuccess && !onDone ? t.saved : null} />
       <Action type="submit" pending={task.isPending}>
-        {t.save}
+        {onQuote ? t.messaging.sendQuote : t.save}
       </Action>
     </Form>
   );

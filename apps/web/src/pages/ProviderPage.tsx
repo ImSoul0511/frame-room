@@ -120,10 +120,8 @@ export function ProviderPage() {
     if (service) query.set('service', service.id);
     const project = params.get('project');
     if (project) query.set('project', project);
-    if (slot) {
+    if (slot)
       query.set('start', new Date(Date.parse(slot.start) + 7 * 3600000).toISOString().slice(0, 16));
-      query.set('end', new Date(Date.parse(slot.end) + 7 * 3600000).toISOString().slice(0, 16));
-    }
     navigate(`/bookings/new?${query}`);
   };
   if (!validType) return <p>{t.notFound}</p>;

@@ -1,4 +1,5 @@
 import type { Transaction } from './database.js';
+import { lookupEmailSchema } from '@frameroom/shared';
 import { provinceNames } from '../lib/provinces.js';
 import type {
   ExploreProvider,
@@ -19,6 +20,7 @@ import type {
   Service,
   ServiceAddOn,
   ServiceAddOnInput,
+  ServiceDetail,
   ServiceInput,
   Studio,
   StudioInput,
@@ -94,6 +96,21 @@ const VISIBLE_PROVIDER_SQL = `(
   ))
 )`;
 
+function providerSearchCondition(term: string, parameter: number) {
+  const value = `lower($${parameter})`;
+  if (lookupEmailSchema.safeParse(term).success) {
+    return `((p.type = 'photographer' and exists (
+      select 1 from photographers ph where ph.id = p.id and lower(ph.contact_email) = ${value}
+    )) or (p.type = 'studio' and exists (
+      select 1 from studios st where st.id = p.id and lower(st.contact_email) = ${value}
+    )))`;
+  }
+  return `(strpos(lower(p.display_name), ${value}) > 0 or (p.type = 'photographer' and exists (
+    select 1 from photographers ph join profiles pr on pr.id = ph.user_id where ph.id = p.id
+      and (strpos(lower(pr.user_name), ${value}) > 0 or strpos(lower(pr.display_name), ${value}) > 0)
+  )))`;
+}
+
 /** Queries visible public providers for GET /v1/explore with filters, pagination, and cover image. */
 export async function discoverProviders(
   tx: Transaction,
@@ -122,12 +139,7 @@ export async function discoverProviders(
     params.push(query.ratingMin);
     conditions.push(`p.rating_avg >= $${params.length}`);
   }
-  if (query.q) {
-    params.push(query.q);
-    conditions.push(
-      `(strpos(lower(p.display_name), lower($${params.length})) > 0 or (p.type = 'photographer' and exists (select 1 from photographers ph join profiles pr on pr.id = ph.user_id where ph.id = p.id and (strpos(lower(pr.user_name), lower($${params.length})) > 0 or strpos(lower(pr.display_name), lower($${params.length})) > 0))))`,
-    );
-  }
+  if (query.q) conditions.push(providerSearchCondition(query.q, params.push(query.q)));
 
   const limitParam = params.push(query.pageSize);
   const offsetParam = params.push((query.page - 1) * query.pageSize);
@@ -180,12 +192,7 @@ export async function listProvidersByType(
     conditions.push(`lower(p.district) = lower($${params.length})`);
   }
 
-  if (query.q) {
-    params.push(query.q);
-    conditions.push(
-      `(strpos(lower(p.display_name), lower($${params.length})) > 0 or (p.type = 'photographer' and exists (select 1 from photographers ph join profiles pr on pr.id = ph.user_id where ph.id = p.id and (strpos(lower(pr.user_name), lower($${params.length})) > 0 or strpos(lower(pr.display_name), lower($${params.length})) > 0))))`,
-    );
-  }
+  if (query.q) conditions.push(providerSearchCondition(query.q, params.push(query.q)));
   if (query.priceMax !== undefined)
     conditions.push(`p.price_from <= $${params.push(query.priceMax)}`);
   if (query.ratingMin !== undefined)
@@ -274,6 +281,7 @@ export async function listActiveServicesByProvider(
   const rows = await tx.rows<Service>(
     `select id, name, description, genre, duration_minutes, price,
             photo_count, retouched_count, is_active, selection_quota, revision_limit, billing_unit, proofing_mode,
+            delivery_days, highlights_days,
             owner_type, photographer_id, studio_id
      from services
      where ${column} = $1 and is_active = true and deleted_at is null
@@ -340,6 +348,25 @@ export async function listTags(tx: Transaction): Promise<Tag[]> {
 }
 
 // ---------- 102b: Studios & Team ----------
+
+export function listInvitablePhotographers(
+  tx: Transaction,
+  studioId: string,
+  search: { term: string } | { userId: string },
+) {
+  const condition =
+    'userId' in search
+      ? 'p.user_id = $2'
+      : '(strpos(lower(p.display_name), lower($2)) > 0 or strpos(lower(pr.user_name), lower($2)) > 0)';
+  return tx.rows<{ id: string; displayName: string; userName: string }>(
+    `select p.id, p.display_name, pr.user_name from photographers p join profiles pr on pr.id = p.user_id
+     where not p.is_hidden and ${condition}
+       and not exists (select 1 from studio_members m where m.studio_id=$1 and m.user_id=p.user_id)
+       and not exists (select 1 from studio_invitations i where i.studio_id=$1 and i.photographer_id=p.id and i.status='pending')
+     order by p.display_name, p.id limit 30`,
+    [studioId, 'userId' in search ? search.userId : search.term],
+  );
+}
 
 /** Checks whether the caller is an active manager of a non-deleted studio. */
 export async function isStudioManager(
@@ -461,6 +488,56 @@ export async function listStudioTeam(
 
 // ---------- 102c: Services ----------
 
+export async function findActivePublicService(tx: Transaction, id: string) {
+  type PublicServiceRow = Service & { providerName: string; userName: string | null };
+  const row = await tx.optional<PublicServiceRow>(
+    `select s.*, coalesce(ph.display_name, st.name) as provider_name, pr.user_name
+     from services s
+     left join photographers ph on ph.id = s.photographer_id
+     left join profiles pr on pr.id = ph.user_id
+     left join studios st on st.id = s.studio_id
+     where s.id = $1 and s.is_active and s.deleted_at is null
+       and private.provider_visible(s.photographer_id, s.studio_id)`,
+    [id],
+  );
+  if (!row) return undefined;
+  const { providerName, userName, ...service } = row;
+  return {
+    service: coerceService(service),
+    provider: {
+      id: (service.photographerId ?? service.studioId)!,
+      type: service.ownerType,
+      displayName: providerName,
+      userName: userName ?? null,
+    },
+  };
+}
+
+export function listPublicServicePortfolios(tx: Transaction, serviceId: string) {
+  return tx.rows<ServiceDetail['portfolios'][number]>(
+    `select p.id, p.title, p.description, coalesce(photos.previews, '[]'::jsonb) as previews
+     from service_portfolios sp
+     join services s on s.id = sp.service_id
+     join portfolios p on p.id = sp.portfolio_id and p.owner_type = s.owner_type
+       and p.photographer_id is not distinct from s.photographer_id
+       and p.studio_id is not distinct from s.studio_id
+     left join lateral (
+       select jsonb_agg(jsonb_build_object('id', i.id, 'caption', i.caption, 'url', i.storage_path)
+                        order by i.sort_order, i.created_at, i.id) as previews
+       from (
+         select id, caption, storage_path, sort_order, created_at from portfolio_images
+         where portfolio_id = p.id and not is_hidden
+         order by sort_order, created_at, id limit 4
+       ) i
+     ) photos on true
+     where sp.service_id = $1 and p.status = 'published' and p.deleted_at is null
+       and s.is_active and s.deleted_at is null
+       and private.provider_visible(s.photographer_id, s.studio_id)
+     order by p.published_at desc nulls last, p.created_at desc, p.id`,
+    [serviceId],
+  );
+}
+
 export type ServiceOwnershipRow = {
   id: string;
   photographerId: string | null;
@@ -483,8 +560,12 @@ export async function listOwnedServices(tx: Transaction, userId: string): Promis
   const rows = await tx.rows<OwnedService>(
     `select s.id, s.name, s.description, s.genre, s.duration_minutes, s.price,
             s.photo_count, s.retouched_count, s.is_active, s.selection_quota, s.revision_limit, s.billing_unit, s.proofing_mode,
+            s.delivery_days, s.highlights_days,
             s.owner_type, s.photographer_id, s.studio_id,
-            s.created_at, s.updated_at
+            s.created_at, s.updated_at,
+            array(select sp.portfolio_id from service_portfolios sp
+                  join portfolios p on p.id = sp.portfolio_id and p.deleted_at is null
+                  where sp.service_id = s.id order by sp.portfolio_id) as portfolio_ids
      from services s
      where s.deleted_at is null
        and (
@@ -502,6 +583,27 @@ export async function listOwnedServices(tx: Transaction, userId: string): Promis
   return rows.map(coerceOwnedService);
 }
 
+export async function replaceServicePortfolios(
+  tx: Transaction,
+  serviceId: string,
+  portfolioIds: string[],
+): Promise<boolean> {
+  await tx.execute('delete from service_portfolios where service_id = $1', [serviceId]);
+  if (!portfolioIds.length) return true;
+  const inserted = await tx.rows<{ portfolioId: string }>(
+    `insert into service_portfolios (service_id, portfolio_id)
+     select s.id, p.id from services s
+     join portfolios p on p.id = any($2::uuid[]) and p.deleted_at is null
+       and p.owner_type = s.owner_type
+       and p.photographer_id is not distinct from s.photographer_id
+       and p.studio_id is not distinct from s.studio_id
+     where s.id = $1
+     returning portfolio_id`,
+    [serviceId, portfolioIds],
+  );
+  return inserted.length === portfolioIds.length;
+}
+
 /** Inserts a new personal photographer service. */
 export async function insertPersonalService(
   tx: Transaction,
@@ -511,11 +613,13 @@ export async function insertPersonalService(
   const row = await tx.one<OwnedService>(
     `insert into services (
        owner_type, photographer_id, studio_id, name, description, genre,
-       duration_minutes, price, photo_count, retouched_count, is_active, selection_quota, revision_limit, billing_unit, proofing_mode
+       duration_minutes, price, photo_count, retouched_count, is_active, selection_quota, revision_limit, billing_unit, proofing_mode,
+       delivery_days, highlights_days
      )
-     values ('photographer', $1, null, $2, $3, $4::genre, $5, $6, $7, $8, $9, $10, $11, coalesce($12,'package'), $13)
+     values ('photographer', $1, null, $2, $3, $4::genre, $5, $6, $7, $8, $9, $10, $11, coalesce($12,'package'), $13, $14, $15)
      returning id, name, description, genre, duration_minutes, price,
                photo_count, retouched_count, is_active, selection_quota, revision_limit, billing_unit, proofing_mode,
+               delivery_days, highlights_days,
                owner_type, photographer_id, studio_id,
                created_at, updated_at`,
     [
@@ -532,6 +636,8 @@ export async function insertPersonalService(
       input.revisionLimit ?? null,
       input.billingUnit ?? null,
       input.proofingMode ?? null,
+      input.deliveryDays ?? null,
+      input.highlightsDays ?? null,
     ],
   );
   return coerceOwnedService(row);
@@ -546,11 +652,13 @@ export async function insertStudioService(
   const row = await tx.one<OwnedService>(
     `insert into services (
        owner_type, photographer_id, studio_id, name, description, genre,
-       duration_minutes, price, photo_count, retouched_count, is_active, selection_quota, revision_limit, billing_unit, proofing_mode
+       duration_minutes, price, photo_count, retouched_count, is_active, selection_quota, revision_limit, billing_unit, proofing_mode,
+       delivery_days, highlights_days
      )
-     values ('studio', null, $1, $2, $3, $4::genre, $5, $6, $7, $8, $9, $10, $11, coalesce($12,'package'), $13)
+     values ('studio', null, $1, $2, $3, $4::genre, $5, $6, $7, $8, $9, $10, $11, coalesce($12,'package'), $13, $14, $15)
      returning id, name, description, genre, duration_minutes, price,
                photo_count, retouched_count, is_active, selection_quota, revision_limit, billing_unit, proofing_mode,
+               delivery_days, highlights_days,
                owner_type, photographer_id, studio_id,
                created_at, updated_at`,
     [
@@ -567,6 +675,8 @@ export async function insertStudioService(
       input.revisionLimit ?? null,
       input.billingUnit ?? null,
       input.proofingMode ?? null,
+      input.deliveryDays ?? null,
+      input.highlightsDays ?? null,
     ],
   );
   return coerceOwnedService(row);
@@ -596,10 +706,13 @@ export async function updateService(
          selection_quota = case when $14 then $10 else selection_quota end,
          revision_limit = case when $15 then $11 else revision_limit end,
          billing_unit = coalesce($12,billing_unit), proofing_mode = coalesce($13,proofing_mode),
+         delivery_days = case when $18 then $16 else delivery_days end,
+         highlights_days = case when $19 then $17 else highlights_days end,
          updated_at = now()
      where id = $1 and deleted_at is null
      returning id, name, description, genre, duration_minutes, price,
                photo_count, retouched_count, is_active, selection_quota, revision_limit, billing_unit, proofing_mode,
+               delivery_days, highlights_days,
                owner_type, photographer_id, studio_id,
                created_at, updated_at`,
     [
@@ -618,6 +731,10 @@ export async function updateService(
       input.proofingMode ?? null,
       input.selectionQuota !== undefined,
       input.revisionLimit !== undefined,
+      input.deliveryDays ?? null,
+      input.highlightsDays ?? null,
+      input.deliveryDays !== undefined,
+      input.highlightsDays !== undefined,
     ],
   );
   return coerceOwnedService(row);
@@ -1326,30 +1443,16 @@ export async function listActivePublicServiceAddOns(
   tx: Transaction,
   serviceId: string,
 ): Promise<ServiceAddOn[] | undefined> {
-  const visibleService = await tx.optional<{ id: string }>(
-    `select s.id
-     from services s
-     where s.id = $1
-       and s.is_active = true
-       and s.deleted_at is null
-       and (
-         (s.photographer_id is not null and exists (
-           select 1 from photographers ph where ph.id = s.photographer_id and ph.is_hidden = false
-         ))
-         or
-         (s.studio_id is not null and exists (
-           select 1 from studios st where st.id = s.studio_id and st.is_hidden = false and st.deleted_at is null
-         ))
-       )`,
-    [serviceId],
-  );
-  if (!visibleService) return undefined;
+  if (!(await findActivePublicService(tx, serviceId))) return undefined;
+  return listActiveServiceAddOns(tx, serviceId);
+}
 
+export async function listActiveServiceAddOns(tx: Transaction, serviceId: string) {
   const rows = await tx.rows<ServiceAddOn>(
     `select id, service_id, name, description, price, is_active, created_at, updated_at
      from service_add_ons
      where service_id = $1 and is_active = true and deleted_at is null
-     order by name`,
+     order by name, id`,
     [serviceId],
   );
   return rows.map(coerceServiceAddOn);

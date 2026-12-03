@@ -1,6 +1,7 @@
 import {
   genreSchema,
   idSchema,
+  maxEmailLength,
   paginationSchema,
   photographerInputSchema,
   portfolioInputSchema,
@@ -8,7 +9,8 @@ import {
   providerSchema,
   providerTypeSchema,
   provenanceSchema,
-  serviceInputSchema,
+  catalogServiceInputSchema,
+  serviceDetailSchema,
   serviceSchema,
   studioInputSchema,
   invitationInputSchema,
@@ -26,7 +28,8 @@ export {
   providerSchema,
   providerTypeSchema,
   provenanceSchema,
-  serviceInputSchema,
+  catalogServiceInputSchema as serviceInputSchema,
+  serviceDetailSchema,
   serviceSchema,
   studioInputSchema,
 };
@@ -34,6 +37,7 @@ export {
 const shortText = z.string().trim().min(1).max(120);
 const description = z.string().trim().max(2000).default('');
 const optionalFilterText = z.string().trim().min(1).max(100).optional();
+const providerSearchTerm = z.string().trim().min(1).max(maxEmailLength).optional();
 
 /** Shared `:id` UUID path parameter for detail routes. */
 export const idParamsSchema = z.object({
@@ -55,7 +59,7 @@ export const exploreQuerySchema = paginationSchema.extend({
   genre: genreSchema.optional(),
   city: optionalFilterText,
   district: optionalFilterText,
-  q: optionalFilterText,
+  q: providerSearchTerm,
   priceMax: z.coerce.number().int().min(0).optional(),
   ratingMin: z.coerce.number().min(1).max(5).optional(),
   sort: z.enum(['price', 'rating']).optional(),
@@ -66,7 +70,7 @@ export const providerListQuerySchema = paginationSchema.extend({
   genre: genreSchema.optional(),
   city: optionalFilterText,
   district: optionalFilterText,
-  q: optionalFilterText,
+  q: providerSearchTerm,
   priceMax: z.coerce.number().int().min(0).optional(),
   ratingMin: z.coerce.number().min(1).max(5).optional(),
   sort: z.enum(['price', 'rating']).optional(),
@@ -194,10 +198,12 @@ export type StudioTeamMember = z.infer<typeof studioTeamMemberSchema>;
 export const ownedServiceSchema = serviceSchema.extend({
   createdAt: z.string(),
   updatedAt: z.string(),
+  portfolioIds: z.array(idSchema).optional(),
 });
 
-export type ServiceInput = z.infer<typeof serviceInputSchema>;
+export type ServiceInput = z.infer<typeof catalogServiceInputSchema>;
 export type OwnedService = z.infer<typeof ownedServiceSchema>;
+export type ServiceDetail = z.infer<typeof serviceDetailSchema>;
 
 // ---------- 102d: Portfolios & Images ----------
 

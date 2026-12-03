@@ -8,6 +8,7 @@
 | Explore                | `/explore`                                                  | Search by name and filter by location, genre or style. `/search` forwards its query here.                             |
 | Directory and genres   | `/photographers`, `/studios`, `/genres/:genre`              | Browse providers and published work.                                                                                  |
 | Albums and providers   | `/portfolios/:id`, `/providers/:type/:id`                   | View image captions, tags, album and creator details. Contact a provider or choose a service.                         |
+| Service details        | `/services/:id`                                             | Review service terms, browse linked example albums and see optional add-ons before booking.                           |
 | Registration           | `/auth`, `/auth/callback`, `/reset-password`, `/onboarding` | Sign up, verify email, complete a profile or recover access. Photographers can select one to five genres at signup.   |
 | Account                | `/profile`, `/settings`, `/notifications`                   | Manage identity, avatar and notifications.                                                                            |
 | Professional workspace | `/portfolio`, `/studio`                                     | Manage collections, services and studio membership according to role.                                                 |
@@ -15,3 +16,5 @@
 | Messaging              | Floating chat and `/messages`                               | Open a compact conversation, expand it with its draft, or switch between direct messages and confirmed booking rooms. |
 | Information            | `/about`, `/support`, `/community`, `/privacy`              | Read about FrameRoom, booking help, publishing guidelines and browser storage.                                        |
 | Operations             | `/admin`, `/admin/booking-completions`, `/health`           | Moderate, review completions or check API liveness.                                                                   |
+
+In direct messages, the composer’s **+** button lets providers share available packages in chat or open a private quote form. Customers use it to book a package or review received quotes and open a booking form in a dialog.

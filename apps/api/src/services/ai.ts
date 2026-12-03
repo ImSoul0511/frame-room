@@ -165,7 +165,7 @@ export class AiService {
       userId,
       'action',
       actionProposalSchema,
-      `Propose exactly one action. Allowed kinds: update_brief (payload must contain brief with title/concept/shotList/lighting/checklist/milestones); create_milestone (title,dueAt nullable); request_booking (serviceId, projectId, scheduledStart, scheduledEnd, addOnIds,note); reschedule_booking (scheduledStart,scheduledEnd,assignedPhotographerId optional,resourceIds,version); assign_photographer (assignedPhotographerId). Use only known IDs. If required values are missing, do not invent them: provide a payload that explains missing values. Context: ${JSON.stringify(context)}\nRequest: ${text}`,
+      `Propose exactly one action. Allowed kinds: update_brief (payload must contain brief with title/concept/shotList/lighting/checklist/milestones); create_milestone (title,dueAt nullable); request_booking (serviceId, projectId, scheduledStart, quantity optional, addOnIds,note); reschedule_booking (scheduledStart,scheduledEnd,assignedPhotographerId optional,resourceIds,version); assign_photographer (assignedPhotographerId). Booking requests calculate scheduledEnd from the service and quantity. Use only known IDs. If required values are missing, do not invent them: provide a payload that explains missing values. Context: ${JSON.stringify(context)}\nRequest: ${text}`,
       undefined,
       language,
     );

@@ -48,9 +48,14 @@ async function prepare(page: Page, actorId = ownerId) {
     const request = route.request();
     const path = new URL(request.url()).pathname;
     requests.push(`${request.method()} ${path}`);
+    if (path === `${projectPath}/member-candidates` && request.method() === 'POST') {
+      const term = (request.postDataJSON().term as string).toLowerCase();
+      const available = ['li', 'linh', 'linh@example.test'].includes(term) && members.length === 1;
+      return route.fulfill({ json: { data: available ? [member] : [] } });
+    }
     if (path === `${projectPath}/members` && request.method() === 'POST') {
-      const input = request.postDataJSON() as { userName: string };
-      if (input.userName !== 'linh')
+      const input = request.postDataJSON() as { userId?: string };
+      if (input.userId !== memberId)
         return route.fulfill({
           status: 404,
           json: {
@@ -115,8 +120,16 @@ test('existing projects show details and manage members without the creative for
   await expect(page.locator('.project-member-list')).toContainText('Chủ dự án');
   await expect(page.getByRole('button', { name: 'Gỡ thành viên', exact: true })).toHaveCount(0);
 
-  await page.getByRole('textbox', { name: 'Tên tài khoản', exact: true }).fill('@Linh');
-  await page.getByRole('textbox', { name: 'Tên tài khoản', exact: true }).press('Enter');
+  const account = page.getByRole('combobox', {
+    name: 'Tên, tên tài khoản hoặc email',
+    exact: true,
+  });
+  await account.fill('@Li');
+  await expect(page.getByRole('option', { name: /Linh/ })).toBeVisible();
+  await account.press('ArrowDown');
+  await account.press('Enter');
+  await expect(page.locator('.project-member-list')).not.toContainText('@linh');
+  await page.getByRole('button', { name: 'Thêm thành viên', exact: true }).click();
   await expect(page.locator('.project-member-list')).toContainText('@linh');
   await page.reload();
   await page.getByRole('tab', { name: 'Cài đặt dự án', exact: true }).click();
@@ -141,22 +154,35 @@ test('existing projects show details and manage members without the creative for
   );
 });
 
-test('member errors preserve the entered username and existing access list', async ({ page }) => {
+test('project owners can add a member by email', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 900 });
   await prepare(page);
   await page.getByRole('tab', { name: 'Cài đặt dự án', exact: true }).click();
-  const input = page.getByRole('textbox', { name: 'Tên tài khoản', exact: true });
+  const account = page.getByRole('combobox', {
+    name: 'Tên, tên tài khoản hoặc email',
+    exact: true,
+  });
+  await account.fill(' Linh@Example.Test ');
+  const add = page.getByRole('button', { name: 'Thêm thành viên', exact: true });
+  await expect(add).toBeDisabled();
+  const suggestion = page.getByRole('option', { name: /Linh/ });
+  await expect(suggestion).not.toContainText('example.test');
+  await suggestion.click();
+  await expect(account).toHaveValue('Linh · @linh');
+  await add.click();
+  await expect(page.locator('.project-member-list')).toContainText('@linh');
+  await expect(page.locator('.project-member-list')).not.toContainText('linh@example.test');
+});
+
+test('a search without eligible suggestions keeps member access intact', async ({ page }) => {
+  await prepare(page);
+  await page.getByRole('tab', { name: 'Cài đặt dự án', exact: true }).click();
+  const input = page.getByRole('combobox', { name: 'Tên, tên tài khoản hoặc email', exact: true });
   await input.fill('missing');
-  await page.getByRole('button', { name: 'Thêm thành viên', exact: true }).click();
-  await expect(page.locator('.project-members').getByRole('alert')).toContainText(
-    'Không tìm thấy tài khoản này.',
-  );
+  await expect(page.getByText('Không tìm thấy tài khoản có thể thêm.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Thêm thành viên', exact: true })).toBeDisabled();
   await expect(input).toHaveValue('missing');
   await expect(page.locator('.project-member')).toHaveCount(1);
-  await input.fill('ab');
-  await page.getByRole('button', { name: 'Thêm thành viên', exact: true }).click();
-  await expect(
-    page.locator('.project-members').getByText('Tên tài khoản cần có 3–30 ký tự', { exact: false }),
-  ).toBeVisible();
 });
 
 test('members can view existing project information without management controls', async ({

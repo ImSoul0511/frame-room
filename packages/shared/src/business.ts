@@ -1,6 +1,8 @@
 import { z } from 'zod';
 
 export const idSchema = z.string().uuid();
+export const maxEmailLength = 254;
+export const lookupEmailSchema = z.string().trim().email().max(maxEmailLength).toLowerCase();
 export const genres = [
   'portrait',
   'fashion',
@@ -104,24 +106,79 @@ export const studioInputSchema = z.object({
   genres: z.array(genreSchema).min(1).max(5),
   contactEmail: z.string().trim().email().max(254).nullish(),
 });
-export const serviceInputSchema = z.object({
+export const maxDeliveryDays = 32767;
+export const deliveryTermsSchema = z.object({
+  deliveryDays: nonnegative.max(maxDeliveryDays).nullish(),
+  highlightsDays: nonnegative.max(maxDeliveryDays).nullish(),
+});
+type DeliveryTerms = z.infer<typeof deliveryTermsSchema>;
+
+function validDeliveryOrder({ deliveryDays, highlightsDays }: DeliveryTerms) {
+  return deliveryDays == null || highlightsDays == null || highlightsDays <= deliveryDays;
+}
+
+export function bookingDeliveryDeadlines(shootEnd: number, terms: DeliveryTerms) {
+  const dueAt = (days: number | null | undefined) => {
+    if (days == null) return undefined;
+    const due = new Date(shootEnd + days * 86400000);
+    return Number.isFinite(due.getTime()) ? due.toISOString() : undefined;
+  };
+  return {
+    deliveryDueAt: dueAt(terms.deliveryDays),
+    highlightsDueAt: dueAt(terms.highlightsDays),
+  };
+}
+
+export const maxBookingDurationMinutes = 1440;
+export const serviceTimingSchema = z.object({
+  durationMinutes: z.number().int().min(15).max(maxBookingDurationMinutes),
+  billingUnit: z.enum(['package', 'hour', 'sku', 'dish', 'day']).optional(),
+});
+export type ServiceTiming = z.infer<typeof serviceTimingSchema>;
+
+export function bookingDurationMinutes(
+  { durationMinutes, billingUnit }: ServiceTiming,
+  quantity: number,
+) {
+  return billingUnit && billingUnit !== 'package' ? durationMinutes * quantity : durationMinutes;
+}
+
+export function bookingSchedule(
+  booking: Pick<Booking, 'scheduledStart' | 'scheduledEnd' | 'quantity'> & {
+    serviceSnapshot?: unknown;
+  },
+  start = Date.parse(booking.scheduledStart),
+  quantity = booking.quantity ?? 1,
+) {
+  const previousStart = Date.parse(booking.scheduledStart);
+  const previousEnd = Date.parse(booking.scheduledEnd);
+  const timing = serviceTimingSchema.safeParse(booking.serviceSnapshot).data;
+  const duration = timing
+    ? bookingDurationMinutes(timing, quantity) * 60000
+    : previousEnd - previousStart;
+  const changed =
+    start !== previousStart ||
+    (timing != null && duration !== bookingDurationMinutes(timing, booking.quantity ?? 1) * 60000);
+  return { end: changed ? start + duration : previousEnd, changed };
+}
+
+export const serviceInputSchema = deliveryTermsSchema.merge(serviceTimingSchema).extend({
   name: shortText,
   description,
   genre: genreSchema,
-  durationMinutes: z.number().int().min(15).max(1440),
   price: nonnegative.max(1000000000),
   photoCount: nonnegative.default(10),
   retouchedCount: nonnegative.default(5),
   selectionQuota: nonnegative.max(200).nullish(),
   revisionLimit: nonnegative.max(100).nullish(),
   isActive: z.boolean().default(true),
-  billingUnit: z.enum(['package', 'hour', 'sku', 'dish', 'day']).optional(),
   proofingMode: z.enum(['select', 'album', 'print']).nullish(),
 });
 export const quantitySchema = z.number().int().min(1).max(1000);
-export const quoteInputSchema = serviceInputSchema.omit({ isActive: true }).extend({
-  quantity: quantitySchema,
-});
+export const quoteInputSchema = serviceInputSchema
+  .omit({ isActive: true })
+  .extend({ quantity: quantitySchema })
+  .refine(validDeliveryOrder, { path: ['highlightsDays'] });
 export const quoteSchema = z.object({
   id: idSchema,
   bookingId: idSchema.nullable(),
@@ -141,6 +198,34 @@ export const addOnInputSchema = z.object({
   description,
   isActive: z.boolean().default(true),
 });
+const servicePortfolioIdsSchema = z.array(idSchema).optional();
+export const catalogServiceInputSchema = serviceInputSchema
+  .extend({
+    portfolioIds: servicePortfolioIdsSchema.transform(
+      (ids) => ids && [...new Set(ids.map((id) => id.toLowerCase()))],
+    ),
+  })
+  .refine(validDeliveryOrder, { path: ['highlightsDays'] });
+export type CatalogService = Service & { portfolioIds?: string[] };
+
+export const serviceDetailSchema = z.object({
+  service: serviceSchema,
+  provider: providerSchema.pick({ id: true, type: true, displayName: true }).extend({
+    userName: z.string().nullable(),
+  }),
+  portfolios: z.array(
+    z.object({
+      id: idSchema,
+      title: z.string(),
+      description: z.string(),
+      previews: z.array(z.object({ id: idSchema, caption: z.string(), url: z.string() })),
+    }),
+  ),
+  addOns: z.array(
+    addOnInputSchema.pick({ name: true, description: true, price: true }).extend({ id: idSchema }),
+  ),
+});
+export type ServiceDetail = z.infer<typeof serviceDetailSchema>;
 export const resourceInputSchema = z.object({
   name: shortText,
   type: z.enum(['room', 'equipment']),
@@ -224,16 +309,28 @@ export const projectMemberSchema = z.object({
   displayName: z.string(),
   role: z.enum(['owner', 'member']),
 });
-export const projectMemberInputSchema = z.object({
-  userName: profileInputSchema.shape.userName,
+export const projectMemberCandidateSchema = projectMemberSchema.omit({ role: true }).extend({
+  avatarPath: z.string().nullish(),
 });
+export const projectMemberSearchInputSchema = z.object({
+  term: z.string().trim().min(2).max(maxEmailLength),
+});
+export const projectMemberInputSchema = z
+  .object({
+    userId: idSchema.optional(),
+    userName: profileInputSchema.shape.userName.optional(),
+    email: lookupEmailSchema.optional(),
+  })
+  .refine((input) => Object.values(input).filter(Boolean).length === 1);
+export type ProjectMemberInput = z.infer<typeof projectMemberInputSchema>;
+export type ProjectMemberCandidate = z.infer<typeof projectMemberCandidateSchema>;
 export type ProjectMember = z.infer<typeof projectMemberSchema>;
 const bookingRequestFields = z.object({
   serviceId: idSchema.optional(),
   quoteId: idSchema.optional(),
   quantity: quantitySchema.optional(),
   scheduledStart: z.string().datetime(),
-  scheduledEnd: z.string().datetime(),
+  scheduledEnd: z.string().datetime().optional(),
   addOnIds: z.array(idSchema).max(20).default([]),
   note: z.string().max(2000).default(''),
 });
@@ -241,7 +338,7 @@ export const bookingInputSchema = bookingRequestFields
   .extend({ projectId: idSchema, serviceId: idSchema })
   .refine((value) => !value.quoteId, { path: ['quoteId'] })
   .refine(
-    (v) => Date.parse(v.scheduledEnd) > Date.parse(v.scheduledStart),
+    (v) => !v.scheduledEnd || Date.parse(v.scheduledEnd) > Date.parse(v.scheduledStart),
     'End must follow start',
   );
 export const initialBookingInputSchema = bookingRequestFields
@@ -253,9 +350,11 @@ export const initialBookingInputSchema = bookingRequestFields
     }),
   })
   .refine((value) => Boolean(value.serviceId) !== Boolean(value.quoteId), { path: ['serviceId'] })
-  .refine((value) => Date.parse(value.scheduledEnd) > Date.parse(value.scheduledStart), {
-    path: ['scheduledEnd'],
-  });
+  .refine(
+    (value) =>
+      !value.scheduledEnd || Date.parse(value.scheduledEnd) > Date.parse(value.scheduledStart),
+    { path: ['scheduledEnd'] },
+  );
 export const assignmentInputSchema = z.object({
   version: z.number().int().min(1),
   photographerId: idSchema,
@@ -344,7 +443,7 @@ export const decisionInputSchema = z.object({
       quantity: quantitySchema.optional(),
       notes: z.string().trim().max(2000).optional(),
     })
-    .refine((value) => Boolean(value.scheduledStart) === Boolean(value.scheduledEnd), {
+    .refine((value) => !value.scheduledEnd || Boolean(value.scheduledStart), {
       path: ['scheduledEnd'],
     })
     .optional(),

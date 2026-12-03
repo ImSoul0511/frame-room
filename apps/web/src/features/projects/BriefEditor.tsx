@@ -1,5 +1,7 @@
 import { useState } from 'react';
-import { briefContentSchema, type BriefContent } from '@frameroom/shared';
+import { bookingSchedule, briefContentSchema, type BriefContent } from '@frameroom/shared';
+import { shootLocalDateTime } from '../booking/booking-time';
+import type { Workspace } from '../../lib/types';
 import {
   Action,
   Area,
@@ -18,21 +20,36 @@ export function BriefEditor({
   onSave,
   pending = false,
   error,
-  booking = false,
+  booking,
 }: {
   initial: BriefContent;
   onSave: (value: BriefContent) => void;
   pending?: boolean;
   error?: Error | null;
-  booking?: boolean;
+  booking?: Workspace['booking'];
 }) {
   const t = useStrings();
   const [value, setValue] = useState(initial);
   const [invalid, setInvalid] = useState(false);
+  const scope = value.requirements;
+  const end =
+    booking && scope
+      ? bookingSchedule(booking, Date.parse(scope.scheduledStart ?? ''), scope.quantity).end
+      : NaN;
   return (
     <Form
       onSubmit={() => {
-        const result = briefContentSchema.safeParse(value);
+        const result = briefContentSchema.safeParse(
+          booking && scope
+            ? {
+                ...value,
+                requirements: {
+                  ...scope,
+                  scheduledEnd: Number.isFinite(end) ? new Date(end).toISOString() : undefined,
+                },
+              }
+            : value,
+        );
         setInvalid(!result.success);
         if (result.success) onSave(result.data);
       }}
@@ -55,7 +72,8 @@ export function BriefEditor({
       {value.requirements ? (
         <ScopeFields
           value={value.requirements}
-          booking={booking}
+          booking={Boolean(booking)}
+          bookingEnd={shootLocalDateTime(end)}
           onChange={(requirements) => setValue({ ...value, requirements })}
         />
       ) : null}
@@ -82,10 +100,12 @@ function ScopeFields({
   value,
   onChange,
   booking,
+  bookingEnd,
 }: {
   value: Scope;
   onChange: (value: Scope) => void;
   booking: boolean;
+  bookingEnd: string;
 }) {
   const t = useStrings();
   const change = <Key extends keyof Scope>(key: Key, next: Scope[Key]) =>
@@ -146,27 +166,9 @@ function ScopeFields({
         />
         <DateField
           label={t.booking.end}
-          value={local(value.scheduledEnd)}
-          onChange={(date) => change('scheduledEnd', iso(date))}
+          value={booking ? bookingEnd : local(value.scheduledEnd)}
+          onChange={booking ? undefined : (date) => change('scheduledEnd', iso(date))}
         />
-        {booking && (
-          <>
-            <DateField
-              label={t.workspaceUi.deliveryDue}
-              value={local(value.deliveryDueAt)}
-              required={false}
-              onChange={(date) => change('deliveryDueAt', iso(date))}
-            />
-            {['event', 'yearbook'].includes(value.genre) && (
-              <DateField
-                label={t.workspaceUi.highlightsDue}
-                value={local(value.highlightsDueAt)}
-                required={false}
-                onChange={(date) => change('highlightsDueAt', iso(date))}
-              />
-            )}
-          </>
-        )}
         {!booking && (
           <>
             <NumberField

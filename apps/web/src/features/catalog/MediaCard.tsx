@@ -14,7 +14,7 @@ export function MediaCard({
   photoId,
   edit = false,
 }: {
-  portfolio: Portfolio;
+  portfolio: Pick<Portfolio, 'id' | 'title'>;
   image?: string | null;
   title?: string;
   description?: string;

@@ -895,16 +895,42 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
-                },"services": {
+                },"service_portfolios": {
                   Row: {
-                    "created_at": string,"deleted_at": string | null,"description": string,"duration_minutes": number,"genre": Database["public"]['Enums']["genre"],"id": string,"is_active": boolean,"name": string,"owner_type": Database["public"]['Enums']["provider_type"],"photo_count": number,"photographer_id": string | null,"price": number,"retouched_count": number,"revision_limit": number | null,"selection_quota": number | null,"studio_id": string | null,"updated_at": string
+                    "portfolio_id": string,"service_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"deleted_at"?: string | null,"description"?: string,"duration_minutes": number,"genre": Database["public"]['Enums']["genre"],"id"?: string,"is_active"?: boolean,"name": string,"owner_type": Database["public"]['Enums']["provider_type"],"photo_count"?: number,"photographer_id"?: string | null,"price": number,"retouched_count"?: number,"revision_limit"?: number | null,"selection_quota"?: number | null,"studio_id"?: string | null,"updated_at"?: string
+                    "portfolio_id": string,"service_id": string
                   }
                   Update: {
-                    "created_at"?: string,"deleted_at"?: string | null,"description"?: string,"duration_minutes"?: number,"genre"?: Database["public"]['Enums']["genre"],"id"?: string,"is_active"?: boolean,"name"?: string,"owner_type"?: Database["public"]['Enums']["provider_type"],"photo_count"?: number,"photographer_id"?: string | null,"price"?: number,"retouched_count"?: number,"revision_limit"?: number | null,"selection_quota"?: number | null,"studio_id"?: string | null,"updated_at"?: string
+                    "portfolio_id"?: string,"service_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "service_portfolios_portfolio_id_fkey"
+      columns: ["portfolio_id"]
+isOneToOne: false
+      referencedRelation: "portfolios"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "service_portfolios_service_id_fkey"
+      columns: ["service_id"]
+isOneToOne: false
+      referencedRelation: "services"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"services": {
+                  Row: {
+                    "created_at": string,"deleted_at": string | null,"delivery_days": number | null,"description": string,"duration_minutes": number,"genre": Database["public"]['Enums']["genre"],"highlights_days": number | null,"id": string,"is_active": boolean,"name": string,"owner_type": Database["public"]['Enums']["provider_type"],"photo_count": number,"photographer_id": string | null,"price": number,"retouched_count": number,"revision_limit": number | null,"selection_quota": number | null,"studio_id": string | null,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"deleted_at"?: string | null,"delivery_days"?: number | null,"description"?: string,"duration_minutes": number,"genre": Database["public"]['Enums']["genre"],"highlights_days": number | null,"id"?: string,"is_active"?: boolean,"name": string,"owner_type": Database["public"]['Enums']["provider_type"],"photo_count"?: number,"photographer_id"?: string | null,"price": number,"retouched_count"?: number,"revision_limit"?: number | null,"selection_quota"?: number | null,"studio_id"?: string | null,"updated_at"?: string
+                  }
+                  Update: {
+                    "created_at"?: string,"deleted_at"?: string | null,"delivery_days"?: number | null,"description"?: string,"duration_minutes"?: number,"genre"?: Database["public"]['Enums']["genre"],"highlights_days"?: number | null,"id"?: string,"is_active"?: boolean,"name"?: string,"owner_type"?: Database["public"]['Enums']["provider_type"],"photo_count"?: number,"photographer_id"?: string | null,"price"?: number,"retouched_count"?: number,"revision_limit"?: number | null,"selection_quota"?: number | null,"studio_id"?: string | null,"updated_at"?: string
                   }
                   Relationships: [
                     {

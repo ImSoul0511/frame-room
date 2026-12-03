@@ -28,7 +28,9 @@ describe('project member access', () => {
   });
 
   it.each(['member', 'provider', 'outsider'])('denies member changes by a %s', async (actor) => {
-    await expect(addProjectMember(tx, actor, 'project', 'linh')).rejects.toMatchObject({
+    await expect(
+      addProjectMember(tx, actor, 'project', { userName: 'linh' }),
+    ).rejects.toMatchObject({
       status: 403,
       reason: 'project_owner_required',
     });
@@ -40,7 +42,7 @@ describe('project member access', () => {
   });
 
   it('adds an existing account and permits safe retries', async () => {
-    await expect(addProjectMember(tx, 'owner', 'project', 'linh')).resolves.toEqual({
+    await expect(addProjectMember(tx, 'owner', 'project', { userName: 'linh' })).resolves.toEqual({
       ...member,
       role: 'member',
     });
@@ -53,7 +55,9 @@ describe('project member access', () => {
 
   it('rejects missing accounts without changing membership', async () => {
     vi.mocked(tx.optional).mockResolvedValue(undefined);
-    await expect(addProjectMember(tx, 'owner', 'project', 'missing')).rejects.toMatchObject({
+    await expect(
+      addProjectMember(tx, 'owner', 'project', { userName: 'missing' }),
+    ).rejects.toMatchObject({
       status: 404,
       reason: 'project_member_not_found',
     });
@@ -62,7 +66,9 @@ describe('project member access', () => {
 
   it('protects the owner from membership addition and removal', async () => {
     vi.mocked(tx.optional).mockResolvedValue({ ...member, userId: 'owner' });
-    await expect(addProjectMember(tx, 'owner', 'project', 'linh')).rejects.toMatchObject({
+    await expect(
+      addProjectMember(tx, 'owner', 'project', { userName: 'linh' }),
+    ).rejects.toMatchObject({
       status: 409,
       reason: 'project_owner_protected',
     });

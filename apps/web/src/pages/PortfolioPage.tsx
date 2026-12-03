@@ -1,7 +1,7 @@
 import { PortfolioCard } from '../features/catalog/PortfolioCard';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import type { Service } from '@frameroom/shared';
+import type { CatalogService } from '@frameroom/shared';
 import type { Portfolio, Image, Tag } from '../lib/types';
 import { api, post, patch, upload, currency } from '../lib/api';
 import { useAuth } from '../lib/auth';
@@ -27,7 +27,7 @@ export function PortfolioPage() {
   const t = useStrings();
   const { profile } = useAuth();
   const list = useApi<Portfolio[]>('/v1/me/portfolios');
-  const services = useApi<Service[]>('/v1/me/services');
+  const services = useApi<CatalogService[]>('/v1/me/services');
   const [open, setOpen] = useState(false);
   const personal = Boolean(profile?.roles.includes('photographer'));
   if (!personal && !profile?.roles.includes('studio_manager'))

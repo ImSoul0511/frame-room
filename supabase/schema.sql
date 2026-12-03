@@ -105,6 +105,9 @@ CREATE TABLE public.services (
   revision_limit integer CHECK (revision_limit >= 0 AND revision_limit <= 100),
   billing_unit text NOT NULL DEFAULT 'package'::text CHECK (billing_unit = ANY (ARRAY['package'::text, 'hour'::text, 'sku'::text, 'dish'::text, 'day'::text])),
   proofing_mode text CHECK (proofing_mode = ANY (ARRAY['select'::text, 'album'::text, 'print'::text])),
+  delivery_days smallint CHECK (delivery_days >= 0),
+  highlights_days smallint CHECK (highlights_days >= 0),
+  CONSTRAINT services_highlights_before_delivery_check CHECK (highlights_days <= delivery_days),
   CONSTRAINT services_pkey PRIMARY KEY (id),
   CONSTRAINT services_photographer_id_fkey FOREIGN KEY (photographer_id) REFERENCES public.photographers(id),
   CONSTRAINT services_studio_id_fkey FOREIGN KEY (studio_id) REFERENCES public.studios(id)
@@ -642,4 +645,19 @@ CREATE TABLE public.vietnam_localities (
   label_en text NOT NULL,
   aliases ARRAY NOT NULL,
   CONSTRAINT vietnam_localities_pkey PRIMARY KEY (id)
+);
+CREATE TABLE public.project_members (
+  project_id uuid NOT NULL,
+  user_id uuid NOT NULL,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  CONSTRAINT project_members_pkey PRIMARY KEY (project_id, user_id),
+  CONSTRAINT project_members_project_id_fkey FOREIGN KEY (project_id) REFERENCES public.creative_projects(id),
+  CONSTRAINT project_members_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.profiles(id)
+);
+CREATE TABLE public.service_portfolios (
+  service_id uuid NOT NULL,
+  portfolio_id uuid NOT NULL,
+  CONSTRAINT service_portfolios_pkey PRIMARY KEY (service_id, portfolio_id),
+  CONSTRAINT service_portfolios_service_id_fkey FOREIGN KEY (service_id) REFERENCES public.services(id),
+  CONSTRAINT service_portfolios_portfolio_id_fkey FOREIGN KEY (portfolio_id) REFERENCES public.portfolios(id)
 );

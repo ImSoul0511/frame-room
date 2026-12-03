@@ -109,7 +109,7 @@ export interface Invitation {
   role: string;
 }
 export interface Workspace {
-  booking: Booking;
+  booking: Booking & { serviceSnapshot?: unknown };
   project: CreativeProject;
   room: { id: string; status: string } | null;
   isProvider: boolean;

@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { projectMemberInputSchema, type ProjectMember } from '@frameroom/shared';
+import type { ProjectMember, ProjectMemberCandidate } from '@frameroom/shared';
 import { api, post } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { useApi, useTask } from '../../lib/hooks';
 import { useStrings } from '../../lib/i18n';
-import { Action, Feedback, Field, Form, Modal, QueryState } from '../../components/ui';
+import { Action, Feedback, Form, Modal, QueryState } from '../../components/ui';
+import { AccountLookup } from '../../components/AccountLookup';
 
 export function ProjectMembers({
   projectId,
@@ -18,17 +19,19 @@ export function ProjectMembers({
   const { session } = useAuth();
   const client = useQueryClient();
   const path = `/v1/creative-projects/${projectId}/members`;
+  const candidatePath = `/v1/creative-projects/${projectId}/member-candidates`;
   const queryKey = ['api', session?.user.id ?? 'public', path];
   const members = useApi<ProjectMember[]>(path);
-  const [userName, setUserName] = useState('');
-  const [fieldError, setFieldError] = useState<string>();
+  const [account, setAccount] = useState('');
+  const [selectedId, setSelectedId] = useState<string>();
   const [memberToRemove, setMemberToRemove] = useState<ProjectMember>();
-  const add = useTask(async (name: string) => {
-    const member = await post<ProjectMember>(path, { userName: name });
+  const add = useTask(async (userId: string) => {
+    const member = await post<ProjectMember>(path, { userId });
     client.setQueryData<ProjectMember[]>(queryKey, (current) =>
       current ? [...current.filter((item) => item.userId !== member.userId), member] : [member],
     );
-    setUserName('');
+    setAccount('');
+    setSelectedId(undefined);
     await client.invalidateQueries({ queryKey });
   });
   const remove = useTask(async (member: ProjectMember) => {
@@ -45,34 +48,36 @@ export function ProjectMembers({
       <p className="muted">{canManage ? t.project.membersHint : t.project.memberAccess}</p>
       {canManage ? (
         <Form
-          noValidate
           onSubmit={() => {
-            if (add.isPending) return;
-            const result = projectMemberInputSchema.safeParse({
-              userName: userName.trim().replace(/^@/, ''),
-            });
-            if (!result.success) {
-              setFieldError(t.project.memberUserNameInvalid);
-              return;
-            }
-            setFieldError(undefined);
-            add.mutate(result.data.userName);
+            if (selectedId && !add.isPending) add.mutate(selectedId);
           }}
         >
-          <Field
-            label={t.project.memberUserName}
-            placeholder={t.project.memberUserNamePlaceholder}
-            value={userName}
+          <AccountLookup<ProjectMemberCandidate & { id: string }>
+            label={t.project.memberLookup}
+            value={account}
             onChange={(value) => {
-              setUserName(value);
-              setFieldError(undefined);
+              setAccount(value);
+              setSelectedId(undefined);
               add.reset();
             }}
-            autoComplete="off"
+            onSelect={(candidate) => {
+              setSelectedId(candidate.userId);
+              setAccount(`${candidate.displayName} · @${candidate.userName}`);
+            }}
+            scope={candidatePath}
+            search={async (term, signal) => {
+              const matches = await api<ProjectMemberCandidate[]>(candidatePath, {
+                method: 'POST',
+                body: JSON.stringify({ term }),
+                signal,
+              });
+              return matches.map((candidate) => ({ ...candidate, id: candidate.userId }));
+            }}
+            emptyMessage={t.project.noMemberCandidates}
+            selected={Boolean(selectedId)}
             disabled={add.isPending}
-            error={fieldError}
           />
-          <Action type="submit" pending={add.isPending} disabled={!userName.trim()}>
+          <Action type="submit" pending={add.isPending} disabled={!selectedId}>
             {t.project.addMember}
           </Action>
           <Feedback error={add.error} success={add.isSuccess ? t.project.memberAdded : null} />

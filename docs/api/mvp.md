@@ -43,6 +43,18 @@ are in `packages/shared/src/business.ts` and `locale.ts`.
 | Moderation | POST reports on public content; audited report decisions and review reassessment |
 | Media | POST `/v1/uploads?bucket=...&scopeId=...` with one multipart image; API validates, normalizes and writes Storage |
 
+`GET /v1/services/:id` returns `{ service, provider, portfolios, addOns }` for an
+active service of a visible provider. Linked portfolios appear once published,
+with up to four visible image previews each. Add-ons must be active and undeleted.
+Unavailable services return `404 service_not_found`.
+
+Service creation and updates accept optional `portfolioIds`. The API saves links
+in the same transaction as the service, and each portfolio must belong to the same
+photographer or studio as the service. Omitting the field on update preserves links.
+Sending `[]` removes them all. A missing, deleted or differently owned portfolio
+returns `404 portfolio_not_found`. `GET /v1/me/services` includes the saved IDs.
+This requires migration `20261203000200_service_portfolios.sql`.
+
 Photographer covers require migration `20261125000100_photographer_cover.sql`.
 Upload a JPEG, PNG or WebP image with `POST /v1/uploads?bucket=profile-covers`,
 then send its returned `storagePath` as `coverPath` to
@@ -65,11 +77,21 @@ and its associated content from project access; records and stored files remain.
 
 Project membership requires migration `20261203000100_project_members.sql`.
 GET `/v1/creative-projects/:id/members` lists the owner and explicit members for
-authorized project readers. Only the owner can POST `{ userName }` to the same
-endpoint or DELETE `/v1/creative-projects/:id/members/:userId`. Adding an existing
+authorized project readers. Only the owner can POST `{ userId }`, `{ userName }`
+or `{ email }` to the same endpoint or DELETE `/v1/creative-projects/:id/members/:userId`. Adding an existing
 member is idempotent; the owner cannot be removed or added as a member. Members
 can read the project and its project-scoped reference content. Membership does
 not grant project mutation, booking, agreement, or shoot-room permissions.
+The owner can POST `{ term }` to `/v1/creative-projects/:id/member-candidates`
+to get eligible accounts by display name, username or full verified email. The
+suggestions include account IDs, usernames, display names and avatar paths.
+
+Public provider searches (`GET /v1/explore`, `/v1/photographers`, `/v1/studios`)
+match the full provider contact email when `q` is an email address. Studio managers
+can POST `{ email }` to `/v1/studios/:id/invitable-photographers` to find eligible
+photographers by verified sign-in email. Project membership also uses verified
+sign-in email when the owner supplies `{ email }`. Email matching ignores case,
+and results omit the matched address.
 The project page shows existing details and members; project settings manage
 access and deletion. Concept generation, the planning form, and the creative
 assistant are no longer shown in the project page.
@@ -81,6 +103,17 @@ sequential numbering, the client name, and both endpoints of the scheduled range
 Calendar days and displayed times use Vietnam time (GMT+7); overnight shoots are
 marked on every day they overlap, excluding a day starting exactly at the end time.
 Other booking statuses remain available through the API and booking workspaces.
+
+Providers can set `deliveryDays` and `highlightsDays` on a service or private
+quote. These optional terms count days from the end of the shoot. A value of zero
+means delivery at the end of the shoot. Bookings store the terms in the service
+snapshot. The API calculates brief deadlines from those terms and the scheduled
+end time in each proposed brief.
+
+The booking end is the start plus the service's `durationMinutes`. Package
+bookings use that duration once. Other billing units multiply it by the
+booked quantity. Private quotes use the quoted quantity. The same calculation
+applies to schedule and quantity proposals using the booking snapshot.
 
 `GET /v1/bookings/:id/workspace` aggregates the authorized booking, project, room,
 briefs, messages, decisions, milestones, gallery, selection, delivery, and review.
