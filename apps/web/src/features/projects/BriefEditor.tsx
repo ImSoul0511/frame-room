@@ -21,12 +21,14 @@ export function BriefEditor({
   pending = false,
   error,
   booking,
+  scheduleOnly = false,
 }: {
   initial: BriefContent;
   onSave: (value: BriefContent) => void;
   pending?: boolean;
   error?: Error | null;
   booking?: Workspace['booking'];
+  scheduleOnly?: boolean;
 }) {
   const t = useStrings();
   const [value, setValue] = useState(initial);
@@ -69,27 +71,41 @@ export function BriefEditor({
           />
         </>
       ) : null}
-      {value.requirements ? (
+      {booking && scope && scheduleOnly ? (
+        <div className="two-col">
+          <DateField
+            label={t.booking.start}
+            value={shootLocalDateTime(Date.parse(scope.scheduledStart ?? ''))}
+            onChange={(date) =>
+              setValue({
+                ...value,
+                requirements: {
+                  ...scope,
+                  scheduledStart: date ? new Date(`${date}+07:00`).toISOString() : undefined,
+                },
+              })
+            }
+          />
+          <DateField label={t.booking.end} value={shootLocalDateTime(end)} />
+        </div>
+      ) : value.requirements ? (
         <ScopeFields
           value={value.requirements}
           booking={Boolean(booking)}
-          bookingEnd={shootLocalDateTime(end)}
           onChange={(requirements) => setValue({ ...value, requirements })}
         />
       ) : null}
-      {(!booking ? (['shotList', 'lighting', 'checklist', 'milestones'] as const) : []).map(
-        (key) => (
-          <Area
-            key={key}
-            label={`${t.project[key]} · ${t.project.onePerLine}`}
-            value={value[key].join('\n')}
-            onChange={(text) => setValue({ ...value, [key]: text.split('\n') })}
-          />
-        ),
-      )}
+      {(!booking ? (['shotList', 'lighting', 'checklist'] as const) : []).map((key) => (
+        <Area
+          key={key}
+          label={`${t.project[key]} · ${t.project.onePerLine}`}
+          value={value[key].join('\n')}
+          onChange={(text) => setValue({ ...value, [key]: text.split('\n') })}
+        />
+      ))}
       <Feedback error={error ?? (invalid ? new Error(t.errors.invalid_input) : null)} />
       <Action type="submit" pending={pending}>
-        {t.project.applyPlan}
+        {scheduleOnly ? t.workspaceUi.proposeShootTime : t.project.applyPlan}
       </Action>
     </Form>
   );
@@ -100,12 +116,10 @@ function ScopeFields({
   value,
   onChange,
   booking,
-  bookingEnd,
 }: {
   value: Scope;
   onChange: (value: Scope) => void;
   booking: boolean;
-  bookingEnd: string;
 }) {
   const t = useStrings();
   const change = <Key extends keyof Scope>(key: Key, next: Scope[Key]) =>
@@ -150,18 +164,18 @@ function ScopeFields({
           min={1}
           onChange={(number) => change('people', number)}
         />
-        <DateField
-          label={t.booking.start}
-          value={local(value.scheduledStart)}
-          onChange={(date) => change('scheduledStart', iso(date))}
-        />
-        <DateField
-          label={t.booking.end}
-          value={booking ? bookingEnd : local(value.scheduledEnd)}
-          onChange={booking ? undefined : (date) => change('scheduledEnd', iso(date))}
-        />
         {!booking && (
           <>
+            <DateField
+              label={t.booking.start}
+              value={local(value.scheduledStart)}
+              onChange={(date) => change('scheduledStart', iso(date))}
+            />
+            <DateField
+              label={t.booking.end}
+              value={local(value.scheduledEnd)}
+              onChange={(date) => change('scheduledEnd', iso(date))}
+            />
             <NumberField
               label={t.workspaceUi.photos}
               value={value.photoCount}

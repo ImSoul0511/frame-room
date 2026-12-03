@@ -6,6 +6,7 @@ export interface Studio {
   city: string;
   district: string;
   address: string;
+  contactEmail?: string | null;
   genres: string[];
   role: 'manager' | 'photographer';
 }
@@ -36,6 +37,7 @@ export interface Image {
   source?: string | null;
   licenseNote?: string | null;
   proofRound?: number;
+  sortOrder?: number;
   similarityGroupKey?: string | null;
   id: string;
   storagePath: string;
@@ -56,6 +58,7 @@ export interface PhotoFeedback {
 }
 export interface Brief {
   status?: 'open' | 'closed';
+  createdAt?: string;
   id: string;
   version: number;
   content: BriefContent;
@@ -132,6 +135,7 @@ export interface Workspace {
   } | null;
   proofing: { quota: number; revisions: number; mode?: 'select' | 'album' | 'print' };
   roundNotes?: { round: number; note: string }[];
+  driveSources?: { round: number; url: string; selectedNames: string[] }[];
   photoFeedback: PhotoFeedback[];
   images: Image[];
   selections: { imageId: string }[];

@@ -197,6 +197,14 @@ export class MediaService {
     if (error) throw new ApiError(503, 'SERVICE_UNAVAILABLE', 'upload_failed');
   }
   async authorizeUpload(tx: Transaction, userId: string, bucket: UploadBucket, scopeId?: string) {
+    if ((bucket === 'avatars' || bucket === 'profile-covers') && scopeId) {
+      const { allowed } = await tx.one<{ allowed: boolean }>(
+        'select private.is_manager($1) as allowed',
+        [scopeId],
+      );
+      requireCondition(allowed, 403, 'studio_manager_required');
+      return `studios/${scopeId}`;
+    }
     if (bucket === 'conversation-files') {
       requireCondition(scopeId, 400, 'invalid_input');
       await readConversation(tx, scopeId);

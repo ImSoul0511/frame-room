@@ -294,9 +294,7 @@ test('booking agreement edits reuse the existing project title and concept', asy
   ).toBeVisible();
   await expect(page.getByText('Quản lý tài nguyên', { exact: true })).toHaveCount(0);
   await expect(page.getByText('Quyết định', { exact: true })).toHaveCount(0);
-  await page.locator('.booking-milestones summary').click();
-  await expect(page.locator('.booking-milestones input[type="checkbox"]')).toBeDisabled();
-  await expect(page.locator('.booking-milestones form')).toHaveCount(0);
+  await expect(page.locator('.booking-milestones')).toHaveCount(0);
   await expect(page.getByRole('textbox', { name: /^Tên dự án/ })).toHaveCount(0);
   await expect(page.getByRole('textbox', { name: 'Ý tưởng tổng thể', exact: true })).toHaveCount(0);
   for (const width of [1280, 375]) {

@@ -48,6 +48,15 @@ export const businessModule: ApiModule = {
 };
 
 const empty = z.object({});
+function scheduleRange(query: Record<string, string>) {
+  const { from, to } = z
+    .object({ from: z.string().datetime(), to: z.string().datetime() })
+    .parse(query);
+  const duration = Date.parse(to) - Date.parse(from);
+  requireCondition(duration > 0 && duration <= 62 * 86400000, 400, 'invalid_range');
+  return [from, to] as const;
+}
+
 function registerBusiness(app: FastifyInstance, deps: ApiDependencies) {
   const { db, authenticate, env, openApi } = deps;
   const media = new MediaService(env);
@@ -113,6 +122,39 @@ function registerBusiness(app: FastifyInstance, deps: ApiDependencies) {
         'select * from studio_resources where studio_id=$1 and deleted_at is null',
         [c.params.id],
       ),
+    };
+  });
+  route('GET', '/v1/studios/:id/schedule', empty, async (c, tx) => {
+    const [from, to] = scheduleRange(c.query);
+    const membership = await tx.optional<{ role: 'manager' | 'photographer' }>(
+      `select m.role from studio_members m join studios s on s.id=m.studio_id
+       where m.studio_id=$1 and m.user_id=$2 and s.deleted_at is null`,
+      [c.params.id, c.userId],
+    );
+    requireCondition(membership, 403, 'forbidden');
+    const managesStudio = membership.role === 'manager';
+    return {
+      bookings: await tx.rows(
+        `select b.id, b.service_name, b.status, b.scheduled_start, b.scheduled_end,
+                p.display_name as client_name
+         from bookings b join profiles p on p.id=b.client_id
+         where b.studio_id=$1 and b.scheduled_end>$2 and b.scheduled_start<$3
+           and b.status in ('confirmed','in_progress','proofing','delivered','completed')
+           and ($4::boolean or private.provider_side(b.id))
+         order by b.scheduled_start,b.id`,
+        [c.params.id, from, to, managesStudio],
+      ),
+      blocks: managesStudio
+        ? await tx.rows(
+            `select e.id, e.label, e.booking_id, r.name as resource_name,
+                lower(e.during) as starts_at, upper(e.during) as ends_at
+         from schedule_entries e join studio_resources r on r.id=e.resource_id
+         where r.studio_id=$1 and r.deleted_at is null
+           and e.during && tstzrange($2,$3,'[)')
+         order by lower(e.during),e.id`,
+            [c.params.id, from, to],
+          )
+        : [],
     };
   });
   route('GET', '/v1/creative-projects/:id/messages', empty, async (c, tx) => {
@@ -272,6 +314,7 @@ function registerBusiness(app: FastifyInstance, deps: ApiDependencies) {
           bookingId: schemas.idSchema.nullable(),
           studioId: schemas.idSchema.nullable(),
           event: z.string(),
+          dueAt: z.string().nullable().optional(),
           createdAt: z.string(),
           readAt: z.string().nullable(),
         }),
@@ -285,10 +328,11 @@ function registerBusiness(app: FastifyInstance, deps: ApiDependencies) {
           bookingId: string | null;
           studioId: string | null;
           event: string;
+          dueAt: string | null;
           createdAt: string;
           readAt: string | null;
         }>(
-          'select id,booking_id,studio_id,event,created_at,read_at from notifications where recipient_id=$1 and ($2::boolean = false or read_at is null) order by created_at desc,id desc limit $3 offset $4',
+          'select id,booking_id,studio_id,event,due_at,created_at,read_at from notifications where recipient_id=$1 and ($2::boolean = false or read_at is null) order by created_at desc,id desc limit $3 offset $4',
           [
             actor.id,
             query.unread === 'true',
@@ -482,29 +526,52 @@ function registerBusiness(app: FastifyInstance, deps: ApiDependencies) {
     z.object({ status: z.enum(['agreed', 'rejected']) }),
     (c, tx, i) => room.updateDecision(tx, c.userId, c.params.id, c.params.decisionId, i.status),
   );
+  async function editablePreviewGallery(tx: Transaction, id: string) {
+    const b = await booking(tx, id, true);
+    await providerSide(tx, id);
+    requireCondition(b.status === 'in_progress' || b.status === 'proofing', 422, 'gallery_locked');
+    const gallery =
+      b.status === 'in_progress'
+        ? await tx.one<{ id: string; round: number }>(
+            "select id,round from galleries where booking_id=$1 and status='draft' for update",
+            [id],
+          )
+        : await tx.optional<{ id: string; round: number }>(
+            "select id,round from galleries where booking_id=$1 and status='open_for_selection' and round>1 for update",
+            [id],
+          );
+    requireCondition(gallery, 422, 'gallery_locked');
+    return gallery;
+  }
+
+  route(
+    'PATCH',
+    '/v1/bookings/:id/gallery-drive',
+    z.object({ url: schemas.galleryDriveUrlSchema.nullable() }),
+    async (c, tx, input) => {
+      const gallery = await editablePreviewGallery(tx, c.params.id);
+      if (input.url) {
+        await tx.execute(
+          `insert into gallery_drive_sources(gallery_id,round,url) values($1,$2,$3)
+         on conflict(gallery_id,round) do update set url=excluded.url`,
+          [gallery.id, gallery.round, input.url],
+        );
+      } else {
+        await tx.execute('delete from gallery_drive_sources where gallery_id=$1 and round=$2', [
+          gallery.id,
+          gallery.round,
+        ]);
+      }
+      return { url: input.url };
+    },
+  );
+
   route(
     'POST',
     '/v1/bookings/:id/gallery-images',
     schemas.portfolioImageInputSchema,
     async (c, tx, i) => {
-      const b = await booking(tx, c.params.id, true);
-      await providerSide(tx, c.params.id);
-      requireCondition(
-        b.status === 'in_progress' || b.status === 'proofing',
-        422,
-        'gallery_locked',
-      );
-      const gallery =
-        b.status === 'in_progress'
-          ? await tx.one<{ id: string; round: number }>(
-              "select id,round from galleries where booking_id=$1 and status='draft' for update",
-              [b.id],
-            )
-          : await tx.optional<{ id: string; round: number }>(
-              "select id,round from galleries where booking_id=$1 and status='open_for_selection' and round>1 for update",
-              [b.id],
-            );
-      requireCondition(gallery, 422, 'gallery_locked');
+      const gallery = await editablePreviewGallery(tx, c.params.id);
       const file = await media.verify('gallery-previews', i.storagePath, c.params.id);
       const image = await tx.optional(
         `insert into gallery_images(gallery_id,storage_path,width,height,caption,provenance,proof_round)
@@ -528,6 +595,22 @@ function registerBusiness(app: FastifyInstance, deps: ApiDependencies) {
       );
     },
   );
+  route('DELETE', '/v1/bookings/:id/gallery-images/:imageId', empty, async (c, tx) => {
+    const b = await booking(tx, c.params.id, true);
+    await providerSide(tx, b.id);
+    requireCondition(['in_progress', 'proofing'].includes(b.status), 422, 'gallery_locked');
+    await tx.one(
+      `delete from gallery_images i using galleries g
+         where i.id=$2 and i.gallery_id=g.id and g.booking_id=$1 and i.proof_round=g.round
+           and (g.status='draft' or (g.status='open_for_selection' and g.round>1))
+           and not exists (select 1 from gallery_selections where image_id=i.id)
+           and not exists (select 1 from photo_feedback where image_id=i.id)
+           and not exists (select 1 from ai_artifacts where original_image_id=i.id)
+         returning i.id`,
+      [b.id, c.params.imageId],
+    );
+    return { ok: true };
+  });
   route(
     'POST',
     '/v1/bookings/:id/gallery-groups/retry',
@@ -640,18 +723,10 @@ function registerBusiness(app: FastifyInstance, deps: ApiDependencies) {
     moderation.resubmitReview(tx, c.params.id, c.userId, i),
   );
   route('GET', '/v1/me/timeline', empty, async (c, tx) => {
-    const range = z
-      .object({ from: z.string().datetime(), to: z.string().datetime() })
-      .parse(c.query);
-    requireCondition(
-      Date.parse(range.to) > Date.parse(range.from) &&
-        Date.parse(range.to) - Date.parse(range.from) <= 62 * 86400000,
-      400,
-      'invalid_range',
-    );
+    const [from, to] = scheduleRange(c.query);
     return tx.rows(
       'select * from bookings where private.can_read_booking(id) and scheduled_start>=$1 and scheduled_start<$2 order by scheduled_start',
-      [range.from, range.to],
+      [from, to],
     );
   });
   route('GET', '/v1/me/schedule', empty, (_c, tx) =>

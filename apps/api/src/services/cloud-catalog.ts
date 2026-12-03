@@ -589,7 +589,7 @@ export function createCloudCatalog(env: ApiEnv) {
               .select('*,profiles(avatar_path,user_name)')
               .eq('id', id)
               .maybeSingle()
-          : Promise.resolve({ data: null, error: null }),
+          : publicClient.from('studios').select('*').eq('id', id).maybeSingle(),
       ]);
       for (const result of [services, portfolios, reviews, cover]) check(result.error);
       return providerDetailSchema.parse({
@@ -602,13 +602,14 @@ export function createCloudCatalog(env: ApiEnv) {
         coverPath:
           z.object({ cover_path: z.string().nullable().optional() }).nullable().parse(cover.data)
             ?.cover_path ?? null,
-        avatarPath:
-          z
-            .object({
-              profiles: z.object({ avatar_path: z.string().nullable() }).nullable().optional(),
-            })
-            .nullable()
-            .parse(cover.data)?.profiles?.avatar_path ?? null,
+        avatarPath: z
+          .object({
+            avatar_path: z.string().nullish(),
+            profiles: z.object({ avatar_path: z.string().nullable() }).nullable().optional(),
+          })
+          .nullable()
+          .transform((row) => row?.avatar_path ?? row?.profiles?.avatar_path ?? null)
+          .parse(cover.data),
         services: normalizeRow(services.data ?? []),
         portfolios: (portfolios.data ?? []).map((row) => presentPortfolio(row, data.display_name)),
         reviews: (reviews.data ?? []).map((review) => ({
@@ -636,7 +637,7 @@ export function createCloudCatalog(env: ApiEnv) {
         publicClient
           .from('portfolios')
           .select(
-            'id,title,description,service_portfolios!inner(service_id),portfolio_images(id,caption,storage_path)',
+            'id,title,description,service_portfolios!inner(service_id),portfolio_images(id,caption,storage_path,width,height)',
           )
           .eq('service_portfolios.service_id', id)
           .eq(owner, ownerId)
@@ -677,6 +678,8 @@ export function createCloudCatalog(env: ApiEnv) {
           previews: album.portfolio_images.map((photo) => ({
             id: photo.id,
             caption: photo.caption,
+            width: photo.width,
+            height: photo.height,
             url:
               buildPublicPortfolioThumbnailUrl(env.API_PUBLIC_ORIGIN, photo.storage_path) ??
               buildPublicPortfolioImageUrl(

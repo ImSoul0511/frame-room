@@ -110,11 +110,22 @@ export const maxDeliveryDays = 32767;
 export const deliveryTermsSchema = z.object({
   deliveryDays: nonnegative.max(maxDeliveryDays).nullish(),
   highlightsDays: nonnegative.max(maxDeliveryDays).nullish(),
+  previewDays: nonnegative.max(maxDeliveryDays).nullish(),
+  selectionDays: nonnegative.max(maxDeliveryDays).nullish(),
 });
 type DeliveryTerms = z.infer<typeof deliveryTermsSchema>;
 
-function validDeliveryOrder({ deliveryDays, highlightsDays }: DeliveryTerms) {
-  return deliveryDays == null || highlightsDays == null || highlightsDays <= deliveryDays;
+function validDeliveryOrder({
+  deliveryDays,
+  highlightsDays,
+  previewDays,
+  selectionDays,
+}: DeliveryTerms) {
+  const stages = [previewDays, selectionDays, deliveryDays].filter((days) => days != null);
+  return (
+    stages.every((days, i) => i === 0 || days >= stages[i - 1]) &&
+    (deliveryDays == null || highlightsDays == null || highlightsDays <= deliveryDays)
+  );
 }
 
 export function bookingDeliveryDeadlines(shootEnd: number, terms: DeliveryTerms) {
@@ -126,6 +137,8 @@ export function bookingDeliveryDeadlines(shootEnd: number, terms: DeliveryTerms)
   return {
     deliveryDueAt: dueAt(terms.deliveryDays),
     highlightsDueAt: dueAt(terms.highlightsDays),
+    previewDueAt: dueAt(terms.previewDays),
+    selectionDueAt: dueAt(terms.selectionDays),
   };
 }
 
@@ -218,7 +231,15 @@ export const serviceDetailSchema = z.object({
       id: idSchema,
       title: z.string(),
       description: z.string(),
-      previews: z.array(z.object({ id: idSchema, caption: z.string(), url: z.string() })),
+      previews: z.array(
+        z.object({
+          id: idSchema,
+          caption: z.string(),
+          url: z.string(),
+          width: z.number().int().positive().optional(),
+          height: z.number().int().positive().optional(),
+        }),
+      ),
     }),
   ),
   addOns: z.array(
@@ -281,6 +302,8 @@ export const briefContentSchema = z.object({
       scheduledEnd: z.string().datetime().optional(),
       deliveryDueAt: z.string().datetime().optional(),
       highlightsDueAt: z.string().datetime().optional(),
+      previewDueAt: z.string().datetime().optional(),
+      selectionDueAt: z.string().datetime().optional(),
     })
     .refine((value) => value.retouchedCount <= value.photoCount, { path: ['retouchedCount'] })
     .optional(),
@@ -408,6 +431,7 @@ export const bookingSchema = z.object({
   scheduledEnd: z.string(),
   totalPrice: z.number(),
   serviceName: z.string(),
+  note: z.string().optional(),
   version: z.number(),
   agreedBriefVersion: z.number().nullable(),
   completionDueAt: z.string().datetime().nullable().optional(),
@@ -449,9 +473,20 @@ export const decisionInputSchema = z.object({
     })
     .optional(),
 });
+export const galleryDriveUrlSchema = z
+  .string()
+  .trim()
+  .max(2048)
+  .url()
+  .regex(
+    /^https:\/\/drive\.google\.com\/drive\/(?:u\/\d+\/)?folders\/[A-Za-z0-9_-]+(?:\?[^\s#]*)?$/,
+  );
+export const shootConfirmationWindowMs = 24 * 60 * 60 * 1000;
+
 export const selectionInputSchema = z.object({
   imageIds: z.array(idSchema).max(10000),
   albumNote: z.string().trim().max(2000).optional(),
+  drivePhotoNames: z.array(z.string().trim().min(1).max(255)).max(10000).optional(),
 });
 export const photoFeedbackInputSchema = z
   .object({

@@ -4,6 +4,7 @@ import { Action, Feedback, FilePicker } from '../../components/ui';
 import { useStrings } from '../../lib/i18n';
 
 export function MessageComposer({
+  senderLabel,
   text,
   attachment,
   isSending,
@@ -15,6 +16,7 @@ export function MessageComposer({
   onFile,
   onSubmit,
 }: {
+  senderLabel?: string;
   text: string;
   attachment: string | null;
   isSending: boolean;
@@ -46,6 +48,7 @@ export function MessageComposer({
         }
       }}
     >
+      {senderLabel ? <small className="messenger-sender-label">{senderLabel}</small> : null}
       <TextArea
         label={t.workspaceUi.messages}
         isLabelHidden

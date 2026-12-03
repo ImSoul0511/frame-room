@@ -105,7 +105,9 @@ export function ConversationHistory({
               : message.senderAvatarPath
           }
           isOwn={
-            message.type === 'system' && message.bookingId ? !isClient : message.senderId === userId
+            message.senderStudioId || (message.type === 'system' && message.bookingId)
+              ? !isClient
+              : message.senderId === userId
           }
           name={
             message.type === 'system' && message.bookingId
@@ -120,7 +122,7 @@ export function ConversationHistory({
           message={pendingMessage}
           avatarPath={pendingMessage.senderAvatarPath}
           isOwn
-          name={currentUserName}
+          name={pendingMessage.senderName ?? currentUserName}
           pendingStatus={pendingStatus}
         />
       ) : null}

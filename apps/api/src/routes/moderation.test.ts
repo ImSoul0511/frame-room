@@ -200,6 +200,61 @@ describe('studio dashboard (108a)', () => {
   });
 });
 
+describe('studio calendar', () => {
+  const from = '2030-11-30T17:00:00.000Z';
+  const to = '2030-12-31T17:00:00.000Z';
+  const url = `/v1/studios/${STUDIO_ID}/schedule?${new URLSearchParams({ from, to })}`;
+
+  it('reads only the studio’s overlapping bookings and resource blocks for the selected range', async () => {
+    const app = createTestApp();
+    const bookings = [{ id: REPORT_ID, status: 'confirmed', clientName: 'Client' }];
+    const blocks = [{ id: TARGET_ID, label: 'Room maintenance' }];
+    queue.push(
+      { kind: 'optional', value: { role: 'manager' } },
+      { kind: 'rows', value: bookings },
+      { kind: 'rows', value: blocks },
+    );
+    const res = await app.inject({ url, headers: { authorization: 'Bearer manager' } });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().data).toEqual({ bookings, blocks });
+    expect(executedSql[1]).toMatchObject({
+      sql: expect.stringContaining(
+        'b.studio_id=$1 and b.scheduled_end>$2 and b.scheduled_start<$3',
+      ),
+      params: [STUDIO_ID, from, to, true],
+    });
+    expect(executedSql[2]).toMatchObject({
+      sql: expect.stringContaining("e.during && tstzrange($2,$3,'[)')"),
+      params: [STUDIO_ID, from, to],
+    });
+  });
+
+  it('limits a studio photographer to their own assignments', async () => {
+    const app = createTestApp();
+    const bookings = [{ id: REPORT_ID, status: 'confirmed' }];
+    queue.push(
+      { kind: 'optional', value: { role: 'photographer' } },
+      { kind: 'rows', value: bookings },
+    );
+    const res = await app.inject({ url, headers: { authorization: 'Bearer user' } });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().data).toEqual({ bookings, blocks: [] });
+    expect(executedSql[1]).toMatchObject({
+      sql: expect.stringContaining('private.provider_side(b.id)'),
+      params: [STUDIO_ID, from, to, false],
+    });
+    expect(executedSql).toHaveLength(2);
+  });
+
+  it('rejects non-members before reading schedule details', async () => {
+    const app = createTestApp();
+    queue.push({ kind: 'optional', value: undefined });
+    const res = await app.inject({ url, headers: { authorization: 'Bearer user' } });
+    expect(res.statusCode).toBe(403);
+    expect(executedSql).toHaveLength(1);
+  });
+});
+
 describe('content reports and admin moderation (108b)', () => {
   it('allows any verified user to submit a content report and validates target/reason', async () => {
     const app = createTestApp();

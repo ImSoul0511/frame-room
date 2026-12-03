@@ -11,9 +11,11 @@ import { AccountLookup } from '../../components/AccountLookup';
 export function ProjectMembers({
   projectId,
   canManage,
+  compact = false,
 }: {
   projectId: string;
   canManage: boolean;
+  compact?: boolean;
 }) {
   const t = useStrings();
   const { session } = useAuth();
@@ -22,6 +24,7 @@ export function ProjectMembers({
   const candidatePath = `/v1/creative-projects/${projectId}/member-candidates`;
   const queryKey = ['api', session?.user.id ?? 'public', path];
   const members = useApi<ProjectMember[]>(path);
+  const [showForm, setShowForm] = useState(!compact);
   const [account, setAccount] = useState('');
   const [selectedId, setSelectedId] = useState<string>();
   const [memberToRemove, setMemberToRemove] = useState<ProjectMember>();
@@ -44,9 +47,23 @@ export function ProjectMembers({
   });
   return (
     <section className="panel project-members">
-      <h2>{t.project.members}</h2>
-      <p className="muted">{canManage ? t.project.membersHint : t.project.memberAccess}</p>
-      {canManage ? (
+      <div className="row wrap between">
+        <h2>{t.project.members}</h2>
+        {compact && canManage ? (
+          <button
+            className="button-link"
+            type="button"
+            aria-expanded={showForm}
+            onClick={() => setShowForm((visible) => !visible)}
+          >
+            {showForm ? t.cancel : t.project.addMember}
+          </button>
+        ) : null}
+      </div>
+      {!compact || showForm ? (
+        <p className="muted">{canManage ? t.project.membersHint : t.project.memberAccess}</p>
+      ) : null}
+      {canManage && showForm ? (
         <Form
           onSubmit={() => {
             if (selectedId && !add.isPending) add.mutate(selectedId);

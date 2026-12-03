@@ -468,22 +468,33 @@ export function Modal({
   onClose,
   children,
   pending = false,
+  open = true,
 }: {
   title: string;
   onClose: () => void;
   children: ReactNode;
   pending?: boolean;
+  open?: boolean;
 }) {
   const t = useStrings();
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
   const [submitted, setSubmitted] = useState(false);
   useEffect(() => {
-    if (pending || submitted) ref.current?.close();
+    if (!open || pending || submitted) ref.current?.close();
     else ref.current?.showModal();
-  }, [pending, submitted]);
+  }, [open, pending, submitted]);
   return (
-    <dialog ref={ref} onCancel={onClose} aria-labelledby={id} className="modal">
+    <dialog
+      ref={ref}
+      onCancel={(event) => {
+        event.stopPropagation();
+        event.preventDefault();
+        onClose();
+      }}
+      aria-labelledby={id}
+      className="modal"
+    >
       <div className="row between">
         <h2 id={id}>{title}</h2>
         <button type="button" className="icon-button" onClick={onClose} aria-label={t.close} />

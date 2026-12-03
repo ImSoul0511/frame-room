@@ -1,22 +1,30 @@
 import { useState } from 'react';
-import { Modal } from '../../components/ui';
+import { useQueryClient } from '@tanstack/react-query';
+import { Action, Feedback, Modal } from '../../components/ui';
 import { useStrings } from '../../lib/i18n';
 import { ReportButton } from '../../pages/SettingsPage';
 import { PhotoDiscoveryGrid } from '../catalog/PhotoDiscoveryGrid';
-import type { Image, Portfolio, Tag } from '../../lib/types';
-import { ImageTagsEditor } from '../catalog/ImageTagsEditor';
+import type { Image, Portfolio } from '../../lib/types';
+import { api } from '../../lib/api';
+import { useTask } from '../../lib/hooks';
 
 export function PhotoGallery({
   photos,
   portfolio,
-  editTags,
+  canEdit = false,
 }: {
   photos: Image[];
   portfolio: Portfolio;
-  editTags?: Tag[];
+  canEdit?: boolean;
 }) {
   const t = useStrings();
   const [selected, setSelected] = useState<number | null>(null);
+  const client = useQueryClient();
+  const remove = useTask(async (imageId: string) => {
+    await api(`/v1/portfolio-images/${imageId}`, { method: 'DELETE' });
+    setSelected(null);
+    await client.invalidateQueries({ queryKey: ['api'] });
+  });
   const current = selected === null ? null : photos[selected];
   const previous = () =>
     setSelected((value) => (value === null ? null : (value + photos.length - 1) % photos.length));
@@ -26,7 +34,7 @@ export function PhotoGallery({
       <PhotoDiscoveryGrid
         className="album-photo-grid"
         photos={photos.map((photo) => ({ ...photo, portfolioId: portfolio.id }))}
-        onOpenPhoto={editTags ? setSelected : undefined}
+        onOpenPhoto={canEdit ? setSelected : undefined}
       />
       {current ? (
         <Modal title={t.profileUi.gallery} onClose={() => setSelected(null)}>
@@ -52,8 +60,17 @@ export function PhotoGallery({
                 {t.profileUi.next}
               </button>
             </div>
-            {editTags ? (
-              <ImageTagsEditor key={current.id} image={current} tags={editTags} />
+            {canEdit ? (
+              <>
+                <Feedback error={remove.error} />
+                <Action
+                  secondary
+                  pending={remove.isPending}
+                  onClick={() => remove.mutate(current.id)}
+                >
+                  {t.workspaceUi.deletePhoto}
+                </Action>
+              </>
             ) : (
               <ReportButton targetType="portfolio_image" targetId={current.id} />
             )}

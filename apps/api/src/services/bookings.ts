@@ -87,7 +87,8 @@ export async function createBooking(
   const start = Date.parse(input.scheduledStart);
   const end = start + duration * 60000;
   requireCondition(
-    duration <= maxBookingDurationMinutes &&
+    start > Date.now() &&
+      duration <= maxBookingDurationMinutes &&
       (!input.scheduledEnd ||
         Date.parse(input.scheduledEnd) - start <= maxBookingDurationMinutes * 60000),
     422,
@@ -265,6 +266,8 @@ export async function reschedule(
   id: string,
   input: z.infer<typeof scheduleInputSchema>,
 ) {
+  const current = await booking(tx, id, true);
+  requireBeforeShoot(current);
   return tx.one<Booking>('select * from public.frameroom_reschedule($1,$2,$3,$4,$5,$6)', [
     id,
     input.version,
@@ -425,11 +428,15 @@ export async function availablePhotographers(
       : undefined;
   const scope = briefContentSchema.safeParse(latest?.content).data?.requirements;
   return tx.rows(
-    `select p.id,p.display_name, not exists (
-      select 1 from schedule_entries e where e.photographer_id=p.id and e.booking_id is distinct from $2::uuid
-      and e.during && tstzrange($3,$4,'[)')
-    ) as is_available, exists (select 1 from booking_team t where t.booking_id=$2 and t.photographer_id=p.id) as is_assigned
+    `select p.id,p.display_name, busy.conflicts='[]'::jsonb as is_available, busy.conflicts,
+      exists (select 1 from booking_team t where t.booking_id=$2 and t.photographer_id=p.id) as is_assigned
     from studio_members m join photographers p on p.user_id=m.user_id
+    cross join lateral (
+      select coalesce(jsonb_agg(jsonb_build_object('start',lower(e.during),'end',upper(e.during))
+        order by lower(e.during)), '[]'::jsonb) as conflicts
+      from schedule_entries e where e.photographer_id=p.id and e.booking_id is distinct from $2::uuid
+        and e.during && tstzrange($3,$4,'[)')
+    ) busy
      where m.studio_id=$1 and not p.is_hidden order by p.display_name,p.id`,
     [
       b.studioId,
@@ -565,7 +572,7 @@ export async function closeBrief(
   reason: string,
 ) {
   const b = await booking(tx, id, true);
-  requireCondition(['pending', 'confirmed', 'in_progress'].includes(b.status), 422, 'brief_locked');
+  requireEditableBrief(b);
   if (b.status === 'pending') await manageProvider(tx, b.photographerId, b.studioId);
   const latest = await tx.one<{
     id: string;
@@ -592,7 +599,20 @@ export async function closeBrief(
   return result;
 }
 
-const cancellableStates = ['confirmed', 'in_progress', 'proofing'];
+function requireBeforeShoot(b: Booking) {
+  requireCondition(Date.parse(b.scheduledStart) > Date.now(), 422, 'booking_started');
+}
+
+function requireEditableBrief(b: Booking) {
+  requireCondition(['pending', 'confirmed'].includes(b.status), 422, 'brief_locked');
+  requireBeforeShoot(b);
+}
+
+function requireCancellableBooking(b: Booking) {
+  requireCondition(b.status === 'confirmed', 422, 'invalid_transition');
+  requireBeforeShoot(b);
+}
+
 export async function proposeCancellation(
   tx: Transaction,
   id: string,
@@ -600,7 +620,7 @@ export async function proposeCancellation(
   reason: string,
 ) {
   const b = await booking(tx, id, true);
-  requireCondition(cancellableStates.includes(b.status), 422, 'invalid_transition');
+  requireCancellableBooking(b);
   if (b.clientId !== actorId) await manageProvider(tx, b.photographerId, b.studioId);
   const proposal = await tx.one(
     'insert into booking_cancellations(booking_id,proposed_by,is_client_proposal,reason) values($1,$2,$3,$4) returning *',
@@ -617,7 +637,7 @@ export async function decideCancellation(
   accept: boolean,
 ) {
   const b = await booking(tx, id, true);
-  requireCondition(cancellableStates.includes(b.status), 422, 'invalid_transition');
+  requireCancellableBooking(b);
   if (b.clientId !== actorId) await manageProvider(tx, b.photographerId, b.studioId);
   const proposal = await tx.one<{ id: string; isClientProposal: boolean; reason: string }>(
     "select * from booking_cancellations where booking_id=$1 and status='proposed' for update",
@@ -731,7 +751,7 @@ export async function createBrief(
   content: z.infer<typeof briefContentSchema>,
 ) {
   const b = await booking(tx, id, true);
-  requireCondition(['pending', 'confirmed', 'in_progress'].includes(b.status), 422, 'brief_locked');
+  requireEditableBrief(b);
   if (b.status === 'pending' && b.clientId !== userId)
     await manageProvider(tx, b.photographerId, b.studioId);
   const requirements = content.requirements;
@@ -741,7 +761,7 @@ export async function createBrief(
     const terms = quantityTerms(b, quantity);
     const delivery = deliveryTermsSchema.safeParse(b.serviceSnapshot).data;
     const deadlines =
-      delivery?.deliveryDays !== undefined || delivery?.highlightsDays !== undefined
+      delivery && Object.values(delivery).some((value) => value !== undefined)
         ? bookingDeliveryDeadlines(Date.parse(schedule.scheduledEnd), delivery)
         : await previousDeliveryDeadlines(tx, id);
     content = {
@@ -777,9 +797,13 @@ export async function createBrief(
 
 async function previousDeliveryDeadlines(tx: Transaction, bookingId: string) {
   type Scope = NonNullable<z.output<typeof briefContentSchema>['requirements']>;
-  const previous = await tx.optional<Pick<Scope, 'deliveryDueAt' | 'highlightsDueAt'>>(
+  const previous = await tx.optional<
+    Pick<Scope, 'deliveryDueAt' | 'highlightsDueAt' | 'previewDueAt' | 'selectionDueAt'>
+  >(
     `select content->'requirements'->>'deliveryDueAt' as delivery_due_at,
-            content->'requirements'->>'highlightsDueAt' as highlights_due_at
+            content->'requirements'->>'highlightsDueAt' as highlights_due_at,
+            content->'requirements'->>'previewDueAt' as preview_due_at,
+            content->'requirements'->>'selectionDueAt' as selection_due_at
      from brief_versions where booking_id=$1 and content ? 'requirements'
      order by version desc limit 1`,
     [bookingId],
@@ -787,6 +811,8 @@ async function previousDeliveryDeadlines(tx: Transaction, bookingId: string) {
   return {
     deliveryDueAt: previous?.deliveryDueAt ?? undefined,
     highlightsDueAt: previous?.highlightsDueAt ?? undefined,
+    previewDueAt: previous?.previewDueAt ?? undefined,
+    selectionDueAt: previous?.selectionDueAt ?? undefined,
   };
 }
 
@@ -797,7 +823,7 @@ export async function approveBrief(
   userId: string,
 ) {
   const b = await booking(tx, bookingId, true);
-  requireCondition(['pending', 'confirmed', 'in_progress'].includes(b.status), 422, 'brief_locked');
+  requireEditableBrief(b);
   if (b.status === 'pending' && b.clientId !== userId)
     await manageProvider(tx, b.photographerId, b.studioId);
   const v = await tx.one<{
@@ -916,12 +942,13 @@ export async function workspace(tx: Transaction, id: string, userId: string) {
       'select * from brief_versions where booking_id=$1 order by version desc',
       [id],
     ),
-    cancellation: cancellableStates.includes(b.status)
-      ? ((await tx.optional(
-          "select * from booking_cancellations where booking_id=$1 and status='proposed'",
-          [id],
-        )) ?? null)
-      : null,
+    cancellation:
+      b.status === 'confirmed' && Date.parse(b.scheduledStart) > Date.now()
+        ? ((await tx.optional(
+            "select * from booking_cancellations where booking_id=$1 and status='proposed'",
+            [id],
+          )) ?? null)
+        : null,
     messages:
       room && ['confirmed', 'in_progress'].includes(b.status)
         ? await tx.rows(
@@ -958,6 +985,12 @@ export async function workspace(tx: Transaction, id: string, userId: string) {
     roundNotes: gallery
       ? await tx.rows(
           'select round,note from gallery_round_notes where gallery_id=$1 order by round',
+          [gallery.id],
+        )
+      : [],
+    driveSources: gallery
+      ? await tx.rows(
+          'select round,url,selected_names from gallery_drive_sources where gallery_id=$1 order by round',
           [gallery.id],
         )
       : [],

@@ -9,7 +9,7 @@ The Fastify server processes similar photo groups after preview uploads. It uses
 ## Enable portfolio vector search
 
 1. Apply the ordered migrations, including [photo search and gallery grouping](../../supabase/migrations/20261203000600_photo_search_and_gallery_groups.sql).
-2. Install `pyarrow` and `psycopg[binary]` for the import command. Run `python notebooks/import_portfolio_embeddings.py portfolio_embeddings.parquet` with the target `DATABASE_URL` provided in the environment. The importer skips rejected images, genre-only labels, and images whose source has changed.
+2. Install `pyarrow` and `psycopg[binary]` for the import command. Run `python notebooks/import_portfolio_embeddings.py portfolio_embeddings.parquet` with the target `DATABASE_URL` provided in the environment. The importer requires at least two distinct active tags outside the genre category and skips rejected images and images whose source has changed.
 3. From `apps/ai-service`, install `requirements.txt` and run `python -m uvicorn app.main:app --host 127.0.0.1 --port 8001`. The service loads the same checkpoint revision as the notebook and encodes queries on CPU. Set `PHOTO_ENCODER_URL=http://127.0.0.1:8001` in the Fastify environment.
 
 The normal API startup processes gallery grouping when Postgres and Supabase Storage credentials are configured. The existing [TypeScript worker](../../apps/api/src/worker.ts) runs the other queued AI operations.

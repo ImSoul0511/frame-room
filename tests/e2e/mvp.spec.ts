@@ -1,4 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
+import { createRequire } from 'node:module';
+import { resolve } from 'node:path';
 
 test('English default and persistent bilingual preference preserve form input', async ({
   page,
@@ -54,6 +56,29 @@ const cloudJourneyConfigured = Boolean(
   process.env.FRAME_ROOM_E2E_OUTSIDER_EMAIL &&
   process.env.FRAME_ROOM_E2E_PASSWORD,
 );
+
+async function moveFixtureShootIntoThePast(projectId: string) {
+  const { Client } = createRequire(resolve('apps/api/package.json'))('pg');
+  const db = new Client({ connectionString: process.env.CLOUD_TEST_DATABASE_URL });
+  await db.connect();
+  try {
+    await db.query('begin');
+    await db.query(
+      `update bookings set scheduled_start=now()-interval '1 hour'-(scheduled_end-scheduled_start),
+        scheduled_end=now()-interval '1 hour' where project_id=$1 and status='confirmed'`,
+      [projectId],
+    );
+    await db.query(
+      `update schedule_entries e set during=tstzrange(b.scheduled_start,b.scheduled_end,'[)')
+       from bookings b where b.project_id=$1 and e.booking_id=b.id`,
+      [projectId],
+    );
+    await db.query('commit');
+  } finally {
+    await db.end();
+  }
+}
+
 test('real client and studio manager complete a private shoot workflow', async ({
   browser,
   request,
@@ -118,9 +143,12 @@ test('real client and studio manager complete a private shoot workflow', async (
     await expect(manager.getByText('Confirmed', { exact: true })).toBeVisible();
     await client.reload();
     await expect(client.getByText('Confirmed', { exact: true })).toBeVisible();
-    await manager.getByRole('button', { name: 'Start shoot', exact: true }).click();
-    await expect(manager.getByText('In progress', { exact: true })).toBeVisible();
-    await manager.getByRole('tab', { name: 'Photo selection', exact: true }).click();
+    await expect(manager.getByRole('button', { name: 'Start shoot', exact: true })).toHaveCount(0);
+    await moveFixtureShootIntoThePast(projectId);
+    await manager.reload();
+    await manager.getByRole('button', { name: 'Confirm shoot completed', exact: true }).click();
+    await expect(manager.getByText('Preparing previews', { exact: true })).toBeVisible();
+    await manager.getByRole('tab', { name: 'Photos & retouching', exact: true }).click();
     const fixture = {
       name: 'proof.png',
       mimeType: 'image/png',
@@ -129,27 +157,29 @@ test('real client and studio manager complete a private shoot workflow', async (
         'base64',
       ),
     };
-    await manager.getByLabel('Add previews', { exact: true }).setInputFiles(fixture);
+    await manager.getByLabel('Upload photo set', { exact: true }).setInputFiles(fixture);
     await expect(manager.getByRole('img', { name: 'proof.png', exact: true })).toBeVisible();
-    await manager.getByRole('button', { name: 'Open photo selection', exact: true }).click();
+    await manager.getByRole('button', { name: 'Send previews to the client', exact: true }).click();
     await client.reload();
-    await client.getByRole('tab', { name: 'Photo selection', exact: true }).click();
+    await client.getByRole('tab', { name: 'Photos & retouching', exact: true }).click();
     await client.getByRole('checkbox', { name: 'Selected: proof.png', exact: true }).check();
     await client.getByRole('button', { name: 'Submit selection', exact: true }).click();
     await expect(client.getByRole('button', { name: 'Submit selection', exact: true })).toHaveCount(
       0,
     );
+    const approveProof = client.getByRole('button', { name: 'Approve final proof', exact: true });
+    if (await approveProof.isVisible()) await approveProof.click();
     await manager.reload();
-    await manager.getByRole('tab', { name: 'Delivery', exact: true }).click();
     await manager
       .getByLabel('Add final photos', { exact: true })
       .setInputFiles({ ...fixture, name: 'final.png' });
     await expect(manager.getByText('final.png', { exact: true })).toBeVisible();
     await manager.getByRole('button', { name: 'Deliver photos', exact: true }).click();
-    await expect(manager.getByText('Delivered', { exact: true })).toBeVisible();
+    await expect(manager.getByRole('button', { name: 'Deliver photos', exact: true })).toHaveCount(
+      0,
+    );
     await client.reload();
     await client.getByRole('button', { name: 'Confirm completion', exact: true }).click();
-    await client.getByRole('tab', { name: 'Delivery', exact: true }).click();
     await client
       .getByLabel('Comment', { exact: true })
       .fill('Verified from the browser on the test project.');

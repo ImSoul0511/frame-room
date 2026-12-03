@@ -317,7 +317,7 @@ function DiscoverySearch() {
               ))}
             </div>
           ) : (
-            <PhotoDiscoveryGrid photos={portfolios} />
+            <PhotoDiscoveryGrid className="discovery-photo-grid-compact" photos={portfolios} />
           )}
           <SearchPagination
             query={activeQuery}

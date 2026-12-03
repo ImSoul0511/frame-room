@@ -25,6 +25,15 @@
   margin: 0;
   border-top: 0;
 }
+.project-content-main {
+  display: grid;
+  min-width: 0;
+  gap: 1rem;
+}
+.project-content-main > .panel {
+  margin: 0;
+  border-top: 0;
+}
 .project-workspace .booking-detail {
   max-width: none;
 }

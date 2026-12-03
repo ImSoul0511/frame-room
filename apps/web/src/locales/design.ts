@@ -35,7 +35,7 @@ export const designEnglish = {
   collectionsLoaded: 'collections loaded',
   loadMore: 'Load more collections',
   calendar: 'Your shoot calendar',
-  calendarDescription: 'Confirmed shoots in chronological order, with start and end times (GMT+7).',
+  calendarDescription: 'Shoot times and busy periods in GMT+7.',
   today: 'Today',
   previousMonth: 'Previous month',
   nextMonth: 'Next month',
@@ -104,8 +104,7 @@ export const designVietnamese: typeof designEnglish = {
   collectionsLoaded: 'bộ ảnh đã tải',
   loadMore: 'Xem thêm bộ ảnh',
   calendar: 'Lịch chụp của bạn',
-  calendarDescription:
-    'Lịch đã xác nhận theo thứ tự thời gian, với giờ bắt đầu và kết thúc (GMT+7).',
+  calendarDescription: 'Giờ chụp và các khoảng bận theo GMT+7.',
   today: 'Hôm nay',
   previousMonth: 'Tháng trước',
   nextMonth: 'Tháng sau',

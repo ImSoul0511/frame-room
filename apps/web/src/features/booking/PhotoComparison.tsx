@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { FittedImage } from '../../components/FittedImage';
 import { Action, Modal, Select } from '../../components/ui';
 import { useStrings } from '../../lib/i18n';
 import type { Image } from '../../lib/types';
@@ -65,7 +66,7 @@ export function PhotoComparison({
                 ))}
               </Select>
               <div className="photo-comparison-frame">
-                <img
+                <FittedImage
                   src={photo.url}
                   alt={photo.caption || t.booking.gallery}
                   style={{ transform: `scale(${zoom})` }}

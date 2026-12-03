@@ -272,6 +272,14 @@ export function findPhotographerProfileImages(tx: Transaction, id: string) {
   );
 }
 
+export function findStudioProfileImages(tx: Transaction, id: string) {
+  return tx.optional<{ coverPath: string | null; avatarPath: string | null; userName?: never }>(
+    `select to_jsonb(s)->>'cover_path' as cover_path, to_jsonb(s)->>'avatar_path' as avatar_path
+     from studios s where s.id=$1 and not s.is_hidden and s.deleted_at is null`,
+    [id],
+  );
+}
+
 export async function listActiveServicesByProvider(
   tx: Transaction,
   type: 'photographer' | 'studio',
@@ -282,8 +290,10 @@ export async function listActiveServicesByProvider(
     `select id, name, description, genre, duration_minutes, price,
             photo_count, retouched_count, is_active, selection_quota, revision_limit, billing_unit, proofing_mode,
             delivery_days, highlights_days,
+            to_jsonb(s)->'preview_days' as preview_days,
+            to_jsonb(s)->'selection_days' as selection_days,
             owner_type, photographer_id, studio_id
-     from services
+     from services s
      where ${column} = $1 and is_active = true and deleted_at is null
      order by price, name`,
     [providerId],
@@ -362,9 +372,33 @@ export function listInvitablePhotographers(
     `select p.id, p.display_name, pr.user_name from photographers p join profiles pr on pr.id = p.user_id
      where not p.is_hidden and ${condition}
        and not exists (select 1 from studio_members m where m.studio_id=$1 and m.user_id=p.user_id)
-       and not exists (select 1 from studio_invitations i where i.studio_id=$1 and i.photographer_id=p.id and i.status='pending')
+       and not exists (select 1 from studio_invitations i where i.studio_id=$1 and i.recipient_user_id=p.user_id and i.status='pending')
      order by p.display_name, p.id limit 30`,
     [studioId, 'userId' in search ? search.userId : search.term],
+  );
+}
+
+export function listInvitableAccounts(
+  tx: Transaction,
+  studioId: string,
+  role: StudioInvitationInput['role'],
+  search: { term: string } | { userId: string },
+) {
+  const condition =
+    'userId' in search
+      ? 'pr.id = $2'
+      : `(strpos(lower(pr.display_name), lower($2)) > 0
+          or strpos(lower(pr.user_name), lower($2)) > 0
+          or strpos(lower(p.display_name), lower($2)) > 0)`;
+  return tx.rows<{ id: string; displayName: string; userName: string }>(
+    `select pr.id, pr.display_name, pr.user_name
+     from profiles pr join auth.users u on u.id=pr.id and u.email_confirmed_at is not null
+     left join photographers p on p.user_id=pr.id and not p.is_hidden
+     where ${condition} and ($3 <> 'photographer' or p.id is not null)
+       and not exists (select 1 from studio_members m where m.studio_id=$1 and m.user_id=pr.id)
+       and not exists (select 1 from studio_invitations i where i.studio_id=$1 and i.recipient_user_id=pr.id and i.status='pending')
+     order by pr.display_name, pr.id limit 30`,
+    [studioId, 'userId' in search ? search.userId : search.term, role],
   );
 }
 
@@ -522,10 +556,11 @@ export function listPublicServicePortfolios(tx: Transaction, serviceId: string) 
        and p.photographer_id is not distinct from s.photographer_id
        and p.studio_id is not distinct from s.studio_id
      left join lateral (
-       select jsonb_agg(jsonb_build_object('id', i.id, 'caption', i.caption, 'url', i.storage_path)
+       select jsonb_agg(jsonb_build_object('id', i.id, 'caption', i.caption, 'url', i.storage_path,
+                                          'width', i.width, 'height', i.height)
                         order by i.sort_order, i.created_at, i.id) as previews
        from (
-         select id, caption, storage_path, sort_order, created_at from portfolio_images
+         select id, caption, storage_path, width, height, sort_order, created_at from portfolio_images
          where portfolio_id = p.id and not is_hidden
          order by sort_order, created_at, id limit 4
        ) i
@@ -561,6 +596,8 @@ export async function listOwnedServices(tx: Transaction, userId: string): Promis
     `select s.id, s.name, s.description, s.genre, s.duration_minutes, s.price,
             s.photo_count, s.retouched_count, s.is_active, s.selection_quota, s.revision_limit, s.billing_unit, s.proofing_mode,
             s.delivery_days, s.highlights_days,
+            to_jsonb(s)->'preview_days' as preview_days,
+            to_jsonb(s)->'selection_days' as selection_days,
             s.owner_type, s.photographer_id, s.studio_id,
             s.created_at, s.updated_at,
             array(select sp.portfolio_id from service_portfolios sp
@@ -614,12 +651,12 @@ export async function insertPersonalService(
     `insert into services (
        owner_type, photographer_id, studio_id, name, description, genre,
        duration_minutes, price, photo_count, retouched_count, is_active, selection_quota, revision_limit, billing_unit, proofing_mode,
-       delivery_days, highlights_days
+       delivery_days, highlights_days, preview_days, selection_days
      )
-     values ('photographer', $1, null, $2, $3, $4::genre, $5, $6, $7, $8, $9, $10, $11, coalesce($12,'package'), $13, $14, $15)
+     values ('photographer', $1, null, $2, $3, $4::genre, $5, $6, $7, $8, $9, $10, $11, coalesce($12,'package'), $13, $14, $15, $16, $17)
      returning id, name, description, genre, duration_minutes, price,
                photo_count, retouched_count, is_active, selection_quota, revision_limit, billing_unit, proofing_mode,
-               delivery_days, highlights_days,
+               delivery_days, highlights_days, preview_days, selection_days,
                owner_type, photographer_id, studio_id,
                created_at, updated_at`,
     [
@@ -638,6 +675,8 @@ export async function insertPersonalService(
       input.proofingMode ?? null,
       input.deliveryDays ?? null,
       input.highlightsDays ?? null,
+      input.previewDays ?? null,
+      input.selectionDays ?? null,
     ],
   );
   return coerceOwnedService(row);
@@ -653,12 +692,12 @@ export async function insertStudioService(
     `insert into services (
        owner_type, photographer_id, studio_id, name, description, genre,
        duration_minutes, price, photo_count, retouched_count, is_active, selection_quota, revision_limit, billing_unit, proofing_mode,
-       delivery_days, highlights_days
+       delivery_days, highlights_days, preview_days, selection_days
      )
-     values ('studio', null, $1, $2, $3, $4::genre, $5, $6, $7, $8, $9, $10, $11, coalesce($12,'package'), $13, $14, $15)
+     values ('studio', null, $1, $2, $3, $4::genre, $5, $6, $7, $8, $9, $10, $11, coalesce($12,'package'), $13, $14, $15, $16, $17)
      returning id, name, description, genre, duration_minutes, price,
                photo_count, retouched_count, is_active, selection_quota, revision_limit, billing_unit, proofing_mode,
-               delivery_days, highlights_days,
+               delivery_days, highlights_days, preview_days, selection_days,
                owner_type, photographer_id, studio_id,
                created_at, updated_at`,
     [
@@ -677,6 +716,8 @@ export async function insertStudioService(
       input.proofingMode ?? null,
       input.deliveryDays ?? null,
       input.highlightsDays ?? null,
+      input.previewDays ?? null,
+      input.selectionDays ?? null,
     ],
   );
   return coerceOwnedService(row);
@@ -708,11 +749,13 @@ export async function updateService(
          billing_unit = coalesce($12,billing_unit), proofing_mode = coalesce($13,proofing_mode),
          delivery_days = case when $18 then $16 else delivery_days end,
          highlights_days = case when $19 then $17 else highlights_days end,
+         preview_days = case when $22 then $20 else preview_days end,
+         selection_days = case when $23 then $21 else selection_days end,
          updated_at = now()
      where id = $1 and deleted_at is null
      returning id, name, description, genre, duration_minutes, price,
                photo_count, retouched_count, is_active, selection_quota, revision_limit, billing_unit, proofing_mode,
-               delivery_days, highlights_days,
+               delivery_days, highlights_days, preview_days, selection_days,
                owner_type, photographer_id, studio_id,
                created_at, updated_at`,
     [
@@ -735,6 +778,10 @@ export async function updateService(
       input.highlightsDays ?? null,
       input.deliveryDays !== undefined,
       input.highlightsDays !== undefined,
+      input.previewDays ?? null,
+      input.selectionDays ?? null,
+      input.previewDays !== undefined,
+      input.selectionDays !== undefined,
     ],
   );
   return coerceOwnedService(row);
@@ -773,8 +820,8 @@ export async function listOwnedPortfolios(
      left join studios st on st.id = pf.studio_id
      left join lateral (
        select storage_path from portfolio_images
-       where portfolio_id = pf.id and is_hidden = false
-       order by sort_order, created_at limit 1
+       where portfolio_id = pf.id and not is_hidden and btrim(storage_path) <> ''
+       order by sort_order, created_at, id limit 1
      ) cover on true
      where pf.deleted_at is null
        and (
@@ -998,7 +1045,7 @@ export async function listPortfolioImages(
             provenance, source, license_note, crew_credits, is_hidden, created_at
      from portfolio_images
      where portfolio_id = $1 and is_hidden = false
-     order by sort_order asc, created_at asc`,
+     order by sort_order asc, created_at asc, id`,
     [portfolioId],
   );
   return rows.map((row) => ({
@@ -1138,6 +1185,7 @@ export async function insertPortfolioImage(
        provenance, source, license_note, crew_credits
      )
      values ($1, $2, $3, $4, $5, $6, $7::provenance, $8, $9, $10)
+     on conflict (storage_path) do update set storage_path=excluded.storage_path
      returning id, portfolio_id, storage_path, width, height, caption, sort_order,
                provenance, source, license_note, crew_credits, is_hidden, created_at`,
     [
@@ -1212,24 +1260,33 @@ export async function lockStudioMembers(tx: Transaction, studioId: string): Prom
   await tx.one('select id from studios where id=$1 and deleted_at is null for update', [studioId]);
 }
 
-/** Lists pending invitations addressed to the caller's photographer profile. */
+/** Lists pending invitations addressed to the caller's account. */
 export async function listPendingInvitationsForUser(
   tx: Transaction,
   userId: string,
 ): Promise<MyInvitation[]> {
   return tx.rows<MyInvitation>(
-    `select si.id, si.studio_id, si.photographer_id, si.role, si.status, si.invited_by,
+    `select si.id, si.studio_id, si.recipient_user_id, si.photographer_id, si.role, si.status, si.invited_by,
             si.responded_at, si.created_at, si.updated_at,
             st.name as studio_name,
             coalesce(pr.display_name, '') as inviter_name
      from studio_invitations si
-     join photographers p on p.id = si.photographer_id
      join studios st on st.id = si.studio_id
      left join profiles pr on pr.id = si.invited_by
-     where p.user_id = $1
+     where si.recipient_user_id = $1
        and si.status = 'pending'
        and st.deleted_at is null
      order by si.created_at desc`,
+    [userId],
+  );
+}
+
+export function findStudioInvitee(tx: Transaction, userId: string) {
+  return tx.optional<{ userId: string; photographerId: string | null }>(
+    `select pr.id as user_id, p.id as photographer_id
+     from profiles pr join auth.users u on u.id=pr.id and u.email_confirmed_at is not null
+     left join photographers p on p.user_id=pr.id and not p.is_hidden
+     where pr.id=$1`,
     [userId],
   );
 }
@@ -1259,16 +1316,16 @@ export async function isStudioMember(
   return row !== undefined;
 }
 
-/** Checks whether a pending invitation already exists for the studio and photographer. */
+/** Checks whether a pending invitation already exists for the studio and account. */
 export async function hasPendingStudioInvitation(
   tx: Transaction,
   studioId: string,
-  photographerId: string,
+  recipientUserId: string,
 ): Promise<boolean> {
   const row = await tx.optional<{ id: string }>(
     `select id from studio_invitations
-     where studio_id = $1 and photographer_id = $2 and status = 'pending'`,
-    [studioId, photographerId],
+     where studio_id = $1 and recipient_user_id = $2 and status = 'pending'`,
+    [studioId, recipientUserId],
   );
   return row !== undefined;
 }
@@ -1278,28 +1335,26 @@ export async function insertStudioInvitation(
   tx: Transaction,
   studioId: string,
   invitedBy: string,
-  input: StudioInvitationInput,
+  input: Pick<StudioInvitation, 'recipientUserId' | 'photographerId' | 'role'>,
 ): Promise<StudioInvitation> {
   return tx.one<StudioInvitation>(
-    `insert into studio_invitations (studio_id, photographer_id, role, status, invited_by)
-     values ($1, $2, $3::studio_member_role, 'pending', $4)
-     returning id, studio_id, photographer_id, role, status, invited_by,
+    `insert into studio_invitations (studio_id, recipient_user_id, photographer_id, role, status, invited_by)
+     values ($1, $2, $3, $4::studio_member_role, 'pending', $5)
+     returning id, studio_id, recipient_user_id, photographer_id, role, status, invited_by,
                responded_at, created_at, updated_at`,
-    [studioId, input.photographerId, input.role, invitedBy],
+    [studioId, input.recipientUserId, input.photographerId, input.role, invitedBy],
   );
 }
 
-/** Finds an invitation along with the invited photographer's user_id. */
+/** Finds an invitation for an active studio. */
 export async function findInvitationWithRecipient(
   tx: Transaction,
   invitationId: string,
-): Promise<(StudioInvitation & { recipientUserId: string }) | undefined> {
-  return tx.optional<StudioInvitation & { recipientUserId: string }>(
-    `select si.id, si.studio_id, si.photographer_id, si.role, si.status, si.invited_by,
-            si.responded_at, si.created_at, si.updated_at,
-            p.user_id as recipient_user_id
+): Promise<StudioInvitation | undefined> {
+  return tx.optional<StudioInvitation>(
+    `select si.id, si.studio_id, si.recipient_user_id, si.photographer_id, si.role, si.status,
+            si.invited_by, si.responded_at, si.created_at, si.updated_at
      from studio_invitations si
-     join photographers p on p.id = si.photographer_id
      join studios s on s.id=si.studio_id and s.deleted_at is null
      where si.id = $1`,
     [invitationId],
@@ -1316,7 +1371,7 @@ export async function respondPendingInvitation(
     `update studio_invitations
      set status = $2::invitation_status, responded_at = now(), updated_at = now()
      where id = $1 and status = 'pending'
-     returning id, studio_id, photographer_id, role, status, invited_by,
+     returning id, studio_id, recipient_user_id, photographer_id, role, status, invited_by,
                responded_at, created_at, updated_at`,
     [invitationId, status],
   );

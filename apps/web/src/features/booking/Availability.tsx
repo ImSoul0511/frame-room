@@ -1,11 +1,19 @@
 import { useState } from 'react';
-import { Action, Feedback, NumberField, QueryState } from '../../components/ui';
+import { genres, type Service } from '@frameroom/shared';
+import { Action, Feedback, QueryState, Select } from '../../components/ui';
 import { patch } from '../../lib/api';
 import { useApi, useTask } from '../../lib/hooks';
 import { useLanguage, useStrings } from '../../lib/i18n';
+import { shootDateKey, SHOOT_TIME_ZONE } from './booking-schedule';
 
 type ProviderType = 'photographer' | 'studio';
-export type AvailableSlot = { start: string; end: string; available: boolean };
+export type AvailableSlot = {
+  start: string;
+  end: string;
+  available: boolean;
+  availablePhotographers: number;
+  genre?: Service['genre'];
+};
 const endpoint = (type: ProviderType, id: string) =>
   `/v1/${type === 'photographer' ? 'photographers' : 'studios'}/${id}`;
 
@@ -38,21 +46,25 @@ export function AvailabilitySetting({ type, id }: { type: ProviderType; id: stri
 export function Availability({
   type,
   id,
-  onBook,
+  studioGenres,
   onAsk,
 }: {
   type: ProviderType;
   id: string;
-  onBook?: (slot: AvailableSlot) => void;
+  studioGenres?: readonly Service['genre'][];
   onAsk: (slot?: AvailableSlot) => void;
 }) {
   const t = useStrings();
   const { language } = useLanguage();
-  const [crew, setCrew] = useState(1);
+  const options = studioGenres?.length ? studioGenres : genres;
+  const [selectedGenre, setGenre] = useState<Service['genre']>();
+  const genre =
+    type === 'studio' ? (options.find((item) => item === selectedGenre) ?? options[0]) : undefined;
+  const queryString = genre ? `?genre=${encodeURIComponent(genre)}` : '';
   const query = useApi<{ availabilityPublic: boolean; slots: AvailableSlot[] }>(
-    `${endpoint(type, id)}/availability?crew=${Math.min(20, Math.max(1, crew))}`,
+    `${endpoint(type, id)}/availability${queryString}`,
   );
-  const timeZone = 'Asia/Ho_Chi_Minh';
+  const timeZone = SHOOT_TIME_ZONE;
   const date = new Intl.DateTimeFormat(language === 'vi' ? 'vi-VN' : 'en-GB', {
     weekday: 'short',
     day: 'numeric',
@@ -62,11 +74,32 @@ export function Availability({
   const time = new Intl.DateTimeFormat(language === 'vi' ? 'vi-VN' : 'en-GB', {
     hour: '2-digit',
     minute: '2-digit',
+    hourCycle: 'h23',
     timeZone,
   });
+  const days = new Map<string, AvailableSlot[]>();
+  for (const slot of query.data?.slots ?? []) {
+    const day = shootDateKey(new Date(slot.start));
+    const slots = days.get(day);
+    if (slots) slots.push(slot);
+    else days.set(day, [slot]);
+  }
   return (
     <section className="profile-section">
       <h2>{t.workspaceUi.availabilityTitle}</h2>
+      {genre && query.data?.availabilityPublic !== false ? (
+        <Select
+          label={t.workspaceUi.genre}
+          value={genre}
+          onChange={(value) => setGenre(options.find((item) => item === value))}
+        >
+          {options.map((item) => (
+            <option key={item} value={item}>
+              {t.genreLabels[item]}
+            </option>
+          ))}
+        </Select>
+      ) : null}
       <QueryState query={query} />
       {query.data?.availabilityPublic === false && (
         <>
@@ -82,34 +115,42 @@ export function Availability({
       )}
       {query.data?.availabilityPublic && (
         <>
-          {type === 'studio' && (
-            <NumberField label={t.photographer} min={1} max={20} value={crew} onChange={setCrew} />
-          )}
           <p className="muted">UTC+7</p>
-          <ul className="availability-slots">
-            {query.data.slots.map((slot) => (
-              <li key={slot.start} className="row wrap">
-                <span>
-                  {date.format(new Date(slot.start))} · {time.format(new Date(slot.start))}–
-                  {time.format(new Date(slot.end))}
-                </span>
-                {slot.available ? (
-                  <>
-                    {onBook && (
-                      <Action secondary onClick={() => onBook(slot)}>
-                        {t.provider.book}
+          {[...days].map(([day, slots]) => (
+            <section key={day} className="availability-day">
+              <h3>{date.format(new Date(slots[0].start))}</h3>
+              <ul className="availability-slots">
+                {slots.map((slot) => (
+                  <li
+                    key={slot.start}
+                    className="availability-slot"
+                    data-available={slot.available}
+                  >
+                    <strong>
+                      {time.format(new Date(slot.start))}–{time.format(new Date(slot.end))}
+                    </strong>
+                    <span>
+                      {type === 'studio' && slot.availablePhotographers !== undefined
+                        ? slot.availablePhotographers === 1
+                          ? t.workspaceUi.onePhotographerFree
+                          : t.workspaceUi.photographersFree.replace(
+                              '{count}',
+                              String(slot.availablePhotographers),
+                            )
+                        : slot.available
+                          ? t.workspaceUi.slotAvailable
+                          : t.workspaceUi.photographerSlotBusy}
+                    </span>
+                    {slot.available ? (
+                      <Action secondary onClick={() => onAsk({ ...slot, genre })}>
+                        {t.workspaceUi.askAboutSlot}
                       </Action>
-                    )}
-                    <Action secondary onClick={() => onAsk(slot)}>
-                      {t.workspaceUi.askAboutSlot}
-                    </Action>
-                  </>
-                ) : (
-                  <span className="muted">{t.errors.slot_overlap}</span>
-                )}
-              </li>
-            ))}
-          </ul>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
         </>
       )}
     </section>

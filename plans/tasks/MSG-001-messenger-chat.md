@@ -29,3 +29,12 @@ avatar URL in a later change.
 ## Verification
 
 Not run. Browser and automated checks were not requested for this UI change.
+
+## Shared studio inbox
+
+- [x] Show customer conversations in the Studio inbox for current studio managers.
+- [x] Reuse one conversation and message history for each customer and studio pair.
+- [x] Display the studio name for direct studio replies, including existing messages.
+- [x] Track unread customer messages per manager with the existing read state.
+- [x] Verify the manager at 375px and the customer at 1280px in Chrome. All 13 messaging specs passed.
+- [ ] Run `pnpm test:db` against a configured disposable test database to verify shared access for two managers and denial after membership removal.

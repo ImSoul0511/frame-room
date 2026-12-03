@@ -19,6 +19,12 @@
   align-items: center;
   gap: 0.5rem;
 }
+.messenger-sender-label {
+  color: #53617f;
+  font-size: 0.75rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
 .inbox-filters {
   display: flex;
   gap: 0.25rem;

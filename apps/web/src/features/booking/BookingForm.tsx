@@ -47,6 +47,8 @@ export function BookingForm({
     | 'durationMinutes'
     | 'deliveryDays'
     | 'highlightsDays'
+    | 'previewDays'
+    | 'selectionDays'
   > & { id?: string };
   project?: CreativeProject;
   quote?: PrivateQuote;
@@ -91,7 +93,21 @@ export function BookingForm({
       .filter((extra) => addOns.includes(extra.id))
       .reduce((sum, extra) => sum + extra.price, 0);
   const hasAttendance = ['event', 'yearbook', 'wedding', 'family'].includes(service.genre);
-  const { deliveryDueAt, highlightsDueAt } = bookingDeliveryDeadlines(endsAt, service);
+  const deadlines = bookingDeliveryDeadlines(endsAt, service);
+  const deliverySchedule = [
+    { label: t.workspaceUi.previewDue, days: service.previewDays, at: deadlines.previewDueAt },
+    {
+      label: t.workspaceUi.selectionDue,
+      days: service.selectionDays,
+      at: deadlines.selectionDueAt,
+    },
+    {
+      label: t.workspaceUi.highlightsDue,
+      days: service.highlightsDays,
+      at: deadlines.highlightsDueAt,
+    },
+    { label: t.workspaceUi.deliveryDue, days: service.deliveryDays, at: deadlines.deliveryDueAt },
+  ];
   const reference = useTask(async (file: File) => {
     const result = await upload(file, 'brief-references');
     setScope((current) => ({
@@ -292,29 +308,18 @@ export function BookingForm({
           error={durationInvalid ? t.errors.invalid_interval : undefined}
         />
       </div>
-      {service.deliveryDays != null && (
-        <p>
-          {t.workspaceUi.deliveryDue} ·{' '}
-          {deliveryDueAt ? (
-            <time dateTime={deliveryDueAt}>
-              {dateTime(deliveryDueAt, undefined, SHOOT_TIME_ZONE)}
-            </time>
-          ) : (
-            t.serviceUi.daysAfterShoot(service.deliveryDays)
-          )}
-        </p>
-      )}
-      {service.highlightsDays != null && (
-        <p>
-          {t.workspaceUi.highlightsDue} ·{' '}
-          {highlightsDueAt ? (
-            <time dateTime={highlightsDueAt}>
-              {dateTime(highlightsDueAt, undefined, SHOOT_TIME_ZONE)}
-            </time>
-          ) : (
-            t.serviceUi.daysAfterShoot(service.highlightsDays)
-          )}
-        </p>
+      {deliverySchedule.map(
+        ({ label, days, at }) =>
+          days != null && (
+            <p key={label}>
+              {label} ·{' '}
+              {at ? (
+                <time dateTime={at}>{dateTime(at, undefined, SHOOT_TIME_ZONE)}</time>
+              ) : (
+                t.serviceUi.daysAfterShoot(days)
+              )}
+            </p>
+          ),
       )}
       <p className="muted">UTC+7</p>
       <FilePicker

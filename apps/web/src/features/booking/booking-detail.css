@@ -56,6 +56,25 @@
   overflow-wrap: anywhere;
 }
 
+.booking-photo-deadlines {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 0.75rem 1rem;
+  padding: 0.875rem 1rem;
+  border: 1px solid var(--fr-line);
+  border-radius: 0.75rem;
+  background: var(--fr-surface);
+}
+
+.booking-photo-deadlines dt {
+  margin-bottom: 0.2rem;
+  font-size: 0.75rem;
+}
+
+.booking-photo-deadlines dd {
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+
 .booking-date-time {
   display: inline-flex;
   flex-wrap: wrap;
@@ -68,6 +87,10 @@
 
 .booking-actions:empty {
   display: none;
+}
+
+.booking-gallery-tab .booking-actions-photo {
+  margin-block-start: 1rem;
 }
 
 .booking-project-links a {
@@ -90,12 +113,52 @@
   display: block;
 }
 
+.booking-gallery-heading {
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0.625rem;
+  margin: 0 0 0.75rem;
+}
+
+.booking-gallery-heading h2 {
+  font-size: 1.25rem;
+  line-height: 1.3;
+  letter-spacing: -0.02em;
+}
+
+.booking-gallery-round {
+  padding: 0.2rem 0.55rem;
+  border: 1px solid var(--fr-line);
+  border-radius: 999px;
+  background: var(--fr-surface);
+  color: var(--fr-muted);
+  font-size: 0.75rem;
+  font-weight: 550;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
 @media (max-width: 36rem) {
   .booking-facts {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
+  .booking-photo-deadlines {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .booking-date-time {
     display: grid;
   }
+}
+.preview-sources {
+  display: grid;
+  gap: 0.75rem;
+}
+.preview-drive p {
+  margin-top: 0.5rem;
+  overflow-wrap: anywhere;
+}
+.booking-brief-history > details {
+  padding: 0.5rem 0;
 }

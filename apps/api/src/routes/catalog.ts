@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { lookupEmailSchema } from '@frameroom/shared';
+import { genreSchema, lookupEmailSchema } from '@frameroom/shared';
 
 import { createPortfolioUploadVerifier } from '../lib/portfolio-upload.js';
 import { availability, availabilitySetting } from '../services/availability.js';
@@ -36,6 +36,7 @@ import {
   studioInvitationInputSchema,
   studioInvitationSchema,
   studioMemberParamsSchema,
+  studioMemberRoleSchema,
   studioResourceInputSchema,
   studioResourceSchema,
   studioSchema,
@@ -127,14 +128,19 @@ export const catalogModule: ApiModule = {
         summary: 'Show the public booking slots of a provider.',
         access: 'public',
         params: idParamsSchema,
-        query: z.object({ crew: z.coerce.number().int().min(1).max(20).default(1) }),
+        query: z.object({ genre: genreSchema.optional() }),
         response: setting.extend({
-          slots: z.array(z.object({ start: z.string(), end: z.string(), available: z.boolean() })),
+          slots: z.array(
+            z.object({
+              start: z.string(),
+              end: z.string(),
+              available: z.boolean(),
+              availablePhotographers: z.number().int().nonnegative(),
+            }),
+          ),
         }),
         handler: ({ params, query, transaction }) =>
-          transaction((tx) =>
-            availability(tx, type, params.id, type === 'photographer' ? 1 : query.crew),
-          ),
+          transaction((tx) => availability(tx, type, params.id, query.genre)),
       });
       defineRoute(app, deps, {
         method: 'GET',
@@ -273,6 +279,34 @@ export const catalogModule: ApiModule = {
         ),
     });
 
+    const studioImage = z.object({
+      kind: z.enum(['avatar', 'cover']),
+      storagePath: z.string().max(500),
+    });
+    defineRoute(app, deps, {
+      method: 'PATCH',
+      url: '/v1/studios/:id/profile-images',
+      summary: 'Replace a studio avatar or cover (current manager only).',
+      access: 'verified',
+      params: idParamsSchema,
+      body: studioImage,
+      response: studioImage,
+      errors: [403, 404],
+      handler: ({ actor, params, body, transaction }) =>
+        transaction(async (tx) => {
+          await catalog.requireStudioManager(tx, params.id, actor.id);
+          const bucket = body.kind === 'avatar' ? 'avatars' : 'profile-covers';
+          const column = body.kind === 'avatar' ? 'avatar_path' : 'cover_path';
+          await media.verify(bucket, body.storagePath, `studios/${params.id}`);
+          await tx.one(
+            `update studios set ${column}=$2, updated_at=now()
+             where id=$1 and private.is_manager(id) returning id`,
+            [params.id, body.storagePath],
+          );
+          return body;
+        }),
+    });
+
     defineRoute(app, deps, {
       method: 'GET',
       url: '/v1/studios/:id/team',
@@ -309,6 +343,37 @@ export const catalogModule: ApiModule = {
       response: invitationCandidates,
       handler: ({ actor, params, body, transaction }) =>
         transaction((tx) => catalog.searchInvitablePhotographers(tx, actor.id, params.id, body)),
+    });
+    defineRoute(app, deps, {
+      method: 'GET',
+      url: '/v1/studios/:id/invitable-members',
+      summary: 'Search accounts eligible for the requested studio role (current manager only).',
+      access: 'verified',
+      params: idParamsSchema,
+      query: z.object({ term: z.string().trim().min(2).max(100), role: studioMemberRoleSchema }),
+      response: invitationCandidates,
+      handler: ({ actor, params, query, transaction }) =>
+        transaction((tx) =>
+          catalog.searchInvitableAccounts(tx, actor.id, params.id, query.role, {
+            term: query.term,
+          }),
+        ),
+    });
+    defineRoute(app, deps, {
+      method: 'POST',
+      url: '/v1/studios/:id/invitable-members',
+      summary: 'Look up an eligible account by exact verified email (current manager only).',
+      access: 'verified',
+      params: idParamsSchema,
+      body: z.object({ email: lookupEmailSchema, role: studioMemberRoleSchema }),
+      status: 200,
+      response: invitationCandidates,
+      handler: ({ actor, params, body, transaction }) =>
+        transaction((tx) =>
+          catalog.searchInvitableAccounts(tx, actor.id, params.id, body.role, {
+            email: body.email,
+          }),
+        ),
     });
     defineRoute(app, deps, {
       method: 'GET',
@@ -577,6 +642,22 @@ export const catalogModule: ApiModule = {
     });
 
     defineRoute(app, deps, {
+      method: 'DELETE',
+      url: '/v1/portfolio-images/:id',
+      summary: 'Remove an image from an owned portfolio.',
+      access: 'verified',
+      params: idParamsSchema,
+      status: 204,
+      envelope: false,
+      response: z.undefined(),
+      errors: [403, 404],
+      handler: async ({ actor, params, transaction }) => {
+        await transaction((tx) => catalog.removePortfolioImage(tx, actor.id, params.id));
+        return undefined;
+      },
+    });
+
+    defineRoute(app, deps, {
       method: 'PATCH',
       url: '/v1/portfolio-images/:id/tags',
       summary: 'Replace tag assignments on a portfolio image.',
@@ -603,12 +684,12 @@ export const catalogModule: ApiModule = {
     defineRoute(app, deps, {
       method: 'POST',
       url: '/v1/studios/:id/invitations',
-      summary: 'Invite a photographer to join a studio (current manager only).',
+      summary: 'Invite an account to join a studio with the requested role (current manager only).',
       access: 'verified',
       params: idParamsSchema,
       body: studioInvitationInputSchema,
       response: studioInvitationSchema,
-      errors: [403, 409],
+      errors: [403, 404, 409, 422],
       handler: ({ actor, params, body, transaction }) =>
         transaction((tx) => catalog.createStudioInvitation(tx, actor.id, params.id, body)),
     });

@@ -372,6 +372,53 @@ describe('shoot room collaboration (106a)', () => {
 });
 
 describe('gallery proofing and selections (106b)', () => {
+  it('attaches a Drive folder only in an editable round and saves the customer’s selected filenames', async () => {
+    const app = createTestApp();
+    const url = 'https://drive.google.com/drive/folders/preview-set';
+    const patchDrive = (url: string) =>
+      app.inject({
+        method: 'PATCH',
+        url: `/v1/bookings/${BOOKING_ID}/gallery-drive`,
+        headers: { authorization: 'Bearer provider' },
+        payload: { url },
+      });
+    expect(
+      (await patchDrive('https://drive.google.com.example.org/drive/folders/example')).statusCode,
+    ).toBe(400);
+    queue.push(
+      { kind: 'one', value: { allowed: true } },
+      { kind: 'one', value: sampleBooking('in_progress') },
+      { kind: 'one', value: { allowed: true } },
+      { kind: 'one', value: { id: GALLERY_ID, round: 1 } },
+      { kind: 'execute' },
+    );
+    expect((await patchDrive(url)).statusCode).toBe(200);
+
+    const drivePhotoNames = ['portrait-a.webp', 'portrait-b.webp'];
+    queue.push(
+      { kind: 'one', value: { allowed: true } },
+      { kind: 'one', value: sampleBooking('proofing') },
+      { kind: 'one', value: { id: GALLERY_ID, status: 'open_for_selection', round: 1 } },
+      { kind: 'rows', value: [] },
+      { kind: 'optional', value: { url } },
+      { kind: 'execute' },
+      { kind: 'one', value: { id: GALLERY_ID, status: 'selection_submitted', round: 1 } },
+    );
+    const selected = await app.inject({
+      method: 'POST',
+      url: `/v1/bookings/${BOOKING_ID}/selections`,
+      headers: { authorization: 'Bearer client' },
+      payload: { imageIds: [], drivePhotoNames },
+    });
+    expect(selected.statusCode).toBe(201);
+    expect(executedSql).toContainEqual(
+      expect.objectContaining({
+        sql: expect.stringContaining('update gallery_drive_sources set selected_names'),
+        params: [GALLERY_ID, 1, drivePhotoNames],
+      }),
+    );
+  });
+
   it('allows initial uploads and blocks proofing uploads outside an open revision round', async () => {
     const app = createTestApp();
 

@@ -4,18 +4,25 @@ import type { Conversation } from './types';
 export type InboxSelection = {
   id?: string;
   kind?: 'client' | 'project' | 'studio_team';
-  tab?: 'personal' | 'work';
+  tab?: 'personal' | 'studio' | 'work';
   showWorkList?: boolean;
 };
 export const conversationKind = (conversation: Conversation) =>
   conversation.bookingId ? 'project' : (conversation.kind ?? 'client');
+
+export function conversationTab(conversation: Conversation): NonNullable<InboxSelection['tab']> {
+  if (conversationKind(conversation) !== 'client') return 'work';
+  return conversation.canReplyAsStudio ? 'studio' : 'personal';
+}
 
 export const inboxUrl = ({ id, kind, tab, showWorkList }: InboxSelection = {}) =>
   id
     ? `/messages?${kind === 'project' ? 'room' : 'conversation'}=${encodeURIComponent(id)}`
     : tab === 'work' || kind === 'project' || kind === 'studio_team'
       ? `/messages?tab=team${showWorkList ? '&view=list' : ''}`
-      : '/messages';
+      : tab === 'studio'
+        ? '/messages?tab=studio'
+        : '/messages';
 
 export const projectMessagesUrl = (projectId: string) => `/messages?project=${projectId}`;
 

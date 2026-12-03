@@ -165,6 +165,35 @@ describe('Search for eligible studio invitees', () => {
     expect(invalid.statusCode).toBe(400);
     expect(profileRepo.findProfileByVerifiedEmail).not.toHaveBeenCalled();
   });
+
+  it('searches verified accounts using the requested studio role', async () => {
+    const account = { id: USER_ID, displayName: 'Linh', userName: 'linh' };
+    vi.mocked(repo.isStudioManager).mockResolvedValue(true);
+    vi.mocked(profileRepo.findProfileByVerifiedEmail).mockResolvedValue({
+      ...account,
+      userId: USER_ID,
+    });
+    vi.mocked(repo.listInvitableAccounts).mockResolvedValue([account]);
+    const app = await buildTestApp();
+    const res = await app.inject({
+      method: 'POST',
+      url: `/v1/studios/${STUDIO_ID}/invitable-members`,
+      headers: AUTH,
+      payload: { email: ' Linh@Example.Test ', role: 'manager' },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(bodyData(res)).toEqual([account]);
+    expect(profileRepo.findProfileByVerifiedEmail).toHaveBeenCalledWith(
+      expect.anything(),
+      'linh@example.test',
+    );
+    expect(repo.listInvitableAccounts).toHaveBeenCalledWith(
+      expect.anything(),
+      STUDIO_ID,
+      'manager',
+      { userId: USER_ID },
+    );
+  });
 });
 
 describe('GET /v1/explore', () => {
@@ -522,6 +551,19 @@ describe('POST /v1/studios', () => {
 });
 
 describe('PATCH /v1/studios/:id', () => {
+  it('rejects photo changes from a studio member without manager permission', async () => {
+    vi.mocked(repo.isStudioManager).mockResolvedValue(false);
+    const app = await buildTestApp();
+    const res = await app.inject({
+      method: 'PATCH',
+      url: `/v1/studios/${STUDIO_ID}/profile-images`,
+      payload: { kind: 'cover', storagePath: `studios/${STUDIO_ID}/cover.webp` },
+      headers: AUTH,
+    });
+    expect(res.statusCode).toBe(403);
+    expect(res.body).toContain('studio_manager_required');
+  });
+
   it('updates studio details when caller is a current manager (200)', async () => {
     vi.mocked(repo.isStudioManager).mockResolvedValue(true);
     vi.mocked(repo.updateStudio).mockResolvedValue({ ...STUDIO, name: 'Updated Studio' });
@@ -641,7 +683,15 @@ describe('GET /v1/services/:id', () => {
         id: PORTFOLIO_ID,
         title: PORTFOLIO.title,
         description: PORTFOLIO.description,
-        previews: [{ id: TAG_ID, caption: 'Studio portrait', url: 'user/album/portrait.webp' }],
+        previews: [
+          {
+            id: TAG_ID,
+            caption: 'Studio portrait',
+            url: 'user/album/portrait.webp',
+            width: 800,
+            height: 1200,
+          },
+        ],
       },
     ]);
     vi.mocked(repo.listActiveServiceAddOns).mockResolvedValue([ADDON]);
@@ -654,7 +704,10 @@ describe('GET /v1/services/:id', () => {
       service: { id: SERVICE_ID, price: SERVICE.price },
       provider: { userName: 'minh_lens' },
       portfolios: [
-        { id: PORTFOLIO_ID, previews: [{ url: expect.stringContaining('portrait.webp') }] },
+        {
+          id: PORTFOLIO_ID,
+          previews: [{ url: expect.stringContaining('portrait.webp'), width: 800, height: 1200 }],
+        },
       ],
       addOns: [{ id: ADDON.id, name: ADDON.name, price: ADDON.price }],
     });
@@ -1349,6 +1402,7 @@ const TARGET_USER_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const INVITATION: StudioInvitation = {
   id: INVITATION_ID,
   studioId: STUDIO_ID,
+  recipientUserId: TARGET_USER_ID,
   photographerId: PHOTOGRAPHER_ID,
   role: 'photographer',
   status: 'pending',
@@ -1412,6 +1466,80 @@ describe('Studio invitations (/v1/me/invitations, POST /v1/studios/:id/invitatio
 
     expect(res.statusCode).toBe(201);
     expect(bodyData(res)).toMatchObject({ id: INVITATION_ID, status: 'pending' });
+  });
+
+  it('invites a verified customer account as a manager and rejects a photographer invitation for that account', async () => {
+    vi.mocked(repo.isStudioManager).mockResolvedValue(true);
+    vi.mocked(repo.findStudioInvitee).mockResolvedValue({
+      userId: TARGET_USER_ID,
+      photographerId: null,
+    });
+    vi.mocked(repo.isStudioMember).mockResolvedValue(false);
+    vi.mocked(repo.hasPendingStudioInvitation).mockResolvedValue(false);
+    vi.mocked(repo.insertStudioInvitation).mockResolvedValue({
+      ...INVITATION,
+      photographerId: null,
+      role: 'manager',
+    });
+    const app = await buildTestApp();
+    const url = `/v1/studios/${STUDIO_ID}/invitations`;
+    const manager = await app.inject({
+      method: 'POST',
+      url,
+      headers: AUTH,
+      payload: { userId: TARGET_USER_ID, role: 'manager' },
+    });
+    expect(manager.statusCode).toBe(201);
+    expect(bodyData(manager)).toMatchObject({
+      recipientUserId: TARGET_USER_ID,
+      role: 'manager',
+      photographerId: null,
+    });
+    expect(repo.insertStudioInvitation).toHaveBeenCalledWith(
+      expect.anything(),
+      STUDIO_ID,
+      'user-1',
+      {
+        recipientUserId: TARGET_USER_ID,
+        photographerId: null,
+        role: 'manager',
+      },
+    );
+    const photographer = await app.inject({
+      method: 'POST',
+      url,
+      headers: AUTH,
+      payload: { userId: TARGET_USER_ID, role: 'photographer' },
+    });
+    expect(photographer.statusCode).toBe(422);
+    expect(repo.insertStudioInvitation).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets only the invited customer accept studio management', async () => {
+    const invitation = { ...INVITATION, photographerId: null, role: 'manager' } as const;
+    vi.mocked(repo.findInvitationWithRecipient)
+      .mockResolvedValueOnce(invitation)
+      .mockResolvedValueOnce({ ...invitation, recipientUserId: 'user-1' });
+    vi.mocked(repo.respondPendingInvitation).mockResolvedValue({
+      ...invitation,
+      status: 'accepted',
+    });
+    const app = await buildTestApp();
+    const request = {
+      method: 'PATCH' as const,
+      url: `/v1/invitations/${INVITATION_ID}`,
+      headers: AUTH,
+      payload: { status: 'accepted' },
+    };
+    expect((await app.inject(request)).statusCode).toBe(403);
+    expect(repo.insertStudioMember).not.toHaveBeenCalled();
+    expect((await app.inject(request)).statusCode).toBe(200);
+    expect(repo.insertStudioMember).toHaveBeenCalledWith(
+      expect.anything(),
+      STUDIO_ID,
+      'user-1',
+      'manager',
+    );
   });
 
   it('accepts a pending invitation and adds the user to studio_members (200)', async () => {

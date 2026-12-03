@@ -131,7 +131,8 @@ export function ConversationThread({
     : isClient
       ? conversation.providerName
       : conversation.clientName;
-  const peerAvatarPath = isClient ? conversation.providerAvatarPath : conversation.clientAvatarPath;
+  const peerAvatarPath =
+    isClient || isTeam ? conversation.providerAvatarPath : conversation.clientAvatarPath;
   const provider = conversation.studioId
     ? `studio/${conversation.studioId}`
     : `photographer/${conversation.photographerId}`;
@@ -169,8 +170,10 @@ export function ConversationThread({
     ? {
         id: pendingDraft.submissionId,
         senderId: userId,
-        senderName: currentUserName,
-        senderAvatarPath: currentUserAvatarPath,
+        senderName: conversation.canReplyAsStudio ? conversation.providerName : currentUserName,
+        senderAvatarPath: conversation.canReplyAsStudio
+          ? conversation.providerAvatarPath
+          : currentUserAvatarPath,
         bookingId: null,
         text: pendingDraft.text,
         type: pendingDraft.storagePath ? 'image' : 'text',
@@ -241,6 +244,11 @@ export function ConversationThread({
         <p className="inbox-room-closed">{t.booking.closed}</p>
       ) : (
         <MessageComposer
+          senderLabel={
+            conversation.canReplyAsStudio
+              ? t.messaging.replyingAsStudio.replace('{studio}', () => conversation.providerName)
+              : undefined
+          }
           text={text}
           attachment={attachment}
           isSending={send.isPending}

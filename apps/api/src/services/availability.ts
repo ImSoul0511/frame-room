@@ -1,4 +1,5 @@
 import type { Transaction } from '../repositories/database.js';
+import type { Service } from '@frameroom/shared';
 import { manageProvider } from './access.js';
 
 type ProviderType = 'photographer' | 'studio';
@@ -7,7 +8,7 @@ export async function availability(
   tx: Transaction,
   type: ProviderType,
   id: string,
-  crewSize: number,
+  genre?: Service['genre'],
 ) {
   const photographer = type === 'photographer';
   const table = photographer ? 'photographers' : 'studios';
@@ -17,12 +18,17 @@ export async function availability(
     [id],
   );
   if (!availabilityPublic) return { availabilityPublic, slots: [] };
-  const slots = await tx.rows<{ start: string; end: string; available: boolean }>(
+  const slots = await tx.rows<{
+    start: string;
+    end: string;
+    available: boolean;
+    availablePhotographers: number;
+  }>(
     `with crew as (
       ${
         photographer
           ? 'select id from photographers where id=$1'
-          : 'select p.id from studio_members m join photographers p on m.user_id=p.user_id where m.studio_id=$1 and not p.is_hidden'
+          : 'select p.id from studio_members m join photographers p on m.user_id=p.user_id where m.studio_id=$1 and not p.is_hidden and ($2::genre is null or $2::genre=any(p.genres))'
       }
     ), windows as (
       select starts at time zone 'Asia/Ho_Chi_Minh' as start_at,
@@ -36,12 +42,15 @@ export async function availability(
         from unnest(array[9,11,13,15]) hour_slots(hour_at)
       ) hours
     )
-    select start_at as start,end_at as "end",
-      (select count(*) from crew where not exists (
+    select start_at as start,end_at as "end", capacity.available_photographers,
+      capacity.available_photographers > 0 as available
+    from windows cross join lateral (
+      select count(*)::int as available_photographers from crew where not exists (
         select 1 from schedule_entries e where e.photographer_id=crew.id
         and e.during && tstzrange(start_at,end_at,'[)')
-      )) >= $2 as available from windows where start_at>now() order by start_at`,
-    [id, crewSize],
+      )
+    ) capacity where start_at>now() order by start_at`,
+    photographer ? [id] : [id, genre ?? null],
   );
   return { availabilityPublic, slots };
 }

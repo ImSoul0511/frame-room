@@ -16,6 +16,7 @@ import { projectsModule } from './routes/projects.js';
 import { uploadsModule } from './routes/uploads.js';
 import { defaultUploadInputLimit, MediaService } from './services/media.js';
 import { runGalleryGrouping } from './services/gallery-groups.js';
+import { runBookingSchedule } from './services/maintenance.js';
 
 export interface BuildAppOptions {
   /** Replace the Postgres adapter, mainly in tests. */
@@ -25,6 +26,7 @@ export interface BuildAppOptions {
   /** Extra modules registered after the built-in system and profile modules. */
   modules?: ApiModule[];
   backgroundGalleryGrouping?: boolean;
+  backgroundBookingSchedule?: boolean;
 }
 
 export function buildApp(env: ApiEnv, options: BuildAppOptions = {}) {
@@ -56,7 +58,14 @@ export function buildApp(env: ApiEnv, options: BuildAppOptions = {}) {
 
   const db = options.db ?? new PgDatabase(env.DATABASE_URL);
   const grouping = new AbortController();
+  const schedule = new AbortController();
   let groupingTask: Promise<void> | undefined;
+  let scheduleTask: Promise<void> | undefined;
+  if (options.backgroundBookingSchedule && db.isConfigured) {
+    app.addHook('onReady', async () => {
+      scheduleTask = runBookingSchedule(db, schedule.signal, (message) => app.log.warn(message));
+    });
+  }
   if (options.backgroundGalleryGrouping && db.isConfigured && env.SUPABASE_SERVICE_ROLE_KEY) {
     app.addHook('onReady', async () => {
       groupingTask = runGalleryGrouping(db, new MediaService(env), grouping.signal, (message) =>
@@ -84,7 +93,8 @@ export function buildApp(env: ApiEnv, options: BuildAppOptions = {}) {
   // Only close a pool this function created.
   app.addHook('onClose', async () => {
     grouping.abort();
-    await groupingTask;
+    schedule.abort();
+    await Promise.all([groupingTask, scheduleTask]);
     if (!options.db) await db.close();
   });
   return app;

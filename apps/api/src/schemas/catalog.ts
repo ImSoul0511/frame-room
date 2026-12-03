@@ -285,12 +285,20 @@ export const invitationStatusSchema = z.enum(['pending', 'accepted', 'declined',
 
 export const resourceTypeSchema = z.enum(['room', 'equipment']);
 
-export const studioInvitationInputSchema = invitationInputSchema;
+export const studioInvitationInputSchema = z.union([
+  z.object({
+    userId: idSchema,
+    photographerId: z.never().optional(),
+    role: studioMemberRoleSchema,
+  }),
+  invitationInputSchema.extend({ userId: z.never().optional() }),
+]);
 
 export const studioInvitationSchema = z.object({
   id: idSchema,
   studioId: idSchema,
-  photographerId: idSchema,
+  recipientUserId: idSchema,
+  photographerId: idSchema.nullable(),
   role: studioMemberRoleSchema,
   status: invitationStatusSchema,
   invitedBy: idSchema,

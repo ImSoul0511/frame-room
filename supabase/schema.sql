@@ -35,7 +35,7 @@ CREATE TABLE public.photographers (
   contact_email text,
   professional_roles ARRAY NOT NULL DEFAULT '{}'::text[] CHECK (professional_roles <@ ARRAY['photographer'::text, 'retoucher'::text, 'art_director'::text]),
   cover_path text,
-  availability_public boolean NOT NULL DEFAULT false,
+  availability_public boolean NOT NULL DEFAULT true,
   locality_id text,
   CONSTRAINT photographers_pkey PRIMARY KEY (id),
   CONSTRAINT photographers_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.profiles(id),
@@ -55,8 +55,10 @@ CREATE TABLE public.studios (
   created_at timestamp with time zone NOT NULL DEFAULT now(),
   updated_at timestamp with time zone NOT NULL DEFAULT now(),
   contact_email text,
-  availability_public boolean NOT NULL DEFAULT false,
+  availability_public boolean NOT NULL DEFAULT true,
   locality_id text,
+  avatar_path text,
+  cover_path text,
   CONSTRAINT studios_pkey PRIMARY KEY (id),
   CONSTRAINT studios_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.profiles(id),
   CONSTRAINT studios_locality_id_fkey FOREIGN KEY (locality_id) REFERENCES public.vietnam_localities(id)
@@ -73,17 +75,19 @@ CREATE TABLE public.studio_members (
 CREATE TABLE public.studio_invitations (
   id uuid NOT NULL DEFAULT uuid_generate_v7(),
   studio_id uuid NOT NULL,
-  photographer_id uuid NOT NULL,
+  photographer_id uuid,
   role USER-DEFINED NOT NULL DEFAULT 'photographer'::studio_member_role,
   status USER-DEFINED NOT NULL DEFAULT 'pending'::invitation_status,
   invited_by uuid NOT NULL,
   responded_at timestamp with time zone,
   created_at timestamp with time zone NOT NULL DEFAULT now(),
   updated_at timestamp with time zone NOT NULL DEFAULT now(),
+  recipient_user_id uuid NOT NULL,
   CONSTRAINT studio_invitations_pkey PRIMARY KEY (id),
   CONSTRAINT studio_invitations_studio_id_fkey FOREIGN KEY (studio_id) REFERENCES public.studios(id),
   CONSTRAINT studio_invitations_photographer_id_fkey FOREIGN KEY (photographer_id) REFERENCES public.photographers(id),
-  CONSTRAINT studio_invitations_invited_by_fkey FOREIGN KEY (invited_by) REFERENCES public.profiles(id)
+  CONSTRAINT studio_invitations_invited_by_fkey FOREIGN KEY (invited_by) REFERENCES public.profiles(id),
+  CONSTRAINT studio_invitations_recipient_user_id_fkey FOREIGN KEY (recipient_user_id) REFERENCES public.profiles(id)
 );
 CREATE TABLE public.services (
   id uuid NOT NULL DEFAULT uuid_generate_v7(),
@@ -107,6 +111,8 @@ CREATE TABLE public.services (
   proofing_mode text CHECK (proofing_mode = ANY (ARRAY['select'::text, 'album'::text, 'print'::text])),
   delivery_days smallint CHECK (delivery_days >= 0),
   highlights_days smallint CHECK (highlights_days >= 0),
+  preview_days smallint CHECK (preview_days >= 0),
+  selection_days smallint CHECK (selection_days >= 0),
   CONSTRAINT services_pkey PRIMARY KEY (id),
   CONSTRAINT services_photographer_id_fkey FOREIGN KEY (photographer_id) REFERENCES public.photographers(id),
   CONSTRAINT services_studio_id_fkey FOREIGN KEY (studio_id) REFERENCES public.studios(id)
@@ -565,6 +571,7 @@ CREATE TABLE public.notifications (
   event text NOT NULL,
   read_at timestamp with time zone,
   created_at timestamp with time zone NOT NULL DEFAULT now(),
+  due_at timestamp with time zone,
   CONSTRAINT notifications_pkey PRIMARY KEY (id),
   CONSTRAINT notifications_recipient_id_fkey FOREIGN KEY (recipient_id) REFERENCES public.profiles(id),
   CONSTRAINT notifications_booking_id_fkey FOREIGN KEY (booking_id) REFERENCES public.bookings(id),
@@ -661,4 +668,12 @@ CREATE TABLE public.service_portfolios (
   CONSTRAINT service_portfolios_pkey PRIMARY KEY (service_id, portfolio_id),
   CONSTRAINT service_portfolios_service_id_fkey FOREIGN KEY (service_id) REFERENCES public.services(id),
   CONSTRAINT service_portfolios_portfolio_id_fkey FOREIGN KEY (portfolio_id) REFERENCES public.portfolios(id)
+);
+CREATE TABLE public.gallery_drive_sources (
+  gallery_id uuid NOT NULL,
+  round integer NOT NULL CHECK (round > 0),
+  url text NOT NULL CHECK (url ~ '^https://drive[.]google[.]com/drive/(u/[0-9]+/)?folders/[A-Za-z0-9_-]+([?].*)?$'::text AND length(url) <= 2048),
+  selected_names ARRAY NOT NULL DEFAULT '{}'::text[] CHECK (cardinality(selected_names) <= 10000),
+  CONSTRAINT gallery_drive_sources_pkey PRIMARY KEY (gallery_id, round),
+  CONSTRAINT gallery_drive_sources_gallery_id_fkey FOREIGN KEY (gallery_id) REFERENCES public.galleries(id)
 );

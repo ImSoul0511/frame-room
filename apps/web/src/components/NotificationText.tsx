@@ -24,6 +24,9 @@ export function NotificationText({
   return (
     <Container className="notification-text">
       <Title>{title}</Title>
+      {notice.dueAt ? (
+        <time dateTime={notice.dueAt}>{dateTime(notice.dueAt, undefined, 'Asia/Ho_Chi_Minh')}</time>
+      ) : null}
       <small>
         {dateTime(notice.createdAt)} · {notice.readAt ? t.design.read : t.design.unread}
       </small>

@@ -27,7 +27,7 @@ with eligible_images as (
     and p.dataset_key is not null
     and ((ph.id is not null and not ph.is_hidden)
       or (st.id is not null and not st.is_hidden and st.deleted_at is null))
-    and assigned.tags is not null
+    and jsonb_array_length(assigned.tags) >= 2
     and not exists (
       select 1
       from public.dataset_image_rejections r

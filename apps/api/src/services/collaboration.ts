@@ -19,14 +19,19 @@ import {
   type ConversationPair,
 } from './conversations.js';
 
-export async function openRoom(tx: Transaction, id: string) {
+export async function openRoom(tx: Transaction, id: string, forMessage = false) {
   await access(tx, 'room', id);
   const roomBooking = await tx.one<{ bookingId: string }>(
     'select booking_id from shoot_rooms where id=$1',
     [id],
   );
   const current = await booking(tx, roomBooking.bookingId, true);
-  requireCondition(['confirmed', 'in_progress'].includes(current.status), 422, 'room_closed');
+  requireCondition(
+    ['confirmed', 'in_progress'].includes(current.status) ||
+      (forMessage && ['proofing', 'delivered'].includes(current.status)),
+    422,
+    'room_closed',
+  );
   await access(tx, 'room', id);
   const room = await tx.one<{ id: string; bookingId: string; status: string }>(
     'select * from shoot_rooms where id=$1 for update',
@@ -65,7 +70,7 @@ export async function sendMessage(
     [roomId],
   );
   const conversation = await findOrCreateConversation(tx, pair);
-  await openRoom(tx, roomId);
+  await openRoom(tx, roomId, true);
   return persistMessage(tx, userId, conversation.id, roomId, { ...input, submissionId });
 }
 export async function milestone(
@@ -90,6 +95,7 @@ export async function decision(
   const room = await openRoom(tx, roomId);
   if (input.changes) {
     const b = await booking(tx, room.bookingId);
+    requireCondition(Date.parse(b.scheduledStart) > Date.now(), 422, 'booking_started');
     if (b.clientId !== userId) await manageProvider(tx, b.photographerId, b.studioId);
     const { quantity, notes } = input.changes;
     const schedule = proposedBookingSchedule(b, input.changes);
@@ -198,7 +204,8 @@ export async function submitSelection(
     'selection_locked',
   );
   const terms = proofingTerms(b);
-  const count = input.imageIds.length;
+  const driveNames = input.drivePhotoNames ?? [];
+  const count = input.imageIds.length + driveNames.length;
   requireCondition(
     terms.mode === 'album' ||
       (terms.mode
@@ -212,7 +219,21 @@ export async function submitSelection(
     [g.id, input.imageIds],
   );
   requireCondition(images.length === input.imageIds.length, 422, 'invalid_selection');
-  if (terms.mode && g.round > 1) {
+  const drive =
+    driveNames.length || (terms.mode && g.round > 1)
+      ? await tx.optional<{ url: string }>(
+          'select url from gallery_drive_sources where gallery_id=$1 and round=$2',
+          [g.id, g.round],
+        )
+      : undefined;
+  if (driveNames.length) {
+    requireCondition(
+      drive && new Set(driveNames).size === driveNames.length,
+      422,
+      'invalid_selection',
+    );
+  }
+  if (terms.mode && g.round > 1 && !drive) {
     const revisions = await tx.optional(
       'select id from gallery_images where gallery_id=$1 and proof_round=$2 limit 1',
       [g.id, g.round],
@@ -233,6 +254,11 @@ export async function submitSelection(
     await tx.execute(
       'insert into gallery_selections(gallery_id,image_id,round,selected_by) values($1,$2,$3,$4)',
       [g.id, image.id, g.round, userId],
+    );
+  if (driveNames.length)
+    await tx.execute(
+      'update gallery_drive_sources set selected_names=$3 where gallery_id=$1 and round=$2',
+      [g.id, g.round, driveNames],
     );
   return tx.one("update galleries set status='selection_submitted' where id=$1 returning *", [
     g.id,

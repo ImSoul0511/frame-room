@@ -198,7 +198,7 @@ test('sending an invitation opens its project with a pending booking', async ({ 
   await page.getByLabel('Bắt đầu', { exact: true }).fill('2040-01-01T10:00');
   await page.getByRole('button', { name: 'Gửi lời mời đặt lịch' }).click();
   await expect(page).toHaveURL(`/projects/${projectId}?tab=booking`);
-  await expect(page.getByRole('tab', { name: 'Lịch chụp', exact: true })).toHaveAttribute(
+  await expect(page.getByRole('tab', { name: 'Thông tin dự án', exact: true })).toHaveAttribute(
     'aria-selected',
     'true',
   );
@@ -246,6 +246,6 @@ test('hourly bookings update the end and deadline when the quantity changes', as
   await expect(end).not.toBeEditable();
   await expect(end).toHaveValue('2040-01-01T13:00');
   await expect(
-    page.locator('p').filter({ hasText: 'Delivery deadline' }).locator('time'),
+    page.locator('p').filter({ hasText: 'Retouched photo deadline' }).locator('time'),
   ).toHaveAttribute('datetime', '2040-01-04T06:00:00.000Z');
 });

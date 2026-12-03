@@ -6,6 +6,7 @@
   --fr-paper: #fdfaf3;
   --fr-frame-background: #afb4ce;
   --fr-lavender: #e6e3ef;
+  --fr-lavender-accent: #8d83aa;
   --fr-line: #d9d7e0;
   --fr-accent: #54658c;
   --fr-surface: #f0edf5;
@@ -191,7 +192,7 @@ small,
   content: '';
   position: absolute;
   height: 2px;
-  background: #8d83aa;
+  background: var(--fr-lavender-accent);
   bottom: 5px;
   left: 0;
   right: 0;

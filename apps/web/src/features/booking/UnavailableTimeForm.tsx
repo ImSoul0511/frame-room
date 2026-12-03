@@ -10,38 +10,58 @@ import {
   QueryState,
   Select,
 } from '../../components/ui';
-import { post } from '../../lib/api';
+import { dateTime, post, RequestError } from '../../lib/api';
 import { useApi, useTask } from '../../lib/hooks';
 import { useStrings } from '../../lib/i18n';
 import type { Resource, Studio } from '../../lib/types';
+import { shootTime } from './booking-time';
+import { SHOOT_TIME_ZONE } from './booking-schedule';
 
 export function UnavailableTimeForm({
   date,
   personal,
   manager,
+  fixedStudioId,
   onClose,
 }: {
   date: string;
   personal: boolean;
   manager: boolean;
+  fixedStudioId?: string;
   onClose: () => void;
 }) {
   const t = useStrings();
   const [start, setStart] = useState(`${date}T09:00`);
   const [end, setEnd] = useState(`${date}T10:00`);
   const [label, setLabel] = useState('');
-  const [studioId, setStudio] = useState('');
+  const [chosenStudio, setStudio] = useState('');
+  const studioId = fixedStudioId ?? chosenStudio;
   const [resourceId, setResource] = useState('');
-  const studios = useApi<Studio[]>('/v1/me/studios', manager);
+  const studios = useApi<Studio[]>('/v1/me/studios', manager && !fixedStudioId);
   const resources = useApi<Resource[]>(`/v1/studios/${studioId}/resources`, Boolean(studioId));
   const create = useTask(async () => {
     const input = blockInputSchema.parse({
-      startsAt: new Date(start).toISOString(),
-      endsAt: new Date(end).toISOString(),
+      startsAt: new Date(shootTime(start)).toISOString(),
+      endsAt: new Date(shootTime(end)).toISOString(),
       label,
       ...(resourceId ? { resourceId } : {}),
     });
-    await post('/v1/me/schedule/blocks', input);
+    try {
+      await post('/v1/me/schedule/blocks', input);
+    } catch (error) {
+      if (!(error instanceof RequestError) || error.reason !== 'slot_overlap') throw error;
+      const name =
+        resources.data?.find((resource) => resource.id === resourceId)?.name ?? t.photographer;
+      const times = [input.startsAt, input.endsAt].map((value) =>
+        dateTime(value, undefined, SHOOT_TIME_ZONE),
+      );
+      throw new Error(
+        t.workspaceUi.blockConflict
+          .replace('{name}', () => name)
+          .replace('{range}', times.join(' – ')),
+        { cause: error },
+      );
+    }
   });
   const canSubmit = studioId ? Boolean(resourceId) : personal;
   return (
@@ -54,7 +74,7 @@ export function UnavailableTimeForm({
     >
       <Form onSubmit={() => create.mutate(undefined, { onSuccess: onClose })}>
         <Field label={t.studio.label} value={label} onChange={setLabel} />
-        {manager ? (
+        {manager && !fixedStudioId ? (
           <>
             <QueryState query={studios} />
             <Select

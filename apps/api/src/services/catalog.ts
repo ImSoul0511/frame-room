@@ -110,7 +110,7 @@ export async function getProviderDetail(
     repo.listVisibleReviewsByProvider(tx, type, id),
     type === 'photographer'
       ? repo.findPhotographerProfileImages(tx, id)
-      : Promise.resolve(undefined),
+      : repo.findStudioProfileImages(tx, id),
   ]);
 
   const tags = await repo.listTagsForPortfolios(
@@ -170,6 +170,19 @@ export async function searchInvitablePhotographers(
   if ('term' in search) return repo.listInvitablePhotographers(tx, studioId, search);
   const profile = await findProfileByVerifiedEmail(tx, search.email);
   return profile ? repo.listInvitablePhotographers(tx, studioId, { userId: profile.userId }) : [];
+}
+
+export async function searchInvitableAccounts(
+  tx: Transaction,
+  userId: string,
+  studioId: string,
+  role: StudioInvitationInput['role'],
+  search: { term: string } | { email: string },
+) {
+  await requireStudioManager(tx, studioId, userId);
+  if ('term' in search) return repo.listInvitableAccounts(tx, studioId, role, search);
+  const profile = await findProfileByVerifiedEmail(tx, search.email);
+  return profile ? repo.listInvitableAccounts(tx, studioId, role, { userId: profile.userId }) : [];
 }
 
 /** Lists active studios where the caller is a member. */
@@ -584,6 +597,13 @@ export async function addPortfolioImage(
   };
 }
 
+export async function removePortfolioImage(tx: Transaction, userId: string, imageId: string) {
+  const existing = await repo.findPortfolioImageOwnership(tx, imageId);
+  if (!existing) throw new ApiError(404, 'NOT_FOUND', 'portfolio_image_not_found');
+  await assertProviderOwnership(tx, userId, existing);
+  await tx.execute('update portfolio_images set is_hidden=true where id=$1', [imageId]);
+}
+
 /** Replaces tag assignments on an owned portfolio image. */
 export async function setPortfolioImageTags(
   tx: Transaction,
@@ -616,7 +636,7 @@ export async function listMyInvitations(tx: Transaction, userId: string): Promis
   return repo.listPendingInvitationsForUser(tx, userId);
 }
 
-/** Invites a photographer to join a studio (current manager only). */
+/** Invites an account to join a studio (current manager only). */
 export async function createStudioInvitation(
   tx: Transaction,
   userId: string,
@@ -626,22 +646,37 @@ export async function createStudioInvitation(
   await repo.lockStudioMembers(tx, studioId);
   await requireStudioManager(tx, studioId, userId);
 
-  const targetUserId = await repo.findPhotographerUserId(tx, input.photographerId);
-  if (!targetUserId) {
-    throw new ApiError(404, 'NOT_FOUND', 'photographer_not_found');
-  }
+  const target =
+    input.userId !== undefined
+      ? await repo.findStudioInvitee(tx, input.userId)
+      : {
+          userId: await repo.findPhotographerUserId(tx, input.photographerId),
+          photographerId: input.photographerId,
+        };
+  if (!target?.userId)
+    throw new ApiError(
+      404,
+      'NOT_FOUND',
+      input.photographerId ? 'photographer_not_found' : 'studio_invitee_not_found',
+    );
+  if (input.role === 'photographer' && !target.photographerId)
+    throw new ApiError(422, 'UNPROCESSABLE', 'photographer_profile_required');
 
-  const alreadyMember = await repo.isStudioMember(tx, studioId, targetUserId);
+  const alreadyMember = await repo.isStudioMember(tx, studioId, target.userId);
   if (alreadyMember) {
     throw new ApiError(409, 'CONFLICT', 'already_studio_member');
   }
 
-  const alreadyInvited = await repo.hasPendingStudioInvitation(tx, studioId, input.photographerId);
+  const alreadyInvited = await repo.hasPendingStudioInvitation(tx, studioId, target.userId);
   if (alreadyInvited) {
     throw new ApiError(409, 'CONFLICT', 'invitation_already_pending');
   }
 
-  return repo.insertStudioInvitation(tx, studioId, userId, input);
+  return repo.insertStudioInvitation(tx, studioId, userId, {
+    recipientUserId: target.userId,
+    photographerId: target.photographerId,
+    role: input.role,
+  });
 }
 
 /** Atomically accepts/declines (recipient) or revokes (studio manager) a pending invitation. */

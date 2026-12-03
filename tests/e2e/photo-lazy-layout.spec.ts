@@ -53,7 +53,7 @@ for (const width of [1280, 375]) {
     await expect.poll(async () => (await positions())[0].width).toBeGreaterThan(0);
     const before = await positions();
     await expect(photos.first().locator('img')).toHaveAttribute('loading', 'lazy');
-    await expect(photos.first().locator('img')).toHaveAttribute('src', '/delayed-photo-thumb-1-0');
+    await expect(photos.first().locator('img')).toHaveAttribute('src', '/delayed-photo-1-0');
     release();
     await expect
       .poll(() =>

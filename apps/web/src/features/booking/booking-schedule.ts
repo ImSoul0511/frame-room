@@ -2,9 +2,9 @@ import type { Booking } from '@frameroom/shared';
 
 export const SHOOT_TIME_ZONE = 'Asia/Ho_Chi_Minh';
 
-export function confirmedBookings(bookings: Booking[]) {
+export function listedBookings(bookings: Booking[]) {
   return bookings
-    .filter((booking) => booking.status === 'confirmed')
+    .filter((booking) => !['cancelled', 'rejected'].includes(booking.status))
     .sort(
       (a, b) =>
         Date.parse(a.scheduledStart) - Date.parse(b.scheduledStart) || a.id.localeCompare(b.id),
@@ -23,4 +23,14 @@ export function shootDateKey(date: Date) {
 export function overlapsShootDay(start: string, end: string, day: string) {
   const midnight = Date.parse(`${day}T00:00:00+07:00`);
   return Date.parse(start) < midnight + 86400000 && Date.parse(end) > midnight;
+}
+
+export function shootDaySegment(start: string, end: string, day: string) {
+  const midnight = Date.parse(`${day}T00:00:00+07:00`);
+  const dayLength = 86400000;
+  const first = Math.max(0, Date.parse(start) - midnight);
+  const last = Math.min(dayLength, Date.parse(end) - midnight);
+  return last > first
+    ? { left: `${(first / dayLength) * 100}%`, width: `${((last - first) / dayLength) * 100}%` }
+    : null;
 }

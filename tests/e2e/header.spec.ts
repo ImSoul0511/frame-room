@@ -562,7 +562,7 @@ test('avatar opens profile, keeps settings inside it and signs out', async ({ pa
     'Trang chủ',
     'Dự án của bạn',
     'Lịch chụp',
-    'Hồ sơ và tác phẩm',
+    'Tác phẩm',
     'Giới thiệu',
   ]);
   await expect(profileTabs.getByRole('link')).toHaveText([
@@ -570,7 +570,7 @@ test('avatar opens profile, keeps settings inside it and signs out', async ({ pa
     'Studio',
     'Lịch chụp',
     'Dự án của bạn',
-    'Hồ sơ và tác phẩm',
+    'Tác phẩm',
     'Thông báo',
     'Cài đặt',
   ]);

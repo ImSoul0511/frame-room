@@ -21,7 +21,12 @@ const service = {
   isActive: true,
 };
 
-async function prepare(page: Page, side: 'client' | 'provider' = 'client', withQuote = false) {
+async function prepare(
+  page: Page,
+  side: 'client' | 'provider' = 'client',
+  withQuote = false,
+  studioDirect = false,
+) {
   const projectUrl = process.env.VITE_SUPABASE_URL;
   test.skip(!projectUrl, 'Requires the configured public Auth client.');
   const id = side === 'client' ? clientId : providerUserId;
@@ -68,6 +73,7 @@ async function prepare(page: Page, side: 'client' | 'provider' = 'client', withQ
     text: string;
     type: string;
     senderId: string;
+    senderStudioId?: string;
     senderName: string;
     createdAt: string;
     submissionId?: string;
@@ -84,6 +90,17 @@ async function prepare(page: Page, side: 'client' | 'provider' = 'client', withQ
         },
       ]
     : [];
+  if (studioDirect) {
+    directMessages.push({
+      id: 'studio-reply',
+      text: 'We have an opening on Friday.',
+      type: 'text',
+      senderId: 'other-manager',
+      senderStudioId: 'studio',
+      senderName: 'Daylight Studio',
+      createdAt: new Date().toISOString(),
+    });
+  }
   const roomMessages: FixtureMessage[] = [];
   const teamMessages: FixtureMessage[] = [];
   const quotes = withQuote
@@ -103,7 +120,19 @@ async function prepare(page: Page, side: 'client' | 'provider' = 'client', withQ
     const isPost = route.request().method() === 'POST';
     let data: unknown = [];
     if (path === '/v1/me') data = { id, displayName, roles: ['client', 'photographer'] };
-    if (path === '/v1/conversations') data = [{ ...peer, id: 'direct-thread' }];
+    if (path === '/v1/conversations')
+      data = [
+        {
+          ...peer,
+          ...(studioDirect && {
+            studioId: 'studio',
+            photographerId: null,
+            providerName: 'Daylight Studio',
+            canReplyAsStudio: side === 'provider',
+          }),
+          id: 'direct-thread',
+        },
+      ];
     if (path === '/v1/team-conversations')
       data = [
         {
@@ -165,13 +194,15 @@ async function prepare(page: Page, side: 'client' | 'provider' = 'client', withQ
     if (messages) {
       if (isPost) {
         const input = route.request().postDataJSON();
+        const studioReply = messages === directMessages && studioDirect && side === 'provider';
         if (messages === directMessages) sentMessages.push(input);
         messages.push({
           id: String(messages.length + 1),
           text: input.text,
           type: 'text',
           senderId: id,
-          senderName: displayName,
+          senderStudioId: studioReply ? 'studio' : undefined,
+          senderName: studioReply ? 'Daylight Studio' : displayName,
           createdAt: new Date().toISOString(),
           submissionId: route.request().headers()['idempotency-key'],
         });
@@ -182,6 +213,43 @@ async function prepare(page: Page, side: 'client' | 'provider' = 'client', withQ
   });
   return { sentMessages, quotes, bookingRequests };
 }
+
+test('a manager replies as the studio in the shared customer inbox', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  const { sentMessages } = await prepare(page, 'provider', false, true);
+  await page.goto('/messages');
+  await page.getByRole('button', { name: 'Studio inbox', exact: true }).click();
+  await expect(page).toHaveURL('/messages?tab=studio');
+  await page.getByRole('link', { name: 'Client Daylight Studio' }).click();
+  const thread = page.getByRole('region', { name: 'Messages: Client' });
+  await expect(thread.getByText('Replying as Daylight Studio')).toBeVisible();
+  await expect(thread.locator('.messenger-message.is-own')).toContainText(
+    'We have an opening on Friday.',
+  );
+  await thread.getByRole('textbox', { name: 'Messages' }).fill('Friday works for our team.');
+  await thread.getByRole('textbox', { name: 'Messages' }).press('Enter');
+  await expect
+    .poll(() => sentMessages.map((message) => message.text))
+    .toEqual(['Friday works for our team.']);
+  const reply = thread.locator('.messenger-message.is-own').filter({
+    hasText: 'Friday works for our team.',
+  });
+  await expect(reply.getByText('Daylight Studio', { exact: true })).toBeVisible();
+  await thread.getByRole('button', { name: 'Back to conversations' }).click();
+  await expect(page).toHaveURL('/messages?tab=studio');
+});
+
+test('the customer sees the studio as the sender in their personal inbox', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await prepare(page, 'client', false, true);
+  await page.goto('/messages');
+  await expect(page.getByRole('button', { name: 'Studio inbox' })).toHaveCount(0);
+  await page.getByRole('link', { name: 'Daylight Studio', exact: true }).click();
+  const incoming = page.locator('.messenger-message:not(.is-own)');
+  await expect(incoming.getByText('Daylight Studio', { exact: true })).toBeVisible();
+  await expect(incoming.getByText('We have an opening on Friday.')).toBeVisible();
+  await expect(page.getByText('Replying as Daylight Studio')).toHaveCount(0);
+});
 
 test('internal studio groups have a separate audience and no customer booking actions', async ({
   page,
@@ -225,7 +293,7 @@ test('the inbox opens an existing studio group and supports returning to the lis
   expect(groupActions).toEqual([]);
 });
 
-test('studio members can open their existing group directly from the studio', async ({ page }) => {
+test('studio groups appear only in the inbox', async ({ page }) => {
   await prepare(page, 'provider');
   await page.route('**/v1/me/studios', (route) =>
     route.fulfill({
@@ -236,10 +304,12 @@ test('studio members can open their existing group directly from the studio', as
   );
   await page.route('**/v1/studios/studio/team-conversation', (route) => route.abort());
   await page.goto('/studio/studio');
-  await page.getByRole('button', { name: 'Open studio group', exact: true }).click();
-  const quickChat = page.getByRole('dialog', { name: 'Messages' });
-  await expect(quickChat.locator('.messenger-thread')).toContainText('Daylight Studio');
-  await expect(quickChat.getByRole('combobox')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Daylight Studio' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /(?:Create|Open) studio group/ })).toHaveCount(0);
+  await expect(page.getByText('This studio has no shared group.')).toHaveCount(0);
+  await page.goto('/messages?tab=team&view=list');
+  await page.getByRole('link', { name: 'Daylight Studio', exact: true }).click();
+  await expect(page.locator('.messenger-thread')).toContainText('Daylight Studio');
 });
 
 test('the work inbox shows an empty state without projects or studio groups', async ({ page }) => {

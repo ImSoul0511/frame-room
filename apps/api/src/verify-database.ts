@@ -11,6 +11,13 @@ import {
   approveBrief,
 } from './services/bookings.js';
 import { submitSelection, review, sendMessage } from './services/collaboration.js';
+import {
+  contact,
+  listConversations,
+  listMessages,
+  persistMessage,
+  readConversation,
+} from './services/conversations.js';
 import { confirmAction } from './services/ai-actions.js';
 import { createProfile } from './services/providers.js';
 import { claimForWork } from './repositories/ai-jobs.js';
@@ -100,6 +107,58 @@ try {
         "insert into studio_members(studio_id,user_id,role) values($1,$2,'manager'),($1,$3,'photographer')",
         [studio.id, manager, photographer],
       );
+      await tx.execute(
+        "insert into studio_members(studio_id,user_id,role) values($1,$2,'manager')",
+        [studio.id, outsider],
+      );
+      const { id: threadId } = await contact(tx, {
+        clientId: client,
+        studioId: studio.id,
+        photographerId: null,
+      });
+      const inquiry = await persistMessage(tx, client, threadId, null, {
+        text: 'Is Friday available?',
+        storagePath: null,
+        submissionId: randomUUID(),
+      });
+      for (const sender of [manager, outsider]) {
+        await actor(tx, sender);
+        const [thread] = await listConversations(tx, true);
+        assert.equal(thread?.id, threadId);
+        assert.equal(thread.canReplyAsStudio, true);
+        assert.equal(thread.latestIncomingMessageId, inquiry.id);
+        await persistMessage(tx, sender, threadId, null, {
+          text: 'Friday is available.',
+          storagePath: null,
+          submissionId: randomUUID(),
+        });
+      }
+      await actor(tx, client);
+      const [clientThread] = await listConversations(tx, true);
+      assert.equal(clientThread?.id, threadId);
+      assert.equal(clientThread.canReplyAsStudio, false);
+      const history = await listMessages(tx, threadId, null, 'direct');
+      for (const sender of [manager, outsider]) {
+        const reply = history.items.find((message) => message.senderId === sender);
+        assert.ok(reply);
+        assert.equal(reply.senderStudioId, studio.id);
+        assert.equal(reply.senderName, 'Test studio');
+        assert.equal(reply.senderAvatarPath, null);
+      }
+      const original = history.items.find((message) => message.id === inquiry.id);
+      assert.ok(original);
+      assert.equal(original.senderStudioId, null);
+      assert.equal(original.senderName, 'client');
+      checks++;
+      await tx.execute('delete from studio_members where studio_id=$1 and user_id=$2', [
+        studio.id,
+        outsider,
+      ]);
+      for (const user of [photographer, outsider]) {
+        await actor(tx, user);
+        assert.deepEqual(await listConversations(tx, true), []);
+        await denied(tx, () => readConversation(tx, threadId), 'not_found');
+      }
       const resource = await tx.one<{ id: string }>(
         "insert into studio_resources(studio_id,name,type) values($1,'Test room','room') returning id",
         [studio.id],
@@ -237,6 +296,27 @@ try {
       await tx.execute('update creative_projects set version=version+1 where id=$1', [b.projectId]);
       await denied(tx, () => confirmAction(tx, client, a.id), 'stale_action');
       await actor(tx, manager);
+      await denied(
+        tx,
+        () =>
+          transition(tx, b.id, {
+            to: 'in_progress',
+            version: b.version,
+            reason: '',
+            resourceIds: [],
+          }),
+        'shoot_confirmation_closed',
+      );
+      await tx.execute(
+        `update bookings set scheduled_start=now()-interval '1 hour'-(scheduled_end-scheduled_start),
+         scheduled_end=now()-interval '1 hour' where id=$1`,
+        [b.id],
+      );
+      await tx.execute(
+        `update schedule_entries e set during=tstzrange(b.scheduled_start,b.scheduled_end,'[)')
+         from bookings b where b.id=$1 and e.booking_id=b.id`,
+        [b.id],
+      );
       b = await transition(tx, b.id, {
         to: 'in_progress',
         version: b.version,

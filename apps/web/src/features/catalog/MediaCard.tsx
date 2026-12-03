@@ -11,6 +11,7 @@ export function MediaCard({
   title,
   description,
   onOpen,
+  onImageError,
   photoId,
   edit = false,
 }: {
@@ -19,6 +20,7 @@ export function MediaCard({
   title?: string;
   description?: string;
   onOpen?: () => void;
+  onImageError?: (url: string) => void;
   photoId?: string;
   edit?: boolean;
 }) {
@@ -38,7 +40,10 @@ export function MediaCard({
           alt={imageLabel}
           loading="lazy"
           decoding="async"
-          onError={() => setFailedSrc(image)}
+          onError={() => {
+            if (onImageError) onImageError(image);
+            else setFailedSrc(image);
+          }}
         />
       ) : (
         <span className="image-unavailable">{t.discovery.noImage}</span>

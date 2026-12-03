@@ -67,7 +67,9 @@ export function NotificationsPage() {
           const destination = notice.bookingId
             ? `/bookings/${notice.bookingId}`
             : notice.studioId
-              ? `/studio/${notice.studioId}`
+              ? notice.event === 'newInvitation'
+                ? '/studio#studio-invitations'
+                : `/studio/${notice.studioId}`
               : null;
           const characters = Array.from(title);
           const isLong = characters.length > TITLE_LIMIT;

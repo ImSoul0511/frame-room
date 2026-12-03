@@ -7,6 +7,7 @@ export type Notice = {
   studioId: string | null;
   event: string;
   createdAt: string;
+  dueAt?: string | null;
   readAt: string | null;
 };
 export type NoticePage = { items: Notice[]; hasMore: boolean };

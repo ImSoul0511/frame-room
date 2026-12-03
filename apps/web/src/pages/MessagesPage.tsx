@@ -15,7 +15,8 @@ export function MessagesPage() {
       selection={{
         id: params.get('room') ?? params.get('conversation') ?? undefined,
         kind: params.has('room') ? 'project' : undefined,
-        tab: tab === 'team' || tab === 'projects' ? 'work' : 'personal',
+        tab:
+          tab === 'team' || tab === 'projects' ? 'work' : tab === 'studio' ? 'studio' : 'personal',
         showWorkList: params.get('view') === 'list',
       }}
     />

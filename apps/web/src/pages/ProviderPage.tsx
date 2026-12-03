@@ -7,10 +7,11 @@ import { useAuth } from '../lib/auth';
 import { post } from '../lib/api';
 import { Feedback, QueryState } from '../components/ui';
 import { ProviderProfile } from '../features/profiles/ProviderProfile';
+import { StudioProfilePhoto } from '../features/profiles/StudioProfilePhoto';
 import { useLanguage, useStrings } from '../lib/i18n';
 import { openDirectChat } from '../features/messaging/inbox-data';
 import { Availability, type AvailableSlot } from '../features/booking/Availability';
-import type { OwnPhotographer, Service } from '@frameroom/shared';
+import { genreSchema, type OwnPhotographer, type Service } from '@frameroom/shared';
 import type { Studio } from '../lib/types';
 
 export function ProviderPage() {
@@ -40,7 +41,8 @@ export function ProviderPage() {
   }, [detail.data, identifier, publicIdentifier, providerPath, params, navigate]);
   const resumeStart = params.get('askStart');
   const resumeEnd = params.get('askEnd');
-  const contactTask = useTask(async (slot?: Pick<AvailableSlot, 'start' | 'end'>) => {
+  const resumeGenre = genreSchema.safeParse(params.get('askGenre')).data;
+  const contactTask = useTask(async (slot?: Pick<AvailableSlot, 'start' | 'end' | 'genre'>) => {
     const conversation = await post<{ id: string }>('/v1/conversations', {
       providerType: type,
       providerId: id,
@@ -52,7 +54,10 @@ export function ProviderPage() {
         timeStyle: 'short',
         timeZone: 'Asia/Ho_Chi_Minh',
       });
-      const text = `${t.workspaceUi.slotInquiry} ${dateTime.format(new Date(slot.start))} – ${dateTime.format(new Date(slot.end))} (UTC+7)`;
+      const time = `${dateTime.format(new Date(slot.start))} – ${dateTime.format(new Date(slot.end))} (UTC+7)`;
+      const text = [`${t.workspaceUi.slotInquiry} ${time}`, slot.genre && t.genreLabels[slot.genre]]
+        .filter(Boolean)
+        .join(' · ');
       if (!client.getQueryData(key))
         client.setQueryData(key, {
           submissionId: crypto.randomUUID(),
@@ -82,7 +87,7 @@ export function ProviderPage() {
         resumeEnd &&
         Number.isFinite(Date.parse(resumeStart)) &&
         Number.isFinite(Date.parse(resumeEnd))
-        ? { start: resumeStart, end: resumeEnd }
+        ? { start: resumeStart, end: resumeEnd, genre: resumeGenre }
         : undefined,
     );
   }, [
@@ -93,6 +98,7 @@ export function ProviderPage() {
     resumeContact,
     resumeStart,
     resumeEnd,
+    resumeGenre,
     validType,
     id,
   ]);
@@ -111,21 +117,25 @@ export function ProviderPage() {
       if (slot) {
         query.set('askStart', slot.start);
         query.set('askEnd', slot.end);
+        if (slot.genre) query.set('askGenre', slot.genre);
       }
       navigate(`/auth?next=${encodeURIComponent(`${providerPath}?${query}`)}`);
     } else if (!contactTask.isPending) contactTask.mutate(slot);
   };
-  const book = (service?: Service, slot?: AvailableSlot) => {
+  const book = (service?: Service) => {
     const query = new URLSearchParams({ providerType: type ?? '', providerId: id });
     if (service) query.set('service', service.id);
     const project = params.get('project');
     if (project) query.set('project', project);
-    if (slot)
-      query.set('start', new Date(Date.parse(slot.start) + 7 * 3600000).toISOString().slice(0, 16));
     navigate(`/bookings/new?${query}`);
   };
   if (!validType) return <p>{t.notFound}</p>;
   if (!detail.data) return <QueryState query={detail} />;
+  const studioName = detail.data.provider.displayName;
+  const studioPhoto = (kind: 'avatar' | 'cover', storagePath?: string | null) =>
+    type === 'studio' && own ? (
+      <StudioProfilePhoto studioId={id} name={studioName} kind={kind} storagePath={storagePath} />
+    ) : undefined;
   return (
     <>
       <Feedback error={contactTask.error} />
@@ -133,6 +143,8 @@ export function ProviderPage() {
         key={id}
         detail={detail.data}
         canRequest={!own}
+        avatar={studioPhoto('avatar', detail.data.avatarPath)}
+        coverAction={studioPhoto('cover', detail.data.coverPath)}
         onContact={ask}
         onBook={book}
         availability={
@@ -140,16 +152,8 @@ export function ProviderPage() {
             <Availability
               type={type}
               id={id}
+              studioGenres={detail.data.provider.genres}
               onAsk={ask}
-              onBook={
-                detail.data.services.length
-                  ? (slot) =>
-                      book(
-                        detail.data!.services.length === 1 ? detail.data!.services[0] : undefined,
-                        slot,
-                      )
-                  : undefined
-              }
             />
           )
         }

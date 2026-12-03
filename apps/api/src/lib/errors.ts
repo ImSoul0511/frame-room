@@ -75,6 +75,8 @@ const KNOWN_CHECK_REASONS = new Set([
   'portfolio_image_required',
   'reason_required',
   'mutual_cancellation_required',
+  'booking_started',
+  'shoot_confirmation_closed',
 ]);
 
 /** Postgres codes that map to a stable public error. Unknown codes fall through to 500. */

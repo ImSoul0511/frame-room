@@ -1,13 +1,13 @@
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { cullingOutputSchema, type AiJob, type Artifact } from '@frameroom/shared';
 import type { Image, PhotoFeedback, Workspace } from '../../lib/types';
-import { post } from '../../lib/api';
-import { useApi, useTask } from '../../lib/hooks';
+import { api, post } from '../../lib/api';
+import { useTask } from '../../lib/hooks';
 import { useStrings } from '../../lib/i18n';
-import { Action, Area, Feedback, Form, Provenance, Status } from '../../components/ui';
+import { FittedImage } from '../../components/FittedImage';
+import { Action, Area, Feedback, Form, Provenance } from '../../components/ui';
 import { PhotoComparison } from './PhotoComparison';
-import { ProofingUpload } from './ProofingUpload';
+import { PreviewSources } from './PreviewSources';
 import './proofing-groups.css';
 
 export function GalleryPanel({
@@ -18,53 +18,58 @@ export function GalleryPanel({
   onUploadBusyChange?: (busy: boolean) => void;
 }) {
   const t = useStrings();
+  const client = useQueryClient();
   const [selection, setSelection] = useState<string[]>(w.selections.map((s) => s.imageId));
-  const [prompt, setPrompt] = useState('');
   const [albumNote, setAlbumNote] = useState('');
+  const [driveNames, setDriveNames] = useState('');
   const [page, setPage] = useState(1);
   const [grouped, setGrouped] = useState(true);
   const [comparisonKey, setComparisonKey] = useState<string>();
-  const client = useQueryClient();
   const b = w.booking;
-  const jobs = useApi<AiJob[]>(`/v1/creative-projects/${b.projectId}/ai-jobs`, w.isProvider, 5000);
-  const variants = useApi<Artifact[]>(
-    `/v1/creative-projects/${b.projectId}/artifacts`,
-    true,
-    30000,
-  );
+  const remove = useTask(async (id: string) => {
+    await api(`/v1/bookings/${b.id}/gallery-images/${id}`, { method: 'DELETE' });
+    await client.invalidateQueries({
+      predicate: ({ queryKey }) => queryKey[2] === `/v1/bookings/${b.id}/workspace`,
+    });
+  });
   const retryGroups = useTask(async () => {
     await post(`/v1/bookings/${b.id}/gallery-groups/retry`);
     await client.invalidateQueries({
       predicate: ({ queryKey }) => queryKey[2] === `/v1/bookings/${b.id}/workspace`,
     });
   });
-  const choose = useTask(async () =>
-    post(`/v1/bookings/${b.id}/selections`, { imageIds: reviewing ? [] : selection, albumNote }),
-  );
   const approve = useTask(async () => post(`/v1/bookings/${b.id}/selections/approve`));
   const reopen = useTask(async () => post(`/v1/bookings/${b.id}/selections/reopen`));
   const requestRevision = useTask(async () =>
     post(`/v1/bookings/${b.id}/selections/revision-request`),
   );
-  const ai = useTask(async (kind: 'edit' | 'cull') =>
-    post(`/v1/creative-projects/${b.projectId}/ai-jobs`, {
-      kind,
-      prompt,
-      imageIds:
-        kind === 'cull'
-          ? selection.length
-            ? selection
-            : w.images.slice(0, 50).map((i) => i.id)
-          : selection,
-    }),
-  );
   const canSelect = w.isClient && w.gallery?.status === 'open_for_selection';
   const albumMode = w.proofing.mode === 'album';
   const round = w.gallery?.round ?? 1;
+  const currentDrive = w.driveSources?.find((source) => source.round === round);
   const reviewing = Boolean(!albumMode && w.proofing.mode && round > 1);
-  const allowPick =
-    (canSelect && !reviewing) || (w.isProvider && ['in_progress', 'proofing'].includes(b.status));
+  const allowPick = canSelect && !reviewing && !albumMode;
+  const canUpload =
+    w.isProvider &&
+    (b.status === 'in_progress' ||
+      (b.status === 'proofing' && round > 1 && w.gallery?.status === 'open_for_selection'));
   const visibleImages = w.images.filter((image) => !image.proofRound || image.proofRound <= round);
+  const hasRoundImages = visibleImages.some((image) => (image.proofRound ?? 1) === round);
+  const namedPhotos =
+    allowPick && currentDrive
+      ? driveNames
+          .split('\n')
+          .map((name) => name.trim())
+          .filter(Boolean)
+      : [];
+  const selectedCount = selection.length + namedPhotos.length;
+  const choose = useTask(async () =>
+    post(`/v1/bookings/${b.id}/selections`, {
+      imageIds: reviewing ? [] : selection,
+      albumNote,
+      ...(namedPhotos.length ? { drivePhotoNames: namedPhotos } : {}),
+    }),
+  );
   const groups = new Map<string, Image[]>();
   for (const photo of visibleImages) {
     if (!photo.similarityGroupKey) continue;
@@ -73,7 +78,7 @@ export function GalleryPanel({
     groups.set(photo.similarityGroupKey, group);
   }
   const similarGroups = [...groups.entries()].filter(([, photos]) => photos.length > 1);
-  const showGroups = grouped && similarGroups.length > 0;
+  const showGroups = grouped && !canUpload && similarGroups.length > 0;
   const flatPhotos = showGroups
     ? visibleImages.filter(
         (photo) => !photo.similarityGroupKey || groups.get(photo.similarityGroupKey)!.length < 2,
@@ -81,43 +86,66 @@ export function GalleryPanel({
     : visibleImages;
   const compared = comparisonKey ? groups.get(comparisonKey) : undefined;
   const canPick = (id: string) =>
-    !canSelect || albumMode || selection.length < w.proofing.quota || selection.includes(id);
+    !canSelect || albumMode || selectedCount < w.proofing.quota || selection.includes(id);
   const changeSelection = (id: string, checked: boolean) =>
     setSelection((previous) =>
       checked
-        ? previous.includes(id) || (canSelect && !albumMode && previous.length >= w.proofing.quota)
+        ? previous.includes(id) ||
+          (canSelect && !albumMode && previous.length + namedPhotos.length >= w.proofing.quota)
           ? previous
           : [...previous, id]
         : previous.filter((value) => value !== id),
     );
-  const canSubmit = albumMode
-    ? round === 1 || visibleImages.some((image) => image.proofRound === round)
-    : reviewing
-      ? visibleImages.some((image) => image.proofRound === round)
-      : w.proofing.mode
-        ? selection.length === w.proofing.quota
-        : selection.length > 0 && selection.length <= w.proofing.quota;
+  const validNames =
+    new Set(namedPhotos).size === namedPhotos.length &&
+    namedPhotos.every((name) => name.length <= 255);
+  const canSubmit =
+    validNames &&
+    (albumMode
+      ? round === 1 || hasRoundImages || Boolean(currentDrive)
+      : reviewing
+        ? hasRoundImages || Boolean(currentDrive)
+        : w.proofing.mode
+          ? selectedCount === w.proofing.quota
+          : selectedCount > 0 && selectedCount <= w.proofing.quota);
   return (
     <>
-      <div className="section-header">
-        <h2>
-          {t.booking.gallery}
-          {w.gallery ? ` · ${t.booking.round} ${w.gallery.round}` : ''}
-        </h2>
-        {w.isProvider &&
-        (b.status === 'in_progress' ||
-          (b.status === 'proofing' && round > 1 && w.gallery?.status === 'open_for_selection')) ? (
-          <ProofingUpload bookingId={b.id} onBusyChange={onUploadBusyChange} />
+      <div className="section-header booking-gallery-heading">
+        <h2>{t.booking.gallery}</h2>
+        {w.gallery ? (
+          <span className="booking-gallery-round">
+            {t.booking.round} {w.gallery.round}
+          </span>
         ) : null}
       </div>
+      {canUpload ? (
+        <PreviewSources
+          bookingId={b.id}
+          driveUrl={currentDrive?.url}
+          onBusyChange={onUploadBusyChange}
+        />
+      ) : null}
+      {w.driveSources?.map((source) => (
+        <div className="preview-drive" key={source.round}>
+          <a className="button-link" href={source.url} target="_blank" rel="noreferrer">
+            {t.workspaceUi.openDriveFolder}
+            {source.round !== round ? ` · ${t.booking.round} ${source.round}` : ''}
+          </a>
+          {source.selectedNames.length ? (
+            <p>
+              {t.workspaceUi.driveSelectedPhotos} {source.selectedNames.join(', ')}
+            </p>
+          ) : null}
+        </div>
+      ))}
       <Feedback
         error={
+          remove.error ??
           retryGroups.error ??
           choose.error ??
           reopen.error ??
           requestRevision.error ??
-          approve.error ??
-          ai.error
+          approve.error
         }
       />
       {w.gallery?.groupingStatus === 'pending' || w.gallery?.groupingStatus === 'running' ? (
@@ -135,7 +163,7 @@ export function GalleryPanel({
           ) : null}
         </div>
       ) : null}
-      {similarGroups.length ? (
+      {!canUpload && similarGroups.length ? (
         <div className="row wrap">
           <Action
             secondary={grouped === false}
@@ -159,27 +187,35 @@ export function GalleryPanel({
       ) : null}
       {canSelect && !albumMode && !reviewing ? (
         <p>
-          {t.workspaceUi.selectionHint} {selection.length}/{w.proofing.quota}
+          {t.workspaceUi.selectionHint} {selectedCount}/{w.proofing.quota}
         </p>
+      ) : null}
+      {allowPick && currentDrive ? (
+        <Area
+          label={t.workspaceUi.driveSelectedPhotos}
+          value={driveNames}
+          onChange={setDriveNames}
+          placeholder={t.workspaceUi.drivePhotoNamesHint}
+          error={validNames ? undefined : t.workspaceUi.invalidDrivePhotoNames}
+        />
       ) : null}
       {showGroups ? (
         <>
-          <div className="moodboard gallery-grid proofing-group-cards">
+          <div className="proofing-gallery-grid">
             {similarGroups.slice(0, page * 48).map(([key, photos]) => {
               const cover = photos.find((photo) => photo.id === key) ?? photos[0];
               return (
                 <figure key={key}>
-                  <img
+                  <FittedImage
                     src={cover.thumbnailUrl ?? cover.url}
                     alt={cover.caption || t.booking.gallery}
                     loading="lazy"
                   />
-                  <figcaption>
-                    {cover.caption} · {photos.length} {t.workspaceUi.photosInGroup}
-                  </figcaption>
-                  <Action secondary onClick={() => setComparisonKey(key)}>
-                    {t.workspaceUi.comparePhotos}
-                  </Action>
+                  <div className="proofing-group-action">
+                    <Action secondary onClick={() => setComparisonKey(key)}>
+                      {`${t.workspaceUi.comparePhotos} · ${photos.length} ${t.workspaceUi.photosInGroup}`}
+                    </Action>
+                  </div>
                 </figure>
               );
             })}
@@ -197,20 +233,21 @@ export function GalleryPanel({
           onClose={() => setComparisonKey(undefined)}
         />
       ) : null}
-      <div className="moodboard gallery-grid">
+      <div className="proofing-gallery-grid">
         {flatPhotos.slice(0, page * 48).map((i) => (
-          <figure key={i.id} className={selection.includes(i.id) ? 'image-selected' : ''}>
+          <figure key={i.id} data-selected={selection.includes(i.id) || undefined}>
             <ProofingPhoto
               image={i}
               notes={w.photoFeedback.filter((item) => item.imageId === i.id)}
               editable={
-                canSelect && (selection.includes(i.id) || (reviewing && i.proofRound === round))
+                canSelect &&
+                (albumMode || selection.includes(i.id) || (reviewing && i.proofRound === round))
               }
               bookingId={b.id}
               round={w.gallery?.round ?? 1}
             />
             {allowPick ? (
-              <label className="checkbox-row">
+              <label className="image-check">
                 <input
                   type="checkbox"
                   aria-label={`${t.booking.selected}: ${i.caption || i.id}`}
@@ -218,13 +255,43 @@ export function GalleryPanel({
                   disabled={!canPick(i.id)}
                   onChange={(event) => changeSelection(i.id, event.target.checked)}
                 />
-                {t.booking.selected}
               </label>
             ) : null}
-            <figcaption>
-              <Provenance value={i.provenance} />
-              {i.caption}
-            </figcaption>
+            {canUpload &&
+            (i.proofRound ?? 1) === round &&
+            !w.photoFeedback.some((note) => note.imageId === i.id) ? (
+              <button
+                type="button"
+                className="proofing-delete-action"
+                aria-label={
+                  i.caption
+                    ? `${t.workspaceUi.deletePhoto}: ${i.caption}`
+                    : t.workspaceUi.deletePhoto
+                }
+                title={t.workspaceUi.deletePhoto}
+                disabled={remove.isPending && remove.variables === i.id}
+                onClick={() => remove.mutate(i.id)}
+              >
+                <svg
+                  aria-hidden="true"
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5m4-5v5" />
+                </svg>
+              </button>
+            ) : null}
+            {i.provenance !== 'captured' ? (
+              <figcaption>
+                <Provenance value={i.provenance} />
+              </figcaption>
+            ) : null}
           </figure>
         ))}
       </div>
@@ -238,11 +305,8 @@ export function GalleryPanel({
           {t.booking.round} {note.round} · {note.note}
         </p>
       ))}
-      {canSelect && albumMode && (
+      {canSelect && (albumMode || (reviewing && currentDrive)) && (
         <>
-          <Action secondary onClick={() => setSelection(visibleImages.map((photo) => photo.id))}>
-            {t.all}
-          </Action>
           <Area label={t.workspaceUi.albumFeedback} value={albumNote} onChange={setAlbumNote} />
         </>
       )}
@@ -280,73 +344,6 @@ export function GalleryPanel({
           {t.booking.reopen}
         </Action>
       ) : null}
-      {w.isProvider && ['in_progress', 'proofing'].includes(b.status) ? (
-        <section className="panel">
-          <h2>✧ {t.booking.cull}</h2>
-          <p className="muted">{t.booking.cullHint}</p>
-          <Area label={t.booking.editPrompt} value={prompt} onChange={setPrompt} />
-          <div className="row wrap">
-            <Action
-              secondary
-              pending={ai.isPending}
-              disabled={!w.images.length}
-              onClick={() => ai.mutate('cull')}
-            >
-              {t.booking.cull}
-            </Action>
-            <Action
-              secondary
-              pending={ai.isPending}
-              disabled={selection.length !== 1 || !prompt.trim()}
-              onClick={() => ai.mutate('edit')}
-            >
-              {t.booking.edit}
-            </Action>
-          </div>
-          {jobs.data
-            ?.filter((j) => ['cull', 'edit'].includes(j.kind))
-            .map((j) => {
-              const suggestions = cullingOutputSchema.safeParse(j.result);
-              return (
-                <div className="job-result" key={j.id}>
-                  <Status status={j.status} />
-                  {suggestions.success
-                    ? suggestions.data.suggestions.map((s) => (
-                        <p key={s.imageId}>
-                          <strong>{w.images.find((i) => i.id === s.imageId)?.caption}</strong>{' '}
-                          {s.selected ? '✓' : '—'} {s.reason}
-                        </p>
-                      ))
-                    : null}
-                </div>
-              );
-            })}
-        </section>
-      ) : null}
-      <div className="moodboard">
-        {variants.data
-          ?.filter((a) => a.originalImageId)
-          .map((a) => (
-            <figure key={a.id}>
-              <div className="before-after">
-                {w.images.find((i) => i.id === a.originalImageId) ? (
-                  <img
-                    src={w.images.find((i) => i.id === a.originalImageId)!.url}
-                    alt={t.project.original}
-                  />
-                ) : null}
-                <img src={a.url} alt={t.project.variant} />
-              </div>
-              <figcaption>
-                <Provenance value={a.provenance} />
-                <p>{a.prompt}</p>
-                <a href={a.url} target="_blank" rel="noreferrer">
-                  {t.booking.download} ↗
-                </a>
-              </figcaption>
-            </figure>
-          ))}
-      </div>
     </>
   );
 }
@@ -380,12 +377,7 @@ function ProofingPhoto({
     setPinMode(false);
   });
   const photo = (
-    <img
-      loading="lazy"
-      className="proofing-photo"
-      src={image.url}
-      alt={image.caption || t.booking.gallery}
-    />
+    <FittedImage loading="lazy" src={image.url} alt={image.caption || t.booking.gallery} />
   );
   const pins = notes.filter((item) => item.x !== null && item.y !== null);
   return (

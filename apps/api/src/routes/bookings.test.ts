@@ -826,6 +826,32 @@ describe('brief versions and approval (105c)', () => {
     expect(staleRes.json().error.details[0]?.reason).toBe('stale_brief');
     await app.close();
   });
+
+  it('closes brief changes and cancellation requests at the scheduled start', async () => {
+    const { app, tx } = createTestApp();
+    vi.mocked(access.booking).mockResolvedValue({
+      ...SAMPLE_BOOKING,
+      status: 'confirmed',
+      scheduledStart: new Date(Date.now() - 1).toISOString(),
+    });
+    for (const [suffix, method, payload] of [
+      ['brief-versions', 'POST', SAMPLE_BRIEF.content],
+      [`brief-versions/${BRIEF_ID}/approve`, 'POST', undefined],
+      ['cancellation', 'POST', { reason: 'Change of plans' }],
+      ['cancellation', 'PATCH', { accept: true }],
+    ] as const) {
+      const result = await app.inject({
+        method,
+        url: `/v1/bookings/${BOOKING_ID}/${suffix}`,
+        headers: { authorization: 'Bearer client-token' },
+        payload,
+      });
+      expect(result.statusCode).toBe(422);
+      expect(result.json().error.details[0]?.reason).toBe('booking_started');
+    }
+    expect(tx.execute).not.toHaveBeenCalled();
+    await app.close();
+  });
 });
 
 // --- Slice 105d: Unit tests for workspace projection and role-based visibility ---

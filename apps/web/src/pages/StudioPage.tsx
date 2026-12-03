@@ -1,12 +1,7 @@
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import {
-  lookupEmailSchema,
-  type CatalogService,
-  type Booking,
-  type OwnPhotographer,
-} from '@frameroom/shared';
+import { lookupEmailSchema, type CatalogService, type OwnPhotographer } from '@frameroom/shared';
 import type { Studio, Member, Resource } from '../lib/types';
 import { api, post, patch, currency, dateTime, RequestError } from '../lib/api';
 import { useAuth } from '../lib/auth';
@@ -29,8 +24,8 @@ import { AddOnEditor } from '../features/catalog/ServiceAddOnEditor';
 import { GenreChoices } from '../features/catalog/GenreChoices';
 import { ProvinceSelect } from '../features/catalog/ProvinceSelect';
 import { AvailabilitySetting } from '../features/booking/Availability';
+import { BookingCalendar } from '../features/booking/BookingCalendar';
 import { AccountLookup } from '../components/AccountLookup';
-import { openChat, useTeamConversations } from '../features/messaging/inbox-data';
 
 export function StudioPage() {
   const t = useStrings();
@@ -72,6 +67,7 @@ export function StudioPage() {
           </Action>
         }
       />
+      <StudioInvitations />
       <QueryState query={studios} empty={studios.data?.length === 0} />
       <div className="project-grid">
         {studios.data?.map((s) => (
@@ -155,6 +151,81 @@ export function StudioPage() {
     </>
   );
 }
+
+type StudioInvitation = {
+  id: string;
+  studioId: string;
+  studioName: string;
+  inviterName: string;
+  role: 'manager' | 'photographer';
+  status: 'pending' | 'accepted' | 'declined' | 'revoked';
+};
+
+function StudioInvitations() {
+  const t = useStrings();
+  const client = useQueryClient();
+  const navigate = useNavigate();
+  const invitations = useApi<StudioInvitation[]>('/v1/me/invitations', true, 30000);
+  const respond = useTask(
+    async ({
+      invitation,
+      status,
+    }: {
+      invitation: StudioInvitation;
+      status: 'accepted' | 'declined';
+    }) => {
+      await patch(`/v1/invitations/${invitation.id}`, { status });
+      if (status === 'accepted') {
+        await Promise.all([
+          client.invalidateQueries({ queryKey: ['profile'] }),
+          client.invalidateQueries({
+            predicate: ({ queryKey }) => queryKey[2] === '/v1/me/studios',
+          }),
+        ]);
+        navigate(`/studio/${invitation.studioId}`);
+      }
+    },
+  );
+  const pending = invitations.data?.filter((item) => item.status === 'pending') ?? [];
+  if (!pending.length && !invitations.error && !respond.error) return null;
+  return (
+    <section className="panel" id="studio-invitations">
+      <h2>{t.studio.invitations}</h2>
+      <QueryState query={invitations} />
+      <Feedback error={respond.error} />
+      {pending.map((invitation) => (
+        <div className="member-row" key={invitation.id}>
+          <div>
+            <strong>{invitation.studioName}</strong>
+            <small>
+              {[
+                t.studio[invitation.role === 'manager' ? 'manager' : 'member'],
+                invitation.inviterName,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </small>
+          </div>
+          <div className="row member-row-actions">
+            <Action
+              disabled={respond.isPending}
+              onClick={() => respond.mutate({ invitation, status: 'accepted' })}
+            >
+              {t.studio.accept}
+            </Action>
+            <Action
+              secondary
+              disabled={respond.isPending}
+              onClick={() => respond.mutate({ invitation, status: 'declined' })}
+            >
+              {t.studio.decline}
+            </Action>
+          </div>
+        </div>
+      ))}
+    </section>
+  );
+}
 export function StudioDetailPage() {
   const t = useStrings();
   const { id = '' } = useParams();
@@ -165,52 +236,99 @@ export function StudioDetailPage() {
   return (
     <>
       <PageHeading title={studio.name} subtitle={`${studio.city} · ${t.studio.subtitle}`} />
-      <StudioTeamChat key={studio.id} studioId={studio.id} />
       {studio.role === 'manager' ? (
         <StudioManager key={studio.id} studio={studio} />
       ) : (
-        <StudioMember key={studio.id} studioId={studio.id} />
+        <StudioMember key={studio.id} studio={studio} />
       )}
     </>
   );
 }
 
-function StudioTeamChat({ studioId }: { studioId: string }) {
-  const t = useStrings();
-  const groups = useTeamConversations();
-  const group = groups.data?.find((conversation) => conversation.studioId === studioId);
-  if (!group) return <QueryState query={groups} empty emptyMessage={t.messaging.noStudioGroup} />;
-  return (
-    <div className="studio-team-chat">
-      <Action secondary onClick={() => openChat({ id: group.id, kind: 'studio_team' })}>
-        {t.messaging.openWorkGroup}
-      </Action>
-    </div>
-  );
-}
-
-function StudioMember({ studioId }: { studioId: string }) {
+function StudioMember({ studio }: { studio: Studio }) {
   const t = useStrings();
   const { session } = useAuth();
   const navigate = useNavigate();
+  const [confirmLeave, setConfirmLeave] = useState(false);
   const leave = useTask(async () => {
-    await api(`/v1/studios/${studioId}/members/${session!.user.id}`, { method: 'DELETE' });
+    await api(`/v1/studios/${studio.id}/members/${session!.user.id}`, { method: 'DELETE' });
     navigate('/studio');
   });
+  const location = [studio.address, studio.district, studio.city].filter(Boolean).join(', ');
   return (
-    <section className="panel">
-      <Link className="button-link" to="/bookings">
-        {t.booking.title}
-      </Link>
-      <Action secondary pending={leave.isPending} onClick={() => leave.mutate()}>
+    <>
+      <section className="panel">
+        <div className="row between wrap">
+          <h2>{t.studio.info}</h2>
+          <span className="status">{t.studio.member}</span>
+        </div>
+        {studio.description ? <p>{studio.description}</p> : null}
+        <dl className="profile-facts">
+          {location ? (
+            <div>
+              <dt>{t.workspaceUi.address}</dt>
+              <dd>{location}</dd>
+            </div>
+          ) : null}
+          {studio.contactEmail ? (
+            <div>
+              <dt>{t.workspaceUi.contactInfo}</dt>
+              <dd>
+                <a href={`mailto:${studio.contactEmail}`}>{studio.contactEmail}</a>
+              </dd>
+            </div>
+          ) : null}
+          {studio.genres?.length ? (
+            <div>
+              <dt>{t.workspaceUi.genre}</dt>
+              <dd>
+                {studio.genres
+                  .map((genre) => t.genreLabels[genre as keyof typeof t.genreLabels])
+                  .filter(Boolean)
+                  .join(', ')}
+              </dd>
+            </div>
+          ) : null}
+        </dl>
+        <Link className="button-link" to={`/providers/studio/${studio.id}`}>
+          {t.discovery.viewProfile}
+        </Link>
+      </section>
+      <BookingCalendar studioId={studio.id} readOnly />
+      <Action
+        secondary
+        onClick={() => {
+          leave.reset();
+          setConfirmLeave(true);
+        }}
+      >
         {t.studio.leave}
       </Action>
-      <Feedback error={leave.error} />
-    </section>
+      {confirmLeave ? (
+        <Modal
+          title={t.studio.leave}
+          onClose={() => {
+            if (!leave.isPending) setConfirmLeave(false);
+          }}
+        >
+          <p>{t.studio.leaveConfirm}</p>
+          <Feedback error={leave.error} />
+          <div className="row wrap">
+            <Action secondary disabled={leave.isPending} onClick={() => setConfirmLeave(false)}>
+              {t.cancel}
+            </Action>
+            <Action pending={leave.isPending} onClick={() => leave.mutate()}>
+              {t.studio.leave}
+            </Action>
+          </div>
+        </Modal>
+      ) : null}
+    </>
   );
 }
 function StudioManager({ studio }: { studio: Studio }) {
   const t = useStrings();
+  const client = useQueryClient();
   const { session } = useAuth();
   const nav = useNavigate();
   const [tab, setTab] = useState('dashboard');
@@ -220,7 +338,7 @@ function StudioManager({ studio }: { studio: Studio }) {
   const [inviteId, setInviteId] = useState('');
   const [search, setSearch] = useState('');
   const [memberToRemove, setMemberToRemove] = useState<Member>();
-  const [role, setRole] = useState('photographer');
+  const [role, setRole] = useState<StudioInvitation['role']>('photographer');
   const [resourceName, setResourceName] = useState('');
   const [resourceType, setResourceType] = useState('room');
   const team = useApi<Member[]>(`/v1/studios/${studio.id}/team`);
@@ -229,15 +347,17 @@ function StudioManager({ studio }: { studio: Studio }) {
   const isLastManager = (member: Member) => member.role === 'manager' && managerCount <= 1;
   const resources = useApi<Resource[]>(`/v1/studios/${studio.id}/resources`);
   const services = useApi<CatalogService[]>('/v1/me/services');
-  const invitationSearch = `/v1/studios/${studio.id}/invitable-photographers`;
+  const invitationSearch = `/v1/studios/${studio.id}/invitable-members`;
   const dashboard = useApi<{
     stats: { bookings: number; completed: number; completedValue: string };
-    upcoming: Booking[];
   }>(`/v1/studios/${studio.id}/dashboard`);
   const invite = useTask(async () => {
-    await post(`/v1/studios/${studio.id}/invitations`, { photographerId: inviteId, role });
+    await post(`/v1/studios/${studio.id}/invitations`, { userId: inviteId, role });
     setInviteId('');
     setSearch('');
+    await client.invalidateQueries({
+      queryKey: ['account-suggestions', session?.user.id, `${invitationSearch}/${role}`],
+    });
   });
   const resource = useTask(async () => {
     await post(`/v1/studios/${studio.id}/resources`, {
@@ -282,7 +402,7 @@ function StudioManager({ studio }: { studio: Studio }) {
               {t.portfolio.new}
             </Link>
             <Link className="button-link" to={`/providers/studio/${studio.id}`}>
-              {t.discovery.viewProfile}
+              {t.workspaceUi.editStudioProfileImages}
             </Link>
           </div>
           <QueryState query={dashboard} />
@@ -300,15 +420,7 @@ function StudioManager({ studio }: { studio: Studio }) {
               <strong>{currency(Number(dashboard.data?.stats.completedValue ?? 0))}</strong>
             </article>
           </div>
-          <section className="panel">
-            <h2>{t.studio.upcoming}</h2>
-            {dashboard.data?.upcoming.map((b) => (
-              <Link className="list-row" key={b.id} to={`/bookings/${b.id}`}>
-                <strong>{b.serviceName}</strong>
-                <span>{dateTime(b.scheduledStart)}</span>
-              </Link>
-            ))}
-          </section>
+          <BookingCalendar studioId={studio.id} />
         </>
       ) : null}
       {tab === 'team' ? (
@@ -349,7 +461,7 @@ function StudioManager({ studio }: { studio: Studio }) {
                       : t.studio[m.role === 'manager' ? 'manager' : 'member']}
                   </small>
                 </div>
-                <div className="row wrap">
+                <div className="row member-row-actions">
                   <button
                     className="text-button"
                     disabled={
@@ -399,45 +511,60 @@ function StudioManager({ studio }: { studio: Studio }) {
             </Action>
           </section>
           <section className="panel">
-            <h2>{t.studio.invite}</h2>
+            <h2>{t.studio.manageMembers}</h2>
             <Form
               onSubmit={() => {
                 if (inviteId && !invite.isPending) invite.mutate();
               }}
             >
-              <AccountLookup
-                label={t.studio.findPhotographer}
-                value={search}
-                onChange={(value) => {
-                  setSearch(value);
-                  setInviteId('');
-                  invite.reset();
-                }}
-                onSelect={(candidate) => {
-                  setSearch(`${candidate.displayName} · @${candidate.userName}`);
-                  setInviteId(candidate.id);
-                }}
-                scope={invitationSearch}
-                search={(term, signal) => {
-                  const email = lookupEmailSchema.safeParse(term);
-                  if (!email.success && term.length > 100) return Promise.resolve([]);
-                  return api<{ id: string; displayName: string; userName: string }[]>(
-                    email.success
-                      ? invitationSearch
-                      : `${invitationSearch}?${new URLSearchParams({ term })}`,
-                    email.success
-                      ? { signal, method: 'POST', body: JSON.stringify({ email: email.data }) }
-                      : { signal },
-                  );
-                }}
-                emptyMessage={t.studio.noInvitablePhotographers}
-                selected={Boolean(inviteId)}
-                disabled={invite.isPending}
-              />
-              <Select label={t.role} value={role} onChange={setRole}>
-                <option value="photographer">{t.studio.member}</option>
-                <option value="manager">{t.studio.manager}</option>
-              </Select>
+              <fieldset className="studio-invite-fields" disabled={invite.isPending}>
+                <Select
+                  label={t.studio.inviteRole}
+                  value={role}
+                  onChange={(next) => {
+                    setRole(next as StudioInvitation['role']);
+                    setInviteId('');
+                    setSearch('');
+                    invite.reset();
+                  }}
+                >
+                  <option value="photographer">{t.studio.member}</option>
+                  <option value="manager">{t.studio.manager}</option>
+                </Select>
+                <AccountLookup
+                  label={t.studio.findAccount}
+                  value={search}
+                  onChange={(value) => {
+                    setSearch(value);
+                    setInviteId('');
+                    invite.reset();
+                  }}
+                  onSelect={(candidate) => {
+                    setSearch(`${candidate.displayName} · @${candidate.userName}`);
+                    setInviteId(candidate.id);
+                  }}
+                  scope={`${invitationSearch}/${role}`}
+                  search={(term, signal) => {
+                    const email = lookupEmailSchema.safeParse(term);
+                    if (!email.success && term.length > 100) return Promise.resolve([]);
+                    return api<{ id: string; displayName: string; userName: string }[]>(
+                      email.success
+                        ? invitationSearch
+                        : `${invitationSearch}?${new URLSearchParams({ term, role })}`,
+                      email.success
+                        ? {
+                            signal,
+                            method: 'POST',
+                            body: JSON.stringify({ email: email.data, role }),
+                          }
+                        : { signal },
+                    );
+                  }}
+                  emptyMessage={t.studio.noInvitableAccounts}
+                  selected={Boolean(inviteId)}
+                  disabled={invite.isPending}
+                />
+              </fieldset>
               <Feedback error={invite.error} success={invite.isSuccess ? t.saved : null} />
               <Action type="submit" pending={invite.isPending} disabled={!inviteId}>
                 {t.studio.invite}

@@ -1601,14 +1601,13 @@
   break-inside: avoid;
   margin-bottom: 4px;
 }
+.media-grid:empty {
+  display: none;
+}
 .media-grid .media-card-image,
 .media-grid .fitted-image,
 .media-grid .fitted-image img {
   width: 100%;
-}
-.media-grid .fitted-image img {
-  height: auto;
-  max-height: none;
 }
 .media-card {
   padding: 0;
@@ -1616,6 +1615,34 @@
   border: 0;
   border-radius: 0.85rem;
   color: var(--fr-ink);
+  min-width: 0;
+}
+.photo-upload-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 0.75rem;
+  margin-block: 0.75rem;
+}
+.photo-upload-card {
+  display: grid;
+  align-content: start;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  border: 1px solid var(--fr-line);
+  border-radius: 0.75rem;
+  min-width: 0;
+}
+.photo-upload-card > img {
+  width: 100%;
+  height: 10rem;
+  object-fit: contain;
+}
+.photo-upload-fields {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
   min-width: 0;
 }
 .media-card .media-card-image {
@@ -1637,28 +1664,24 @@
 .media-card-image .fitted-image img {
   max-height: var(--photo-max-height);
 }
+.media-grid .media-card .media-card-image {
+  background: transparent;
+}
+.media-grid .media-card-image .fitted-image img {
+  aspect-ratio: auto;
+  height: auto;
+  max-height: none;
+}
 .media-card-caption {
-  position: absolute;
-  inset: auto 0 0;
-  z-index: 1;
   display: grid;
-  gap: 0.3rem;
   margin: 0;
-  padding: 2.2rem 0.85rem 0.85rem;
-  background: linear-gradient(transparent, #201a28b8 45%, #201a28e6);
-  color: #fff;
+  padding: 0.5rem 0.65rem;
   font-size: 0.85rem;
   font-weight: 400;
   line-height: 1.5;
   text-align: left;
   overflow-wrap: anywhere;
   white-space: pre-line;
-  opacity: 0;
-  transform: translateY(8px);
-  pointer-events: none;
-  transition:
-    opacity 160ms ease,
-    transform 160ms ease;
 }
 .media-card-caption > span {
   display: -webkit-box;
@@ -1666,29 +1689,16 @@
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
+.media-grid .media-card-caption {
+  padding-inline: 0;
+}
 .media-card-caption strong,
 .media-card-caption small {
   color: inherit;
   font-size: inherit;
 }
-.media-card-image:is(:hover, :focus) .media-card-caption,
-.photo-lightbox-image:is(:hover, :focus) .media-card-caption {
-  opacity: 1;
-  transform: translateY(0);
-}
 .media-card.collection-card:is(:hover, :focus-within) {
   box-shadow: none;
-}
-@media (hover: none) {
-  .media-card-caption {
-    opacity: 1;
-    transform: none;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .media-card-caption {
-    transition: none;
-  }
 }
 .directory-card {
   border-radius: 1.15rem;

@@ -479,6 +479,26 @@ isOneToOne: true
       referencedColumns: ["id"]
     }
                   ]
+                },"gallery_drive_sources": {
+                  Row: {
+                    "gallery_id": string,"round": number,"selected_names": string[],"url": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "gallery_id": string,"round": number,"selected_names"?: string[],"url": string
+                  }
+                  Update: {
+                    "gallery_id"?: string,"round"?: number,"selected_names"?: string[],"url"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "gallery_drive_sources_gallery_id_fkey"
+      columns: ["gallery_id"]
+isOneToOne: false
+      referencedRelation: "galleries"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"gallery_images": {
                   Row: {
                     "caption": string,"created_at": string,"gallery_id": string,"height": number,"id": string,"provenance": Database["public"]['Enums']["provenance"],"similarity_group_key": string | null,"sort_order": number,"storage_path": string,"width": number
@@ -579,14 +599,14 @@ isOneToOne: false
                   ]
                 },"notifications": {
                   Row: {
-                    "booking_id": string | null,"created_at": string,"event": string,"id": string,"read_at": string | null,"recipient_id": string,"studio_id": string | null
+                    "booking_id": string | null,"created_at": string,"due_at": string | null,"event": string,"id": string,"read_at": string | null,"recipient_id": string,"studio_id": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "booking_id"?: string | null,"created_at"?: string,"event": string,"id"?: string,"read_at"?: string | null,"recipient_id": string,"studio_id"?: string | null
+                    "booking_id"?: string | null,"created_at"?: string,"due_at"?: string | null,"event": string,"id"?: string,"read_at"?: string | null,"recipient_id": string,"studio_id"?: string | null
                   }
                   Update: {
-                    "booking_id"?: string | null,"created_at"?: string,"event"?: string,"id"?: string,"read_at"?: string | null,"recipient_id"?: string,"studio_id"?: string | null
+                    "booking_id"?: string | null,"created_at"?: string,"due_at"?: string | null,"event"?: string,"id"?: string,"read_at"?: string | null,"recipient_id"?: string,"studio_id"?: string | null
                   }
                   Relationships: [
                     {
@@ -923,14 +943,14 @@ isOneToOne: false
                   ]
                 },"services": {
                   Row: {
-                    "created_at": string,"deleted_at": string | null,"delivery_days": number | null,"description": string,"duration_minutes": number,"genre": Database["public"]['Enums']["genre"],"highlights_days": number | null,"id": string,"is_active": boolean,"name": string,"owner_type": Database["public"]['Enums']["provider_type"],"photo_count": number,"photographer_id": string | null,"price": number,"retouched_count": number,"revision_limit": number | null,"selection_quota": number | null,"studio_id": string | null,"updated_at": string
+                    "created_at": string,"deleted_at": string | null,"delivery_days": number | null,"description": string,"duration_minutes": number,"genre": Database["public"]['Enums']["genre"],"highlights_days": number | null,"id": string,"is_active": boolean,"name": string,"owner_type": Database["public"]['Enums']["provider_type"],"photo_count": number,"photographer_id": string | null,"preview_days": number | null,"price": number,"retouched_count": number,"revision_limit": number | null,"selection_days": number | null,"selection_quota": number | null,"studio_id": string | null,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"deleted_at"?: string | null,"delivery_days"?: number | null,"description"?: string,"duration_minutes": number,"genre": Database["public"]['Enums']["genre"],"highlights_days": number | null,"id"?: string,"is_active"?: boolean,"name": string,"owner_type": Database["public"]['Enums']["provider_type"],"photo_count"?: number,"photographer_id"?: string | null,"price": number,"retouched_count"?: number,"revision_limit"?: number | null,"selection_quota"?: number | null,"studio_id"?: string | null,"updated_at"?: string
+                    "created_at"?: string,"deleted_at"?: string | null,"delivery_days"?: number | null,"description"?: string,"duration_minutes": number,"genre": Database["public"]['Enums']["genre"],"highlights_days": number | null,"id"?: string,"is_active"?: boolean,"name": string,"owner_type": Database["public"]['Enums']["provider_type"],"photo_count"?: number,"photographer_id"?: string | null,"preview_days": number | null,"price": number,"retouched_count"?: number,"revision_limit"?: number | null,"selection_days"?: number | null,"selection_quota"?: number | null,"studio_id"?: string | null,"updated_at"?: string
                   }
                   Update: {
-                    "created_at"?: string,"deleted_at"?: string | null,"delivery_days"?: number | null,"description"?: string,"duration_minutes"?: number,"genre"?: Database["public"]['Enums']["genre"],"highlights_days"?: number | null,"id"?: string,"is_active"?: boolean,"name"?: string,"owner_type"?: Database["public"]['Enums']["provider_type"],"photo_count"?: number,"photographer_id"?: string | null,"price"?: number,"retouched_count"?: number,"revision_limit"?: number | null,"selection_quota"?: number | null,"studio_id"?: string | null,"updated_at"?: string
+                    "created_at"?: string,"deleted_at"?: string | null,"delivery_days"?: number | null,"description"?: string,"duration_minutes"?: number,"genre"?: Database["public"]['Enums']["genre"],"highlights_days"?: number | null,"id"?: string,"is_active"?: boolean,"name"?: string,"owner_type"?: Database["public"]['Enums']["provider_type"],"photo_count"?: number,"photographer_id"?: string | null,"preview_days"?: number | null,"price"?: number,"retouched_count"?: number,"revision_limit"?: number | null,"selection_days"?: number | null,"selection_quota"?: number | null,"studio_id"?: string | null,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -969,14 +989,14 @@ isOneToOne: true
                   ]
                 },"studio_invitations": {
                   Row: {
-                    "created_at": string,"id": string,"invited_by": string,"photographer_id": string,"responded_at": string | null,"role": Database["public"]['Enums']["studio_member_role"],"status": Database["public"]['Enums']["invitation_status"],"studio_id": string,"updated_at": string
+                    "created_at": string,"id": string,"invited_by": string,"photographer_id": string | null,"recipient_user_id": string,"responded_at": string | null,"role": Database["public"]['Enums']["studio_member_role"],"status": Database["public"]['Enums']["invitation_status"],"studio_id": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"id"?: string,"invited_by": string,"photographer_id": string,"responded_at"?: string | null,"role"?: Database["public"]['Enums']["studio_member_role"],"status"?: Database["public"]['Enums']["invitation_status"],"studio_id": string,"updated_at"?: string
+                    "created_at"?: string,"id"?: string,"invited_by": string,"photographer_id"?: string | null,"recipient_user_id": string,"responded_at"?: string | null,"role"?: Database["public"]['Enums']["studio_member_role"],"status"?: Database["public"]['Enums']["invitation_status"],"studio_id": string,"updated_at"?: string
                   }
                   Update: {
-                    "created_at"?: string,"id"?: string,"invited_by"?: string,"photographer_id"?: string,"responded_at"?: string | null,"role"?: Database["public"]['Enums']["studio_member_role"],"status"?: Database["public"]['Enums']["invitation_status"],"studio_id"?: string,"updated_at"?: string
+                    "created_at"?: string,"id"?: string,"invited_by"?: string,"photographer_id"?: string | null,"recipient_user_id"?: string,"responded_at"?: string | null,"role"?: Database["public"]['Enums']["studio_member_role"],"status"?: Database["public"]['Enums']["invitation_status"],"studio_id"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -990,6 +1010,12 @@ isOneToOne: false
       columns: ["photographer_id"]
 isOneToOne: false
       referencedRelation: "photographers"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "studio_invitations_recipient_user_id_fkey"
+      columns: ["recipient_user_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
       referencedColumns: ["id"]
     },{
       foreignKeyName: "studio_invitations_studio_id_fkey"
@@ -1047,14 +1073,14 @@ isOneToOne: false
                   ]
                 },"studios": {
                   Row: {
-                    "address": string,"city": string,"contact_email": string | null,"created_at": string,"created_by": string,"deleted_at": string | null,"description": string,"district": string,"genres": (Database["public"]['Enums']["genre"])[],"id": string,"is_hidden": boolean,"name": string,"updated_at": string
+                    "address": string,"avatar_path": string | null,"city": string,"contact_email": string | null,"cover_path": string | null,"created_at": string,"created_by": string,"deleted_at": string | null,"description": string,"district": string,"genres": (Database["public"]['Enums']["genre"])[],"id": string,"is_hidden": boolean,"name": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "address"?: string,"city"?: string,"contact_email"?: string | null,"created_at"?: string,"created_by": string,"deleted_at"?: string | null,"description"?: string,"district"?: string,"genres": (Database["public"]['Enums']["genre"])[],"id"?: string,"is_hidden"?: boolean,"name": string,"updated_at"?: string
+                    "address"?: string,"avatar_path"?: string | null,"city"?: string,"contact_email"?: string | null,"cover_path"?: string | null,"created_at"?: string,"created_by": string,"deleted_at"?: string | null,"description"?: string,"district"?: string,"genres": (Database["public"]['Enums']["genre"])[],"id"?: string,"is_hidden"?: boolean,"name": string,"updated_at"?: string
                   }
                   Update: {
-                    "address"?: string,"city"?: string,"contact_email"?: string | null,"created_at"?: string,"created_by"?: string,"deleted_at"?: string | null,"description"?: string,"district"?: string,"genres"?: (Database["public"]['Enums']["genre"])[],"id"?: string,"is_hidden"?: boolean,"name"?: string,"updated_at"?: string
+                    "address"?: string,"avatar_path"?: string | null,"city"?: string,"contact_email"?: string | null,"cover_path"?: string | null,"created_at"?: string,"created_by"?: string,"deleted_at"?: string | null,"description"?: string,"district"?: string,"genres"?: (Database["public"]['Enums']["genre"])[],"id"?: string,"is_hidden"?: boolean,"name"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -1135,6 +1161,9 @@ isOneToOne: true
                            },
 "frameroom_complete_due_bookings":
 { Args: Record<PropertyKey, never>; Returns: number
+                           },
+"frameroom_update_booking_schedule":
+{ Args: Record<PropertyKey, never>; Returns: undefined
                            },
 "frameroom_enqueue_job":
 { Args: { "job_id": string }; Returns: undefined

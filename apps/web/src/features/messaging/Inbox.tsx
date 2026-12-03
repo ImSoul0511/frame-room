@@ -7,7 +7,13 @@ import { useAuth } from '../../lib/auth';
 import { useApi } from '../../lib/hooks';
 import { useStrings } from '../../lib/i18n';
 import { useMessageReadState } from './readState';
-import { conversationKind, inboxUrl, type InboxSelection, type useInbox } from './inbox-data';
+import {
+  conversationKind,
+  conversationTab,
+  inboxUrl,
+  type InboxSelection,
+  type useInbox,
+} from './inbox-data';
 import './messaging.css';
 
 const Thread = lazy(() =>
@@ -34,12 +40,27 @@ export function Inbox({
   const seen = useMessageReadState(session?.user.id);
   const active = list.data.find((item) => item.id === selection.id);
   const activeKind = active ? conversationKind(active) : selection.kind;
-  const tab =
-    activeKind === 'studio_team' || activeKind === 'project'
+  const tab = active
+    ? conversationTab(active)
+    : activeKind === 'studio_team' || activeKind === 'project'
       ? 'work'
       : (selection.tab ?? 'personal');
   const work = tab === 'work';
-  const entries = list.data.filter((item) => (conversationKind(item) !== 'client') === work);
+  const entries = list.data.filter((item) => conversationTab(item) === tab);
+  const tabs = {
+    personal: t.messaging.personal,
+    studio: t.messaging.studioInbox,
+    work: t.messaging.workGroups,
+  };
+  const emptyMessages = {
+    personal: t.messaging.noDirect,
+    studio: t.messaging.noStudioConversations,
+    work: t.messaging.noWorkGroups,
+  };
+  const showStudioTab =
+    tab === 'studio' ||
+    profile?.roles.includes('studio_manager') ||
+    list.data.some((item) => item.canReplyAsStudio);
   const projects = useApi<Pick<CreativeProject, 'id' | 'title'>[]>(
     '/v1/creative-projects',
     Boolean(session && work),
@@ -78,24 +99,24 @@ export function Inbox({
           </header>
         )}
         <div className="inbox-filters" role="group" aria-label={t.messaging.conversations}>
-          {(['personal', 'work'] as const).map((option) => (
-            <button
-              key={option}
-              type="button"
-              aria-pressed={tab === option}
-              onClick={() => onSelect({ tab: option })}
-            >
-              {option === 'personal' ? t.messaging.personal : t.messaging.workGroups}
-            </button>
-          ))}
+          {(['personal', 'studio', 'work'] as const)
+            .filter((option) => option !== 'studio' || showStudioTab)
+            .map((option) => (
+              <button
+                key={option}
+                type="button"
+                aria-pressed={tab === option}
+                onClick={() => onSelect({ tab: option })}
+              >
+                {tabs[option]}
+              </button>
+            ))}
         </div>
         <nav className="messenger-conversations" aria-label={t.messaging.conversations}>
           {list.isPending || list.error ? <QueryState query={list} /> : null}
           {work && (projects.isPending || projects.error) ? <QueryState query={projects} /> : null}
           {!isPending && !hasError && entries.length === 0 && workspaceLinks.length === 0 && (
-            <p className="inbox-list-empty">
-              {work ? t.messaging.noWorkGroups : t.messaging.noDirect}
-            </p>
+            <p className="inbox-list-empty">{emptyMessages[tab]}</p>
           )}
           {entries.map((entry) => {
             const isClient = entry.clientId === session.user.id;
@@ -128,12 +149,16 @@ export function Inbox({
               >
                 <UserAvatar
                   name={peer}
-                  avatarPath={isClient ? entry.providerAvatarPath : entry.clientAvatarPath}
+                  avatarPath={
+                    isClient || entry.kind === 'studio_team'
+                      ? entry.providerAvatarPath
+                      : entry.clientAvatarPath
+                  }
                   className="messenger-avatar"
                 />
                 <span className="messenger-conversation-name">
                   {entry.projectTitle ?? peer}
-                  {entry.projectTitle && (
+                  {(entry.projectTitle || entry.canReplyAsStudio) && (
                     <small>{entry.studioId ? entry.providerName : peer}</small>
                   )}
                 </span>

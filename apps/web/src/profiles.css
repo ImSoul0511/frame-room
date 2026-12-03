@@ -29,16 +29,29 @@
 }
 .availability-slots {
   display: grid;
-  gap: 0.45rem;
-  max-height: 23rem;
-  overflow: auto;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: 0.5rem;
   margin: 0;
   padding: 0;
   list-style: none;
 }
-.availability-slots li {
-  padding: 0.45rem 0;
-  border-bottom: 1px solid var(--fr-line);
+.availability-day {
+  margin-block: 1rem;
+}
+.availability-day h3 {
+  margin-bottom: 0.4rem;
+}
+.availability-slot {
+  display: grid;
+  align-content: start;
+  gap: 0.35rem;
+  padding: 0.6rem;
+  border: 1px solid var(--fr-line);
+  border-radius: 0.5rem;
+  font-size: 0.8rem;
+}
+.availability-slot[data-available='true'] {
+  background: var(--fr-lavender);
 }
 .editable-avatar {
   position: relative;
@@ -664,16 +677,6 @@
 .service-example-album > p {
   margin-block: 8px;
 }
-.service-example-photos {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, clamp(140px, 20vw, 230px)), 1fr));
-  gap: 8px;
-  margin-top: 12px;
-}
-.service-example-photos .media-card {
-  justify-self: start;
-  max-width: 100%;
-}
 .service-detail-add-ons {
   list-style: none;
   padding: 0;
@@ -940,6 +943,50 @@
 }
 .account-quick-links a:hover {
   background: #eae4f2;
+}
+.portfolio-editor-header h1 {
+  margin-block: 0.4rem;
+  font-size: clamp(1.6rem, 4vw, 2.8rem);
+  overflow-wrap: anywhere;
+}
+.portfolio-editor-header p {
+  color: var(--fr-muted);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.portfolio-editor-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem 1rem;
+  margin-top: 1rem;
+}
+.portfolio-upload-thumbnails {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 6rem), 1fr));
+  align-items: start;
+  gap: 0.55rem;
+}
+.portfolio-upload-thumbnails button {
+  --photo-max-height: 7rem;
+  display: grid;
+  justify-items: start;
+  gap: 0.25rem;
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  overflow-wrap: anywhere;
+}
+.portfolio-upload-thumbnails .fitted-image img {
+  border-radius: 0.4rem;
+}
+.portfolio-upload-thumbnails button[aria-pressed='true'] .fitted-image,
+.portfolio-upload-thumbnails button:focus-visible .fitted-image {
+  outline: 2px solid var(--fr-accent);
+  outline-offset: 2px;
+  border-radius: 0.4rem;
 }
 .gallery-heading {
   padding: 16px 0 30px;

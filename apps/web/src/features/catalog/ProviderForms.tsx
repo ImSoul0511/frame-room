@@ -1,12 +1,12 @@
-import { useRef, useState } from 'react';
-import { useMutation } from '@tanstack/react-query';
-import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
+import { useEffect, useRef, useState } from 'react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   catalogServiceInputSchema,
   maxBookingDurationMinutes,
   maxDeliveryDays,
   quoteInputSchema,
   photographerInputSchema,
+  portfolioInputSchema,
   profileInputSchema,
   serviceInputSchema,
   type CatalogService,
@@ -14,10 +14,11 @@ import {
   type Profile,
   type Service,
 } from '@frameroom/shared';
-import { patch, post, RequestError } from '../../lib/api';
+import { api, patch, post, RequestError, upload } from '../../lib/api';
 import { isOptimisticId } from '../../lib/optimistic-cache';
-import type { Portfolio } from '../../lib/types';
+import type { Image, Portfolio, Tag } from '../../lib/types';
 import { GenreChoices } from './GenreChoices';
+import { TagPicker } from './TagPicker';
 import { useAuth } from '../../lib/auth';
 import { useApi, useTask } from '../../lib/hooks';
 import { ProvinceSelect } from './ProvinceSelect';
@@ -26,10 +27,12 @@ import {
   Action,
   Area,
   Feedback,
+  FilePicker,
   Field,
   Form,
   GenreSelect,
   NumberField,
+  Modal,
   QueryState,
   Select,
 } from '../../components/ui';
@@ -106,15 +109,21 @@ export function ServiceForm({
   const [price, setPrice] = useState(initial?.price ?? 1500000);
   const [duration, setDuration] = useState(initial?.durationMinutes ?? 120);
   const [deliveryDays, setDeliveryDays] = useState(initial?.deliveryDays ?? null);
+  const [previewDays, setPreviewDays] = useState(initial?.previewDays ?? null);
+  const [selectionDays, setSelectionDays] = useState(initial?.selectionDays ?? null);
   const [highlightsDays, setHighlightsDays] = useState(initial?.highlightsDays ?? null);
   const hasHighlights = ['event', 'yearbook'].includes(genre) || highlightsDays != null;
   const [photos, setPhotos] = useState(initial?.photoCount ?? 20);
   const [retouched, setRetouched] = useState(initial?.retouchedCount ?? 5);
   const [active, setActive] = useState(initial?.isActive ?? true);
   const [selectedPortfolios, setSelectedPortfolios] = useState<string[]>();
+  const [albumOpen, setAlbumOpen] = useState(false);
+  const [albumDraft, setAlbumDraft] = useState<Portfolio>();
+  const [pendingAlbumPhotos, setPendingAlbumPhotos] = useState(false);
   const portfolios = useApi<Portfolio[]>('/v1/me/portfolios', !onQuote);
   const eligiblePortfolios = portfolios.data?.filter(
     (portfolio) =>
+      portfolio.status === 'published' &&
       !isOptimisticId(portfolio.id) &&
       (studioId ? portfolio.studioId === studioId : portfolio.ownerType === 'photographer'),
   );
@@ -142,6 +151,8 @@ export function ServiceForm({
         durationMinutes: duration,
         deliveryDays,
         highlightsDays,
+        previewDays,
+        selectionDays,
         photoCount: photos,
         retouchedCount: retouched,
         isActive: active,
@@ -155,9 +166,7 @@ export function ServiceForm({
       } else {
         const catalogInput = catalogServiceInputSchema.parse({
           ...input,
-          portfolioIds: selectedPortfolios?.filter((id) =>
-            eligiblePortfolios?.some((portfolio) => portfolio.id === id),
-          ),
+          portfolioIds: selectedPortfolios,
         });
         if (initial) await patch(`/v1/services/${initial.id}`, catalogInput);
         else
@@ -168,119 +177,359 @@ export function ServiceForm({
     { dismissModal: true },
   );
   return (
-    <Form onSubmit={() => task.mutate(undefined, { onSuccess: onDone })}>
-      <Field label={t.studio.services} value={name} onChange={setName} required />
-      <Area label={t.studio.description} value={description} onChange={setDescription} />
-      <GenreSelect value={genre} onChange={(value) => setGenre(value as Service['genre'])} />
-      <div className="two-col">
-        <Select
-          label={t.workspaceUi.billingUnit}
-          value={unit}
-          onChange={(value) => setUnit(value as typeof unit)}
-        >
-          {(['package', 'hour', 'sku', 'dish', 'day'] as const).map((key) => (
-            <option key={key} value={key}>
-              {t.workspaceUi[`unit_${key}`]}
-            </option>
-          ))}
-        </Select>
-        <NumberField label={t.studio.price} value={price} onChange={setPrice} />
-        <NumberField
-          label={unit === 'package' ? t.studio.duration : t.studio.durationPerUnit}
-          value={duration}
-          onChange={setDuration}
-          min={15}
-          max={maxBookingDurationMinutes}
-          required
-        />
-        {onQuote ? (
+    <>
+      <Form
+        onSubmit={() => {
+          if (!albumOpen && !pendingAlbumPhotos) task.mutate(undefined, { onSuccess: onDone });
+        }}
+      >
+        <Field label={t.studio.services} value={name} onChange={setName} required />
+        <Area label={t.studio.description} value={description} onChange={setDescription} />
+        <GenreSelect value={genre} onChange={(value) => setGenre(value as Service['genre'])} />
+        <div className="two-col">
+          <Select
+            label={t.workspaceUi.billingUnit}
+            value={unit}
+            onChange={(value) => setUnit(value as typeof unit)}
+          >
+            {(['package', 'hour', 'sku', 'dish', 'day'] as const).map((key) => (
+              <option key={key} value={key}>
+                {t.workspaceUi[`unit_${key}`]}
+              </option>
+            ))}
+          </Select>
+          <NumberField label={t.studio.price} value={price} onChange={setPrice} />
           <NumberField
-            label={t.workspaceUi.quantity}
-            value={quantity}
-            onChange={setQuantity}
-            min={1}
-            max={1000}
+            label={unit === 'package' ? t.studio.duration : t.studio.durationPerUnit}
+            value={duration}
+            onChange={setDuration}
+            min={15}
+            max={maxBookingDurationMinutes}
+            required
           />
-        ) : null}
-        <NumberField label={t.studio.photos} value={photos} onChange={setPhotos} />
-        <NumberField label={t.studio.retouched} value={retouched} onChange={setRetouched} />
-        <NumberField
-          label={t.workspaceUi.deliveryDays}
-          value={deliveryDays ?? ''}
-          onChange={setDeliveryDays}
-          onClear={() => setDeliveryDays(null)}
-          max={maxDeliveryDays}
-        />
-        {hasHighlights && (
+          {onQuote ? (
+            <NumberField
+              label={t.workspaceUi.quantity}
+              value={quantity}
+              onChange={setQuantity}
+              min={1}
+              max={1000}
+            />
+          ) : null}
+          <NumberField label={t.studio.photos} value={photos} onChange={setPhotos} />
+          <NumberField label={t.studio.retouched} value={retouched} onChange={setRetouched} />
           <NumberField
-            label={t.workspaceUi.highlightsDays}
-            value={highlightsDays ?? ''}
-            onChange={setHighlightsDays}
-            onClear={() => setHighlightsDays(null)}
+            label={t.workspaceUi.previewDays}
+            value={previewDays ?? ''}
+            onChange={setPreviewDays}
+            onClear={() => setPreviewDays(null)}
+            max={selectionDays ?? deliveryDays ?? maxDeliveryDays}
+          />
+          <NumberField
+            label={t.workspaceUi.selectionDays}
+            value={selectionDays ?? ''}
+            onChange={setSelectionDays}
+            onClear={() => setSelectionDays(null)}
+            min={previewDays ?? 0}
             max={deliveryDays ?? maxDeliveryDays}
           />
-        )}
-        <Select
-          label={t.workspaceUi.proofingMode}
-          value={proofingMode}
-          onChange={(value) => setMode(value as typeof mode)}
-        >
-          {(['select', 'album', 'print'] as const).map((key) => (
-            <option key={key} value={key}>
-              {t.workspaceUi[`proof_${key}`]}
-            </option>
-          ))}
-        </Select>
-        {proofingMode !== 'album' ? (
-          <NumberField label={t.workspaceUi.quota} value={quota} onChange={setQuota} min={0} />
-        ) : null}
-        <NumberField label={t.workspaceUi.revisions} value={revisions} onChange={setRevisions} />
-      </div>
-      {!onQuote && (
-        <Select
-          label={t.portfolio.status}
-          value={String(active)}
-          onChange={(v) => setActive(v === 'true')}
-        >
-          <option value="true">{t.studio.active}</option>
-          <option value="false">{t.studio.inactive}</option>
-        </Select>
-      )}
-      {!onQuote && (
-        <fieldset className="service-portfolio-picker" disabled={task.isPending}>
-          <legend>{t.serviceUi.examples}</legend>
-          <p className="muted">{t.serviceUi.examplesHint}</p>
-          <QueryState
-            query={portfolios}
-            empty={eligiblePortfolios?.length === 0}
-            emptyMessage={t.serviceUi.noEligibleAlbums}
+          <NumberField
+            label={t.workspaceUi.deliveryDays}
+            value={deliveryDays ?? ''}
+            onChange={setDeliveryDays}
+            onClear={() => setDeliveryDays(null)}
+            max={maxDeliveryDays}
           />
-          <div className="service-portfolio-options">
-            {eligiblePortfolios?.map((album) => (
-              <CheckboxInput
-                key={album.id}
-                label={album.title}
-                description={album.status === 'published' ? undefined : t.portfolio[album.status]}
-                size="sm"
-                width="100%"
-                value={portfolioIds.includes(album.id)}
-                onChange={(checked) =>
-                  setSelectedPortfolios(
-                    checked
-                      ? [...portfolioIds, album.id]
-                      : portfolioIds.filter((id) => id !== album.id),
-                  )
-                }
-              />
+          {hasHighlights && (
+            <NumberField
+              label={t.workspaceUi.highlightsDays}
+              value={highlightsDays ?? ''}
+              onChange={setHighlightsDays}
+              onClear={() => setHighlightsDays(null)}
+              max={deliveryDays ?? maxDeliveryDays}
+            />
+          )}
+          <Select
+            label={t.workspaceUi.proofingMode}
+            value={proofingMode}
+            onChange={(value) => setMode(value as typeof mode)}
+          >
+            {(['select', 'album', 'print'] as const).map((key) => (
+              <option key={key} value={key}>
+                {t.workspaceUi[`proof_${key}`]}
+              </option>
             ))}
+          </Select>
+          {proofingMode !== 'album' ? (
+            <NumberField label={t.workspaceUi.quota} value={quota} onChange={setQuota} min={0} />
+          ) : null}
+          <NumberField label={t.workspaceUi.revisions} value={revisions} onChange={setRevisions} />
+        </div>
+        {!onQuote && (
+          <Select
+            label={t.portfolio.status}
+            value={String(active)}
+            onChange={(v) => setActive(v === 'true')}
+          >
+            <option value="true">{t.studio.active}</option>
+            <option value="false">{t.studio.inactive}</option>
+          </Select>
+        )}
+        {!onQuote && (
+          <section className="service-portfolio-picker" aria-label={t.serviceUi.examples}>
+            <div className="service-portfolio-heading">
+              <h3>{t.serviceUi.examples}</h3>
+              <Action secondary disabled={task.isPending} onClick={() => setAlbumOpen(true)}>
+                {albumDraft || pendingAlbumPhotos ? t.serviceUi.resumeAlbum : t.portfolio.new}
+              </Action>
+            </div>
+            {pendingAlbumPhotos && !albumOpen ? (
+              <p className="muted">{t.serviceUi.pendingAlbumPhotos}</p>
+            ) : null}
+            <QueryState
+              query={portfolios}
+              empty={eligiblePortfolios?.length === 0}
+              emptyMessage={t.serviceUi.noEligibleAlbums}
+            />
+            {eligiblePortfolios?.length ? (
+              <div className="service-portfolio-options">
+                {eligiblePortfolios.map((album) => {
+                  const checked = portfolioIds.includes(album.id);
+                  return (
+                    <label key={album.id} className="service-portfolio-option">
+                      {album.coverUrl ? <img src={album.coverUrl} alt="" loading="lazy" /> : null}
+                      <span>{album.title}</span>
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        disabled={task.isPending}
+                        onChange={() =>
+                          setSelectedPortfolios(
+                            checked
+                              ? portfolioIds.filter((id) => id !== album.id)
+                              : [...portfolioIds, album.id],
+                          )
+                        }
+                      />
+                    </label>
+                  );
+                })}
+              </div>
+            ) : null}
+          </section>
+        )}
+        <Feedback error={task.error} success={task.isSuccess && !onDone ? t.saved : null} />
+        <Action type="submit" pending={task.isPending} disabled={albumOpen || pendingAlbumPhotos}>
+          {onQuote ? t.messaging.sendQuote : t.save}
+        </Action>
+      </Form>
+      {!onQuote ? (
+        <ServiceExampleAlbum
+          studioId={studioId}
+          genre={genre}
+          open={albumOpen}
+          album={albumDraft}
+          onCreate={setAlbumDraft}
+          onClose={() => setAlbumOpen(false)}
+          onPhotosPendingChange={setPendingAlbumPhotos}
+          onAttach={(id) => {
+            setSelectedPortfolios((ids) => [...new Set([...(ids ?? portfolioIds), id])]);
+            setAlbumDraft(undefined);
+            setAlbumOpen(false);
+          }}
+        />
+      ) : null}
+    </>
+  );
+}
+
+type AlbumPhotoDraft = {
+  id: string;
+  file: File;
+  preview: string;
+  caption: string;
+  tagIds: string[];
+  attached?: boolean;
+};
+
+function ServiceExampleAlbum({
+  studioId,
+  genre,
+  open,
+  album,
+  onCreate,
+  onClose,
+  onAttach,
+  onPhotosPendingChange,
+}: {
+  studioId?: string;
+  genre: Service['genre'];
+  open: boolean;
+  album?: Portfolio;
+  onCreate: (album: Portfolio) => void;
+  onClose: () => void;
+  onAttach: (id: string) => void;
+  onPhotosPendingChange: (pending: boolean) => void;
+}) {
+  const t = useStrings();
+  const client = useQueryClient();
+  const [title, setTitle] = useState('');
+  const [photos, setPhotos] = useState<AlbumPhotoDraft[]>([]);
+  const previewUrls = useRef(new Set<string>());
+  const transfers = useRef(new Map<string, { storagePath: string; imageId?: string }>());
+  const tags = useApi<Tag[]>('/v1/tags', open && photos.length > 0);
+  useEffect(() => {
+    const urls = previewUrls.current;
+    return () => urls.forEach((url) => URL.revokeObjectURL(url));
+  }, []);
+
+  function updatePhoto(id: string, changes: Partial<AlbumPhotoDraft>) {
+    setPhotos((current) =>
+      current.map((photo) => (photo.id === id ? { ...photo, ...changes } : photo)),
+    );
+  }
+  function revokePreview(url: string) {
+    URL.revokeObjectURL(url);
+    previewUrls.current.delete(url);
+  }
+  const remove = useTask(async (photo: AlbumPhotoDraft) => {
+    const imageId = transfers.current.get(photo.id)?.imageId;
+    if (imageId) await api(`/v1/portfolio-images/${imageId}`, { method: 'DELETE' });
+    transfers.current.delete(photo.id);
+    revokePreview(photo.preview);
+    const remaining = photos.filter((item) => item.id !== photo.id);
+    setPhotos(remaining);
+    onPhotosPendingChange(remaining.length > 0);
+  });
+  const publish = useTask(async () => {
+    const input = portfolioInputSchema.parse({ title, description: '', genre, status: 'draft' });
+    const draft =
+      album ??
+      (await post<Portfolio>(
+        studioId ? `/v1/studios/${studioId}/portfolios` : '/v1/portfolios',
+        input,
+      ));
+    if (!album) onCreate(draft);
+    const results = await Promise.allSettled(
+      photos.map(async (photo, sortOrder) => {
+        const stored = transfers.current.get(photo.id);
+        const transfer = stored ?? {
+          storagePath: (await upload(photo.file, 'portfolio-images', draft.id)).storagePath,
+        };
+        transfers.current.set(photo.id, transfer);
+        if (stored?.imageId) return;
+        const image = await post<Image>(
+          `/v1/portfolios/${draft.id}/images`,
+          {
+            storagePath: transfer.storagePath,
+            caption: photo.caption,
+            tagIds: photo.tagIds,
+            sortOrder,
+          },
+          photo.id,
+        );
+        transfers.current.set(photo.id, { storagePath: transfer.storagePath, imageId: image.id });
+        updatePhoto(photo.id, { attached: true });
+      }),
+    );
+    const failure = results.find((result) => result.status === 'rejected');
+    if (failure) throw failure.reason;
+    await patch(`/v1/portfolios/${draft.id}`, { ...input, status: 'published' });
+    await client.invalidateQueries({
+      predicate: ({ queryKey }) => queryKey[2] === '/v1/me/portfolios',
+    });
+    photos.forEach((photo) => revokePreview(photo.preview));
+    transfers.current.clear();
+    setPhotos([]);
+    setTitle('');
+    onPhotosPendingChange(false);
+    onAttach(draft.id);
+  });
+  const pending = publish.isPending || remove.isPending;
+  const valid =
+    title.trim() &&
+    photos.length > 0 &&
+    photos.every((photo) => photo.caption.trim().length <= 300);
+  return (
+    <Modal
+      open={open}
+      title={t.portfolio.new}
+      onClose={() => {
+        if (!pending) onClose();
+      }}
+    >
+      <div className="service-album-editor">
+        <Form
+          onSubmit={() => {
+            if (valid && !pending) publish.mutate();
+          }}
+        >
+          <fieldset className="photo-upload-fields" disabled={pending}>
+            <div className="service-album-name-and-files">
+              <Field label={t.portfolio.name} value={title} onChange={setTitle} required />
+              <FilePicker
+                label={t.portfolio.upload}
+                multiple
+                onFiles={(files) => {
+                  const selected = files.map((file) => {
+                    const preview = URL.createObjectURL(file);
+                    previewUrls.current.add(preview);
+                    return { id: crypto.randomUUID(), file, preview, caption: '', tagIds: [] };
+                  });
+                  setPhotos((current) => [...current, ...selected]);
+                  onPhotosPendingChange(true);
+                }}
+              />
+            </div>
+            {photos.length ? (
+              <div className="photo-upload-grid">
+                {photos.map((photo) => (
+                  <article
+                    className="photo-upload-card"
+                    key={photo.id}
+                    aria-label={photo.file.name}
+                  >
+                    <img src={photo.preview} alt={photo.caption || photo.file.name} />
+                    <fieldset className="photo-upload-fields" disabled={photo.attached}>
+                      <Area
+                        label={t.portfolio.caption}
+                        value={photo.caption}
+                        onChange={(caption) => updatePhoto(photo.id, { caption })}
+                        error={
+                          photo.caption.trim().length > 300 ? t.errors.invalid_input : undefined
+                        }
+                      />
+                      {tags.data?.length ? (
+                        <details>
+                          <summary>{t.design.allTags}</summary>
+                          <TagPicker
+                            tags={tags.data}
+                            selected={photo.tagIds}
+                            onChange={(tagIds) => updatePhoto(photo.id, { tagIds })}
+                          />
+                        </details>
+                      ) : null}
+                    </fieldset>
+                    <Action secondary disabled={pending} onClick={() => remove.mutate(photo)}>
+                      {t.workspaceUi.deletePhoto}
+                    </Action>
+                  </article>
+                ))}
+              </div>
+            ) : null}
+          </fieldset>
+          <Feedback error={publish.error ?? remove.error} />
+          <div className="service-album-actions">
+            <Action secondary disabled={pending} onClick={onClose}>
+              {t.serviceUi.backToPackage}
+            </Action>
+            <Action type="submit" disabled={!valid || pending} pending={publish.isPending}>
+              {t.workspaceUi.publishExampleAlbum}
+            </Action>
           </div>
-        </fieldset>
-      )}
-      <Feedback error={task.error} success={task.isSuccess && !onDone ? t.saved : null} />
-      <Action type="submit" pending={task.isPending}>
-        {onQuote ? t.messaging.sendQuote : t.save}
-      </Action>
-    </Form>
+        </Form>
+      </div>
+    </Modal>
   );
 }
 export function ProfileForm({ profile }: { profile: Profile }) {

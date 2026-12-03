@@ -1,7 +1,7 @@
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { idSchema, type CatalogService, type ServiceDetail } from '@frameroom/shared';
 import { QueryState } from '../components/ui';
-import { MediaCard } from '../features/catalog/MediaCard';
+import { PhotoDiscoveryGrid } from '../features/catalog/PhotoDiscoveryGrid';
 import { currency } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { useApi } from '../lib/hooks';
@@ -89,6 +89,18 @@ export function ServiceDetailPage() {
             <dt>{t.studio.retouched}</dt>
             <dd>{service.retouchedCount}</dd>
           </div>
+          {service.previewDays != null && (
+            <div>
+              <dt>{t.workspaceUi.previewDue}</dt>
+              <dd>{t.serviceUi.daysAfterShoot(service.previewDays)}</dd>
+            </div>
+          )}
+          {service.selectionDays != null && (
+            <div>
+              <dt>{t.workspaceUi.selectionDue}</dt>
+              <dd>{t.serviceUi.daysAfterShoot(service.selectionDays)}</dd>
+            </div>
+          )}
           {service.deliveryDays != null && (
             <div>
               <dt>{t.workspaceUi.deliveryDue}</dt>
@@ -134,18 +146,10 @@ export function ServiceDetailPage() {
               </div>
               {album.description ? <p className="muted">{album.description}</p> : null}
               {album.previews.length ? (
-                <div className="service-example-photos">
-                  {album.previews.map((photo) => (
-                    <MediaCard
-                      key={photo.id}
-                      portfolio={album}
-                      photoId={photo.id}
-                      image={photo.url}
-                      title={photo.caption || t.profileUi.photo}
-                      description={photo.caption}
-                    />
-                  ))}
-                </div>
+                <PhotoDiscoveryGrid
+                  className="discovery-photo-grid-compact"
+                  photos={album.previews.map((photo) => ({ ...photo, portfolioId: album.id }))}
+                />
               ) : null}
             </section>
           ))}

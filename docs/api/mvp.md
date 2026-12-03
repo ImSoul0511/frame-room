@@ -48,6 +48,30 @@ studio memberships. The legacy `POST /v1/studios/:id/team-conversation` returns 
 same existing conversation ID to a current member, or `404 not_found` if no group
 is accessible. Opening a group is read-only.
 
+Every customer and studio pair shares one direct conversation across the studio's
+current managers. For managers, `GET /v1/conversations?scope=direct` marks these
+threads with `canReplyAsStudio` and tracks the latest incoming customer message.
+Direct replies from the provider side of a studio conversation have
+`senderStudioId` and use the studio name as `senderName` in message history.
+The underlying `senderId` continues to record the individual sender.
+
+Studio managers replace the shared avatar and cover through
+`PATCH /v1/studios/:id/profile-images` after uploading the image with the studio
+as upload scope. Public studio detail and studio chat use the studio image.
+
+The scheduled start closes shoot brief changes, schedule changes and mutual
+cancellation requests. A schedule check cancels pending bookings at the start,
+and confirmed bookings 24 hours after the scheduled end if the provider has yet
+to confirm the shoot. Confirming the shoot moves the booking to `in_progress`
+and enables preview uploads. Active project chat also supports proofing and
+delivery.
+
+In an editable proofing round, the provider can upload image files or attach a
+shared Google Drive folder using `PATCH /v1/bookings/:id/gallery-drive`. The
+client can select uploaded image IDs, enter filenames from the current Drive
+folder, or combine them up to the booking quota. FrameRoom stores the selected
+filenames with the folder and uses Google Drive sharing permissions for folder access.
+
 `GET /v1/services/:id` returns `{ service, provider, portfolios, addOns }` for an
 active service of a visible provider. Linked portfolios appear once published,
 with up to four visible image previews each. Add-ons must be active and undeleted.

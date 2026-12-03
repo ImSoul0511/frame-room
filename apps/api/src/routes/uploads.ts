@@ -35,7 +35,9 @@ export const uploadsModule: ApiModule = {
       const actor = await authenticateVerified(deps.authenticate, request.headers.authorization);
       const query = querySchema.parse(request.query);
       const prefix =
-        (query.bucket === 'avatars' || query.bucket === 'profile-covers') && !deps.db.isConfigured
+        (query.bucket === 'avatars' || query.bucket === 'profile-covers') &&
+        !query.scopeId &&
+        !deps.db.isConfigured
           ? actor.id
           : await deps.db.run(actor.id, (tx) =>
               media.authorizeUpload(tx, actor.id, query.bucket, query.scopeId),

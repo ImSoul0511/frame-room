@@ -10,6 +10,7 @@ export type Conversation = {
   latestIncomingMessageId?: string | null;
   photographerId: string | null;
   studioId: string | null;
+  canReplyAsStudio?: boolean;
   bookingId?: string;
   projectId?: string;
   projectTitle?: string;
@@ -19,6 +20,7 @@ export type Conversation = {
 export type Message = {
   id: string;
   senderId: string | null;
+  senderStudioId?: string | null;
   senderName: string | null;
   senderAvatarPath?: string | null;
   bookingId: string | null;

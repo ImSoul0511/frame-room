@@ -89,9 +89,17 @@ export async function readConversation(tx: Transaction, id: string) {
 
 export function listConversations(tx: Transaction, directOnly = false) {
   const scope = directOnly ? 'and m.room_id is null' : '';
-  return tx.rows(
+  return tx.rows<
+    ConversationPair & {
+      id: string;
+      canReplyAsStudio: boolean;
+      latestIncomingMessageId: string | null;
+    }
+  >(
     `select c.*, p.display_name as client_name, p.avatar_path as client_avatar_path,
-       coalesce(s.name, ph.display_name) as provider_name, pp.avatar_path as provider_avatar_path,
+       coalesce(s.name, ph.display_name) as provider_name,
+       coalesce(to_jsonb(s)->>'avatar_path', pp.avatar_path) as provider_avatar_path,
+       (c.studio_id is not null and c.client_id <> auth.uid()) as can_reply_as_studio,
        latest_incoming.id as latest_incoming_message_id
      from conversations c join profiles p on p.id=c.client_id
      left join studios s on s.id=c.studio_id left join photographers ph on ph.id=c.photographer_id
@@ -99,6 +107,8 @@ export function listConversations(tx: Transaction, directOnly = false) {
      left join lateral (
        select m.id from room_messages m
        where m.conversation_id=c.id ${scope} and m.sender_id <> auth.uid()
+         and (c.studio_id is null or c.client_id=auth.uid() or m.sender_id=c.client_id
+           or m.room_id is not null)
          and m.type <> 'system' and private.can_read_conversation_message(m.id)
        order by m.created_at desc, m.id desc limit 1
      ) latest_incoming on true
@@ -111,6 +121,7 @@ export function listConversations(tx: Transaction, directOnly = false) {
 export function listTeamConversations(tx: Transaction) {
   return tx.rows(
     `select c.*, s.name as title, s.name as provider_name, '' as client_name,
+      to_jsonb(s)->>'avatar_path' as provider_avatar_path,
       latest.id as latest_incoming_message_id
      from conversations c join studios s on s.id=c.studio_id
      left join lateral (
@@ -141,12 +152,13 @@ export function listProjectThreads(
   { projectId, roomId }: { projectId: string | null; roomId: string | null },
 ) {
   return tx.rows(
-    `select r.id, case when b.status in ('confirmed', 'in_progress') then r.status
+    `select r.id, case when b.status in ('confirmed', 'in_progress', 'proofing', 'delivered') then r.status
          else 'closed' end as room_status, b.id as booking_id, cp.id as project_id,
        cp.title as project_title,
        b.client_id, b.photographer_id, b.studio_id, p.display_name as client_name,
        p.avatar_path as client_avatar_path, coalesce(s.name, ph.display_name) as provider_name,
-       pp.avatar_path as provider_avatar_path, latest.id as latest_incoming_message_id
+       coalesce(to_jsonb(s)->>'avatar_path', pp.avatar_path) as provider_avatar_path,
+       latest.id as latest_incoming_message_id
      from shoot_rooms r join bookings b on b.id=r.booking_id
      join creative_projects cp on cp.id=b.project_id join profiles p on p.id=b.client_id
      left join studios s on s.id=b.studio_id left join photographers ph on ph.id=b.photographer_id
@@ -189,10 +201,22 @@ export async function listMessages(
   }
   const contextColumn = scope === 'room' ? 'room_id' : 'conversation_id';
   const directFilter = scope === 'direct' ? 'and m.room_id is null' : '';
-  const rows = await tx.rows<ConversationMessage & { bookingId: string | null }>(
-    `select m.*, r.booking_id, p.display_name as sender_name, p.avatar_path as sender_avatar_path
+  const rows = await tx.rows<
+    ConversationMessage & {
+      bookingId: string | null;
+      senderStudioId: string | null;
+      senderName: string | null;
+      senderAvatarPath: string | null;
+    }
+  >(
+    `select m.*, r.booking_id, s.id as sender_studio_id,
+       coalesce(s.name, p.display_name) as sender_name,
+       case when s.id is null then p.avatar_path else to_jsonb(s)->>'avatar_path' end as sender_avatar_path
      from room_messages m left join shoot_rooms r on r.id=m.room_id
      left join profiles p on p.id=m.sender_id
+     left join conversations c on c.id=m.conversation_id and c.kind='client'
+       and m.room_id is null and m.type <> 'system' and m.sender_id <> c.client_id
+     left join studios s on s.id=c.studio_id
      where m.${contextColumn}=$1 ${directFilter} and private.can_read_conversation_message(m.id)
        and ($2::uuid is null or (m.created_at,m.id) <
           (select m.created_at,m.id from room_messages m where m.id=$2 and m.${contextColumn}=$1

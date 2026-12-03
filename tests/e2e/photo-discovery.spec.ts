@@ -80,7 +80,7 @@ for (const width of [1280, 375]) {
         },
       }),
     );
-    await page.route('**/availability?*', (route) =>
+    await page.route('**/availability', (route) =>
       route.fulfill({ json: { data: { availabilityPublic: false, slots: [] } } }),
     );
     const photos = page.locator('.discovery-photo');
@@ -145,6 +145,68 @@ for (const width of [1280, 375]) {
     const exploreGap = await page
       .locator('.discovery-photo-grid')
       .evaluate((grid) => getComputedStyle(grid).columnGap);
+    const exploreColumns = await page
+      .locator('.discovery-photo-grid')
+      .evaluate((grid) => getComputedStyle(grid).getPropertyValue('--photo-columns'));
+    const serviceId = '22222222-2222-4222-8222-222222222222';
+    await page.route(`**/v1/services/${serviceId}`, (route) =>
+      route.fulfill({
+        json: {
+          data: {
+            service: {
+              id: serviceId,
+              name: 'Portrait session',
+              genre: 'portrait',
+              ownerType: 'photographer',
+              price: 400000,
+              durationMinutes: 60,
+              photoCount: 20,
+              retouchedCount: 5,
+            },
+            provider: { id: providerId, displayName: 'Mai', type: 'photographer' },
+            portfolios: [
+              {
+                id: 'same-album',
+                title: 'Window stories',
+                previews: [
+                  {
+                    id: 'photo-0',
+                    caption: 'Portrait 0',
+                    url: '/src/assets/genres/portrait.webp',
+                    width: 800,
+                    height: 1200,
+                  },
+                  {
+                    id: 'photo-1',
+                    caption: 'Portrait 1',
+                    url: '/src/assets/genres/portrait.webp',
+                    width: 1200,
+                    height: 800,
+                  },
+                ],
+              },
+            ],
+            addOns: [],
+          },
+        },
+      }),
+    );
+    await page.goto(`/services/${serviceId}?project=fit-preview`);
+    const examples = page.locator('.service-example-album .discovery-photo-grid');
+    const tiles = examples.locator('.discovery-photo');
+    await expect(tiles).toHaveCount(2);
+    await expect(examples).toHaveCSS('column-gap', exploreGap);
+    await expect(examples).toHaveCSS('--photo-columns', exploreColumns.trim());
+    await expect(tiles.first()).toHaveCSS('border-radius', exploreRadius);
+    await expect(tiles.first().locator('img')).toHaveCSS('object-fit', 'cover');
+    await expect(async () => {
+      const bounds = await tiles.first().boundingBox();
+      expect(bounds!.width / bounds!.height).toBeCloseTo(800 / 1200);
+    }).toPass({ timeout: 5000 });
+    await expect(tiles.first()).toHaveAttribute(
+      'href',
+      '/portfolios/same-album/photos/photo-0?project=fit-preview',
+    );
     await page.goto('/portfolios/same-album?project=fit-preview');
     const albumGrid = page.locator('.album-photo-grid');
     const albumPhotos = albumGrid.locator('.discovery-photo');
@@ -155,8 +217,14 @@ for (const width of [1280, 375]) {
     await expect(albumPhotos.nth(1).locator('img')).toHaveCSS('border-radius', exploreRadius);
     const albumPhotoBounds = await albumPhotos.first().boundingBox();
     expect(albumPhotoBounds!.width / albumPhotoBounds!.height).toBeCloseTo(800 / 1200);
+    const background = await albumPhotos
+      .first()
+      .evaluate((tile) => getComputedStyle(tile).background);
+    await albumPhotos.first().hover();
+    await expect(albumPhotos.first()).toHaveCSS('background', background);
+    await expect(albumPhotos.first().locator('.discovery-photo-caption')).toHaveCount(0);
     await albumPhotos.first().focus();
-    await expect(albumPhotos.first().locator('.discovery-photo-caption')).toHaveCSS('opacity', '1');
+    await expect(albumPhotos.first()).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(/\/portfolios\/same-album\/photos\/photo-0\?project=fit-preview$/);
     await page.goto('/providers/photographer/mai');
@@ -168,5 +236,89 @@ for (const width of [1280, 375]) {
         'This photographer has not shared their availability. Get in touch to arrange a suitable time.',
       ),
     ).toBeVisible();
+    await page.route('**/v1/photographers/*/availability', (route) =>
+      route.fulfill({
+        json: {
+          data: {
+            availabilityPublic: true,
+            slots: [
+              {
+                start: '2030-12-07T02:00:00Z',
+                end: '2030-12-07T04:00:00Z',
+                available: true,
+                availablePhotographers: 1,
+              },
+              {
+                start: '2030-12-07T04:00:00Z',
+                end: '2030-12-07T06:00:00Z',
+                available: false,
+                availablePhotographers: 0,
+              },
+            ],
+          },
+        },
+      }),
+    );
+    await page.reload();
+    const free = page.locator('.availability-slot[data-available=true]');
+    const busy = page.locator('.availability-slot[data-available=false]');
+    await expect(free).toContainText('09:00–11:00');
+    await expect(free.getByRole('button', { name: 'Ask about this time' })).toBeVisible();
+    await expect(free.getByRole('button', { name: 'Choose this service' })).toHaveCount(0);
+    await expect(busy).toContainText('11:00–13:00');
+    await expect(busy).toContainText('Photographer busy');
+    if (width === 1280) {
+      await page.route(`**/v1/studios/${providerId}`, (route) =>
+        route.fulfill({
+          json: {
+            data: {
+              provider: {
+                id: providerId,
+                type: 'studio',
+                displayName: 'Daylight Studio',
+                city: 'Hanoi',
+                genres: ['portrait', 'wedding'],
+                styles: [],
+                bio: '',
+                priceFrom: null,
+                ratingAvg: null,
+                reviewCount: 0,
+              },
+              services: [],
+              portfolios: [],
+              reviews: [],
+            },
+          },
+        }),
+      );
+      await page.route(`**/v1/studios/${providerId}/availability?*`, (route) => {
+        const query = new URL(route.request().url()).searchParams;
+        expect(query.has('crew')).toBe(false);
+        return route.fulfill({
+          json: {
+            data: {
+              availabilityPublic: true,
+              slots: [
+                {
+                  start: '2030-12-07T02:00:00Z',
+                  end: '2030-12-07T04:00:00Z',
+                  available: true,
+                  availablePhotographers: query.get('genre') === 'wedding' ? 1 : 3,
+                },
+              ],
+            },
+          },
+        });
+      });
+      await page.goto(`/providers/studio/${providerId}`);
+      const studioSlot = page.locator('.availability-slot');
+      await expect(studioSlot).toContainText('3 photographers free');
+      await page.getByRole('combobox', { name: 'Genre', exact: true }).click();
+      await page.getByRole('option', { name: 'Wedding', exact: true }).click();
+      await expect(studioSlot).toContainText('1 photographer free');
+      await studioSlot.getByRole('button', { name: 'Ask about this time' }).click();
+      await expect(page).toHaveURL(/\/auth\?/);
+      expect(new URL(page.url()).searchParams.get('next')).toContain('askGenre=wedding');
+    }
   });
 }

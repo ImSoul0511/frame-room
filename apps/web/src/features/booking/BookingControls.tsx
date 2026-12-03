@@ -1,22 +1,32 @@
 import { useState } from 'react';
-import type { Booking } from '@frameroom/shared';
+import { shootConfirmationWindowMs, type Booking } from '@frameroom/shared';
 import type { Workspace } from '../../lib/types';
 import { patch, post } from '../../lib/api';
 import { useApi, useTask } from '../../lib/hooks';
 import { isOptimisticId } from '../../lib/optimistic-cache';
 import { useStrings } from '../../lib/i18n';
 import { Action, Area, Feedback, Form, Modal, QueryState } from '../../components/ui';
+import { BookingTimeRange } from './BookingTimeRange';
 export function BookingControls({
   workspace: w,
   photoDeliveryOnly = false,
+  hidePhotoActions = false,
   uploadsPending = false,
+  now,
 }: {
   workspace: Workspace;
   photoDeliveryOnly?: boolean;
+  hidePhotoActions?: boolean;
   uploadsPending?: boolean;
+  now: number;
 }) {
   const t = useStrings();
   const b = w.booking;
+  const beforeShoot = now < Date.parse(b.scheduledStart);
+  const scheduledEnd = Date.parse(b.scheduledEnd);
+  const hasPreviews =
+    Boolean(w.images?.length) ||
+    w.driveSources?.some((source) => source.round === w.gallery?.round);
   const [reason, setReason] = useState('');
   const [pendingDecision, setPendingDecision] = useState<'rejected' | 'cancelled' | null>(null);
   const latest = w.briefs[0];
@@ -27,16 +37,24 @@ export function BookingControls({
     post(`/v1/bookings/${b.id}/transitions`, { to, version: b.version, reason }),
   );
   const controls: { to: Booking['status']; label: string; allowed: boolean }[] = [
-    { to: 'rejected', label: t.booking.reject, allowed: b.status === 'pending' && w.canManage },
+    {
+      to: 'rejected',
+      label: t.booking.reject,
+      allowed: beforeShoot && b.status === 'pending' && w.canManage,
+    },
     {
       to: 'cancelled',
       label: t.booking.cancel,
-      allowed: b.status === 'pending' && w.isClient,
+      allowed: beforeShoot && b.status === 'pending' && w.isClient,
     },
     {
       to: 'in_progress',
-      label: t.booking.begin,
-      allowed: b.status === 'confirmed' && w.isProvider,
+      label: t.workspaceUi.confirmShootCompleted,
+      allowed:
+        b.status === 'confirmed' &&
+        w.isProvider &&
+        now >= scheduledEnd &&
+        now < scheduledEnd + shootConfirmationWindowMs,
     },
     {
       to: 'proofing',
@@ -49,13 +67,18 @@ export function BookingControls({
       allowed:
         b.status === 'proofing' &&
         w.isProvider &&
+        w.gallery?.status === 'selection_submitted' &&
+        !w.gallery.revisionRequestedAt &&
         (!w.proofing.mode || w.gallery?.approvedRound === w.gallery?.round) &&
         w.deliveries.length > 0,
     },
     { to: 'completed', label: t.booking.complete, allowed: b.status === 'delivered' && w.isClient },
   ];
+  const isPhotoAction = (status: Booking['status']) =>
+    ['proofing', 'delivered', 'completed'].includes(status);
   const canConfirm =
     !photoDeliveryOnly &&
+    beforeShoot &&
     b.status === 'pending' &&
     w.canManage &&
     latest?.clientApproved &&
@@ -63,7 +86,9 @@ export function BookingControls({
     latest.status !== 'closed';
   return (
     <>
-      <div className="row wrap booking-actions">
+      <div
+        className={`row wrap booking-actions${photoDeliveryOnly ? ' booking-actions-photo' : ''}`}
+      >
         {canConfirm && b.studioId ? (
           <AssignmentForm key={latest.id} workspace={w} mode="confirm" />
         ) : canConfirm ? (
@@ -75,16 +100,15 @@ export function BookingControls({
           .filter(
             (c) =>
               c.allowed &&
-              (!photoDeliveryOnly || ['proofing', 'delivered', 'completed'].includes(c.to)),
+              (!photoDeliveryOnly || isPhotoAction(c.to)) &&
+              (!hidePhotoActions || !isPhotoAction(c.to)),
           )
           .map((c) => (
             <Action
               key={c.to}
               secondary={c.to === 'rejected' || c.to === 'cancelled'}
               pending={change.isPending}
-              disabled={
-                photoDeliveryOnly && c.to === 'proofing' && (uploadsPending || !w.images.length)
-              }
+              disabled={c.to === 'proofing' && (uploadsPending || !hasPreviews)}
               onClick={() => {
                 if (c.to === 'rejected' || c.to === 'cancelled') setPendingDecision(c.to);
                 else change.mutate(c.to);
@@ -99,16 +123,20 @@ export function BookingControls({
         ['confirmed', 'in_progress'].includes(b.status) ? (
           <AssignmentForm workspace={w} mode="reassign" />
         ) : null}
-        {b.studioId && w.canManage && ['in_progress', 'proofing'].includes(b.status) ? (
+        {!photoDeliveryOnly &&
+        b.studioId &&
+        w.canManage &&
+        ['in_progress', 'proofing'].includes(b.status) ? (
           <AssignmentForm workspace={w} mode="attendance" />
         ) : null}
         {!photoDeliveryOnly &&
+        beforeShoot &&
         (w.isClient || w.canManage) &&
-        ['confirmed', 'in_progress', 'proofing'].includes(b.status) ? (
+        b.status === 'confirmed' ? (
           <CancellationForm workspace={w} />
         ) : null}
       </div>
-      {pendingDecision ? (
+      {pendingDecision && beforeShoot ? (
         <Modal
           title={pendingDecision === 'rejected' ? t.booking.reject : t.booking.cancel}
           pending={change.isPending}
@@ -146,7 +174,13 @@ function AssignmentForm({
   const reassign = mode === 'reassign';
   const availability = attendance ? '?attendance=true' : mode === 'confirm' ? '?confirm=true' : '';
   const candidates = useApi<
-    { id: string; displayName: string; isAvailable: boolean; isAssigned: boolean }[]
+    {
+      id: string;
+      displayName: string;
+      isAvailable: boolean;
+      isAssigned: boolean;
+      conflicts?: { start: string; end: string }[];
+    }[]
   >(`/v1/bookings/${b.id}/available-photographers${availability}`, open);
   const ids =
     selected ??
@@ -159,6 +193,7 @@ function AssignmentForm({
     else await post(`${path}/team`, { ...team, reason });
     setOpen(false);
   });
+  const scope = mode === 'confirm' ? briefs[0]?.content?.requirements : undefined;
   const label = attendance
     ? t.workspaceUi.finishAttendance
     : reassign
@@ -183,6 +218,12 @@ function AssignmentForm({
           onClose={() => setOpen(false)}
         >
           <Form onSubmit={() => task.mutate()}>
+            {!attendance ? (
+              <BookingTimeRange
+                start={scope?.scheduledStart ?? b.scheduledStart}
+                end={scope?.scheduledEnd ?? b.scheduledEnd}
+              />
+            ) : null}
             <QueryState query={candidates} empty={candidates.data?.length === 0} />
             <fieldset>
               <legend>{t.photographer}</legend>
@@ -202,7 +243,12 @@ function AssignmentForm({
                   />
                   {candidate.displayName}
                   {attendance || candidate.isAvailable ? null : (
-                    <small>{t.booking.photographerBusy}</small>
+                    <small>
+                      {t.booking.photographerBusy}
+                      {candidate.conflicts?.map((slot) => (
+                        <BookingTimeRange key={slot.start} start={slot.start} end={slot.end} />
+                      ))}
+                    </small>
                   )}
                 </label>
               ))}

@@ -2,7 +2,7 @@ import { buildApp } from './app.js';
 import { loadEnv } from './config/env.js';
 
 const env = loadEnv();
-const app = buildApp(env, { backgroundGalleryGrouping: true });
+const app = buildApp(env, { backgroundGalleryGrouping: true, backgroundBookingSchedule: true });
 try {
   await app.listen({ host: env.HOST, port: env.PORT });
 } catch (error) {

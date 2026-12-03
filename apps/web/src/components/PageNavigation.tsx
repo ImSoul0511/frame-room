@@ -13,17 +13,20 @@ const detailParents: Record<string, string> = {
 
 export function DetailBack() {
   const t = useStrings();
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const navigate = useNavigate();
   const [, section, id] = pathname.split('/');
+  const editingAlbum = section === 'portfolios' && new URLSearchParams(search).get('edit') === '1';
   const parent =
     pathname === '/profile'
       ? '/home'
       : pathname === '/settings'
         ? '/profile'
-        : id && section
-          ? detailParents[section]
-          : undefined;
+        : id && editingAlbum
+          ? '/portfolio'
+          : id && section
+            ? detailParents[section]
+            : undefined;
   if (!parent) return null;
   return (
     <button

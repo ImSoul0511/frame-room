@@ -28,7 +28,7 @@ export function ProjectPage() {
   const p = project.data;
   const isOwner = p.ownerId === session?.user.id;
   const canAccessBooking = Boolean(p.bookingId && (p.canAccessBooking ?? isOwner));
-  const tabs = (['details', 'booking', 'photos', 'settings'] as const).filter(
+  const tabs = (['details', 'photos', 'settings'] as const).filter(
     (key) => key === 'details' || (key === 'settings' ? isOwner : canAccessBooking),
   );
   const selected = tabs.find((key) => key === params.get('tab')) ?? 'details';
@@ -71,40 +71,43 @@ export function ProjectPage() {
         aria-labelledby={tabs.length > 1 ? `project-tab-${selected}` : undefined}
       >
         {selected === 'details' ? (
-          <section className="panel">
-            <h2>{t.project.details}</h2>
-            <p className="project-description">{p.idea}</p>
-          </section>
-        ) : null}
-        {selected === 'details' || selected === 'settings' ? (
-          <ProjectMembers
-            key={`${id}-${selected}`}
-            projectId={id}
-            canManage={selected === 'settings'}
-          />
-        ) : null}
-        {selected === 'booking' && p.bookingId ? (
-          <BookingDetails key={p.bookingId} id={p.bookingId} inProject />
+          <>
+            <div className="project-content-main">
+              {p.idea ? (
+                <section className="panel">
+                  <h2>{t.workspaceUi.notes}</h2>
+                  <p className="project-description">{p.idea}</p>
+                </section>
+              ) : null}
+              {canAccessBooking && p.bookingId ? (
+                <BookingDetails key={p.bookingId} id={p.bookingId} inProject />
+              ) : null}
+            </div>
+            <ProjectMembers key={`${id}-details`} projectId={id} canManage={isOwner} compact />
+          </>
         ) : null}
         {selected === 'photos' && p.bookingId ? (
           <BookingDetails key={p.bookingId} id={p.bookingId} inProject photosOnly />
         ) : null}
         {selected === 'settings' ? (
-          <section className="panel">
-            <h2>{t.project.deleteProject}</h2>
-            <p className="muted">
-              {p.bookingId ? t.project.deleteBooked : t.project.deleteDescription}
-            </p>
-            <Action
-              disabled={Boolean(p.bookingId)}
-              onClick={() => {
-                remove.reset();
-                setDeleteOpen(true);
-              }}
-            >
-              {t.project.deleteProject}
-            </Action>
-          </section>
+          <>
+            <ProjectMembers key={`${id}-settings`} projectId={id} canManage />
+            <section className="panel">
+              <h2>{t.project.deleteProject}</h2>
+              <p className="muted">
+                {p.bookingId ? t.project.deleteBooked : t.project.deleteDescription}
+              </p>
+              <Action
+                disabled={Boolean(p.bookingId)}
+                onClick={() => {
+                  remove.reset();
+                  setDeleteOpen(true);
+                }}
+              >
+                {t.project.deleteProject}
+              </Action>
+            </section>
+          </>
         ) : null}
       </div>
       {deleteOpen && isOwner ? (

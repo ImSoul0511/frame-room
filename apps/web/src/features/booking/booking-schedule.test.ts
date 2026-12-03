@@ -1,9 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { Booking } from '@frameroom/shared';
-import { confirmedBookings, overlapsShootDay, shootDateKey } from './booking-schedule';
+import {
+  listedBookings,
+  overlapsShootDay,
+  shootDateKey,
+  shootDaySegment,
+} from './booking-schedule';
 
 describe('shoot schedule', () => {
-  it('keeps only confirmed bookings and numbers them by start time without mutating the cache', () => {
+  it('lists awaiting and active bookings by start time without mutating the cache', () => {
     const bookings = [
       { id: 'later', status: 'confirmed', scheduledStart: '2030-12-06T12:00:00Z' },
       { id: 'pending', status: 'pending', scheduledStart: '2030-12-06T01:00:00Z' },
@@ -16,7 +21,12 @@ describe('shoot schedule', () => {
       { id: 'earlier-b', status: 'confirmed', scheduledStart: '2030-12-06T08:00:00Z' },
       { id: 'earlier-a', status: 'confirmed', scheduledStart: '2030-12-06T08:00:00Z' },
     ] as Booking[];
-    expect(confirmedBookings(bookings).map((booking) => booking.id)).toEqual([
+    expect(listedBookings(bookings).map((booking) => booking.id)).toEqual([
+      'pending',
+      'in-progress',
+      'proofing',
+      'delivered',
+      'completed',
       'earlier-a',
       'earlier-b',
       'later',
@@ -33,6 +43,11 @@ describe('shoot schedule', () => {
     const start = '2030-12-06T23:00:00+07:00';
     const end = '2030-12-07T01:00:00+07:00';
     expect(overlapsShootDay(start, end, '2030-12-05')).toBe(false);
+    expect(shootDaySegment(start, end, '2030-12-05')).toBeNull();
+    expect(shootDaySegment(start, end, '2030-12-07')).toEqual({
+      left: '0%',
+      width: `${(1 / 24) * 100}%`,
+    });
     expect(overlapsShootDay(start, end, '2030-12-06')).toBe(true);
     expect(overlapsShootDay(start, end, '2030-12-07')).toBe(true);
     expect(overlapsShootDay(start, end, '2030-12-08')).toBe(false);

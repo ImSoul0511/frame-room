@@ -1,13 +1,17 @@
-import { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
-import type { Booking } from '@frameroom/shared';
+import { useState } from 'react';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
+import {
+  bookingDeliveryDeadlines,
+  deliveryTermsSchema,
+  shootConfirmationWindowMs,
+  type Booking,
+} from '@frameroom/shared';
 import type { Workspace } from '../lib/types';
 import { isOptimisticId } from '../lib/optimistic-cache';
 import { useApi, useTask } from '../lib/hooks';
 import { useLanguage, useStrings } from '../lib/i18n';
-import { api, currency, dateTime, patch, post, supabase } from '../lib/api';
+import { api, currency, dateTime, patch, post } from '../lib/api';
 import { uploadDelivery, type DeliveryUpload } from '../features/booking/deliveryUpload';
-import { useQueryClient } from '@tanstack/react-query';
 import {
   Action,
   Area,
@@ -22,33 +26,26 @@ import {
 } from '../components/ui';
 import { BriefEditor } from '../features/projects/BriefEditor';
 import { BookingControls } from '../features/booking/BookingControls';
-import { BookingMilestones } from '../features/booking/BookingMilestones';
 import { GalleryPanel } from '../features/booking/GalleryPanel';
 import { CompletionStatus } from '../features/booking/CompletionStatus';
 import { BookingCalendar } from '../features/booking/BookingCalendar';
 import { BookingTimeRange } from '../features/booking/BookingTimeRange';
-import { confirmedBookings, SHOOT_TIME_ZONE } from '../features/booking/booking-schedule';
+import { listedBookings, SHOOT_TIME_ZONE } from '../features/booking/booking-schedule';
 import { projectMessagesUrl } from '../features/messaging/inbox-data';
+import { useBookingClock } from '../features/booking/use-booking-clock';
 import '../features/booking/booking-detail.css';
 
 export function BookingsPage() {
   const t = useStrings();
-  const list = useApi<Booking[]>('/v1/bookings');
-  const bookings = confirmedBookings(list.data ?? []);
+  const list = useApi<Booking[]>('/v1/bookings', true, 30000);
+  const bookings = listedBookings(list.data ?? []);
   return (
     <>
-      <PageHeading
-        title={t.workspaceUi.bookings}
-        subtitle={t.design.calendarDescription}
-        action={
-          <Link className="button-link dark" to="/explore">
-            {t.workspaceUi.newBooking}
-          </Link>
-        }
-      />
+      <PageHeading title={t.workspaceUi.bookings} subtitle={t.design.calendarDescription} />
+      {list.isSuccess ? <BookingCalendar bookings={bookings} /> : null}
       <QueryState query={list} empty={bookings.length === 0} emptyMessage={t.booking.empty} />
       <ol className="booking-list">
-        {bookings.map((b, index) => (
+        {bookings.map((b) => (
           <li key={b.id} className="booking-list-item">
             <Link
               to={`/bookings/${b.id}`}
@@ -56,20 +53,27 @@ export function BookingsPage() {
               aria-disabled={isOptimisticId(b.id)}
               tabIndex={isOptimisticId(b.id) ? -1 : undefined}
             >
-              <span className="booking-order" aria-hidden="true">
-                {index + 1}
-              </span>
               <div className="booking-details">
                 <h2>{b.serviceName}</h2>
+                <Status status={b.status} />
                 <span>{b.clientName ? `${t.client}: ${b.clientName}` : t.client}</span>
                 <BookingTimeRange start={b.scheduledStart} end={b.scheduledEnd} />
               </div>
               <span className="text-button">{t.design.viewBooking}</span>
             </Link>
+            {b.status === 'pending' &&
+            Date.parse(b.scheduledStart) > list.dataUpdatedAt &&
+            !isOptimisticId(b.id) ? (
+              <Link
+                className="text-button booking-change-time"
+                to={`/bookings/${b.id}?change-time=1`}
+              >
+                {t.workspaceUi.proposeShootTime}
+              </Link>
+            ) : null}
           </li>
         ))}
       </ol>
-      {list.isSuccess ? <BookingCalendar bookings={bookings} /> : null}
     </>
   );
 }
@@ -94,30 +98,42 @@ export function BookingDetails({
   );
   const [tab, setTab] = useState('brief');
   const [uploadingPreviews, setUploadingPreviews] = useState(false);
-  const client = useQueryClient();
-  useEffect(() => {
-    const roomId = data.data?.room?.id;
-    if (!supabase || !roomId) return;
-    const channel = supabase
-      .channel(`room:${roomId}`)
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'room_milestones', filter: `room_id=eq.${roomId}` },
-        () => void client.invalidateQueries({ queryKey: ['api'] }),
-      )
-      .subscribe();
-    return () => {
-      void supabase?.removeChannel(channel);
-    };
-  }, [data.data?.room?.id, client]);
+  const now = useBookingClock(data.data?.booking.scheduledStart, data.data?.booking.scheduledEnd);
   if (!data.data) return <QueryState query={data} />;
   const w = data.data;
   const b = w.booking;
-  const hasRoom = Boolean(w.room) && ['confirmed', 'in_progress'].includes(b.status);
   const canProof = ['in_progress', 'proofing', 'delivered', 'completed'].includes(b.status);
+  const showDelivery = canUploadDelivery(w) || ['delivered', 'completed'].includes(b.status);
+  const terms = deliveryTermsSchema.safeParse(b.serviceSnapshot).data;
+  const deadlines =
+    terms && Object.values(terms).some((value) => value !== undefined)
+      ? bookingDeliveryDeadlines(Date.parse(b.scheduledEnd), terms)
+      : w.briefs?.find((brief) => brief.version === b.agreedBriefVersion)?.content.requirements;
+  const deadlineRows = [
+    [t.workspaceUi.previewDue, deadlines?.previewDueAt],
+    [t.workspaceUi.selectionDue, deadlines?.selectionDueAt],
+    [t.workspaceUi.highlightsDue, deadlines?.highlightsDueAt],
+    [t.workspaceUi.deliveryDue, deadlines?.deliveryDueAt],
+  ];
+  const photoDeadlines = deadlineRows.some(([, value]) => value) ? (
+    <dl className="booking-facts booking-photo-deadlines">
+      {deadlineRows.map(
+        ([label, value]) =>
+          value && (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd>
+                <time dateTime={value}>{dateTime(value, undefined, SHOOT_TIME_ZONE)}</time>
+              </dd>
+            </div>
+          ),
+      )}
+    </dl>
+  ) : null;
   if (photosOnly) {
     return (
       <div className="booking-detail">
+        {photoDeadlines}
         {canProof && (w.gallery || w.isProvider) ? (
           <GalleryPanel
             key={`${w.gallery?.round}-${w.gallery?.status}`}
@@ -127,13 +143,12 @@ export function BookingDetails({
         ) : (
           <p className="empty-state">{t.workspaceUi.photosWaiting}</p>
         )}
-        {canProof && (w.isProvider || ['delivered', 'completed'].includes(b.status)) ? (
-          <DeliveryPanel workspace={w} />
-        ) : null}
+        {showDelivery ? <DeliveryPanel workspace={w} /> : null}
         {canProof && (w.isProvider || b.status === 'delivered') ? (
           <BookingControls
             key={b.version}
             workspace={w}
+            now={now}
             photoDeliveryOnly
             uploadsPending={uploadingPreviews}
           />
@@ -141,7 +156,9 @@ export function BookingDetails({
       </div>
     );
   }
-  const tabs = canProof ? (['brief', 'gallery', 'delivery'] as const) : (['brief'] as const);
+  const tabs = (['brief', 'gallery', 'delivery'] as const).filter(
+    (key) => key === 'brief' || (!inProject && (key === 'gallery' ? canProof : showDelivery)),
+  );
   const selected = tabs.find((key) => key === tab) ?? 'brief';
   const pendingText = b.studioId ? t.booking.waitingForStudio : t.booking.waitingForPhotographer;
   const locale = language === 'vi' ? 'vi-VN' : 'en-GB';
@@ -196,10 +213,28 @@ export function BookingDetails({
         w.briefs[0].status !== 'closed' ? (
           <p className="muted">{pendingText}</p>
         ) : null}
-        <BookingControls key={b.version} workspace={w} />
+        {b.note ? (
+          <p className="project-description">
+            <strong>{t.workspaceUi.notes}</strong> {b.note}
+          </p>
+        ) : null}
+        {b.status === 'confirmed' && now >= Date.parse(b.scheduledEnd) ? (
+          <p className="muted">
+            {t.workspaceUi.shootConfirmationDue.replace(
+              '{time}',
+              dateTime(
+                new Date(Date.parse(b.scheduledEnd) + shootConfirmationWindowMs).toISOString(),
+                undefined,
+                SHOOT_TIME_ZONE,
+              ),
+            )}
+          </p>
+        ) : null}
+        <BookingControls key={b.version} workspace={w} now={now} hidePhotoActions />
       </section>
+      {!inProject ? photoDeadlines : null}
       {b.status === 'delivered' ? <CompletionStatus booking={b} /> : null}
-      {canProof ? (
+      {tabs.length > 1 ? (
         <div className="tabs" role="tablist" aria-label={t.project.booking}>
           {tabs.map((k) => (
             <button
@@ -218,39 +253,65 @@ export function BookingDetails({
       <div
         id="booking-tab-content"
         className="booking-tab-content"
-        role={canProof ? 'tabpanel' : undefined}
-        aria-labelledby={canProof ? `booking-tab-${selected}` : undefined}
+        role={tabs.length > 1 ? 'tabpanel' : undefined}
+        aria-labelledby={tabs.length > 1 ? `booking-tab-${selected}` : undefined}
       >
         {selected === 'brief' ? (
-          <>
-            <BriefPanel workspace={w} />
-            {hasRoom && w.room ? (
-              <BookingMilestones
-                room={w.room}
-                milestones={w.milestones}
-                canManage={w.isProvider && !w.isClient}
+          <BriefPanel workspace={w} beforeShoot={now < Date.parse(b.scheduledStart)} />
+        ) : null}
+        {tabs.length > 1 && (w.gallery || w.isProvider) ? (
+          <div className="booking-gallery-tab" hidden={selected !== 'gallery'}>
+            <GalleryPanel
+              key={w.gallery?.round}
+              workspace={w}
+              onUploadBusyChange={setUploadingPreviews}
+            />
+            {b.status === 'in_progress' && w.isProvider ? (
+              <BookingControls
+                workspace={w}
+                now={now}
+                photoDeliveryOnly
+                uploadsPending={uploadingPreviews}
               />
             ) : null}
+          </div>
+        ) : null}
+        {selected === 'gallery' && !w.gallery && !w.isProvider ? (
+          <p className="empty-state">{t.workspaceUi.photosWaiting}</p>
+        ) : null}
+        {selected === 'delivery' ? (
+          <>
+            <DeliveryPanel
+              key={w.review?.reassessmentRequestedAt ?? String(w.review?.isHidden)}
+              workspace={w}
+            />
+            {['proofing', 'delivered'].includes(b.status) ? (
+              <BookingControls workspace={w} now={now} photoDeliveryOnly />
+            ) : null}
           </>
-        ) : selected === 'gallery' ? (
-          <GalleryPanel key={`${w.gallery?.round}-${w.gallery?.status}`} workspace={w} />
-        ) : selected === 'delivery' ? (
-          <DeliveryPanel
-            key={w.review?.reassessmentRequestedAt ?? String(w.review?.isHidden)}
-            workspace={w}
-          />
         ) : null}
       </div>
     </div>
   );
 }
-function BriefPanel({ workspace: w }: { workspace: Workspace }) {
+function BriefPanel({ workspace: w, beforeShoot }: { workspace: Workspace; beforeShoot: boolean }) {
   const t = useStrings();
   const [editing, setEditing] = useState(false);
+  const [params, setParams] = useSearchParams();
+  const scheduling =
+    beforeShoot && params.has('change-time') && ['pending', 'confirmed'].includes(w.booking.status);
+  const closeEditor = () => {
+    setEditing(false);
+    if (scheduling) {
+      const next = new URLSearchParams(params);
+      next.delete('change-time');
+      setParams(next, { replace: true });
+    }
+  };
   const [requesting, setRequesting] = useState(false);
   const create = useTask(async (brief: Workspace['briefs'][number]['content']) => {
     await post(`/v1/bookings/${w.booking.id}/brief-versions`, brief);
-    setEditing(false);
+    closeEditor();
   });
   const approve = useTask(async (id: string) =>
     post(`/v1/bookings/${w.booking.id}/brief-versions/${id}/approve`),
@@ -261,15 +322,16 @@ function BriefPanel({ workspace: w }: { workspace: Workspace }) {
     setRequesting(false);
   });
   const editable =
-    ['confirmed', 'in_progress'].includes(w.booking.status) ||
-    (w.booking.status === 'pending' && (w.isClient || w.canManage));
+    beforeShoot &&
+    (w.booking.status === 'confirmed' ||
+      (w.booking.status === 'pending' && (w.isClient || w.canManage)));
   const latest = w.briefs[0];
   const needsApproval =
     editable &&
     latest &&
     latest.status !== 'closed' &&
     (w.isClient ? !latest.clientApproved : !latest.providerApproved);
-  const pendingProvider = w.booking.status === 'pending' && w.canManage;
+  const pendingProvider = beforeShoot && w.booking.status === 'pending' && w.canManage;
   const baseline = latest?.content ??
     w.project.brief ?? {
       title: w.project.title,
@@ -318,23 +380,25 @@ function BriefPanel({ workspace: w }: { workspace: Workspace }) {
         <details className="booking-brief-history">
           <summary>{t.booking.briefHistory}</summary>
           {w.briefs.slice(1).map((brief) => (
-            <article key={brief.id}>
-              <h3>
+            <details key={brief.id}>
+              <summary>
                 {t.booking.version} {brief.version}
-              </h3>
+                {brief.createdAt ? ` · ${dateTime(brief.createdAt)}` : ''}
+              </summary>
               <BriefContent workspace={w} brief={brief} />
-            </article>
+            </details>
           ))}
         </details>
       ) : null}
-      {editing ? (
+      {editable && (editing || scheduling) ? (
         <Modal
-          title={t.booking.editBrief}
+          title={scheduling ? t.workspaceUi.proposeShootTime : t.booking.editBrief}
           pending={create.isPending}
-          onClose={() => setEditing(false)}
+          onClose={closeEditor}
         >
           <BriefEditor
             booking={w.booking}
+            scheduleOnly={scheduling}
             key={latest?.id ?? w.booking.id}
             initial={{
               ...baseline,
@@ -362,7 +426,7 @@ function BriefPanel({ workspace: w }: { workspace: Workspace }) {
           />
         </Modal>
       ) : null}
-      {requesting && latest ? (
+      {editable && requesting && latest ? (
         <Modal title={t.booking.requestBriefRevision} onClose={() => setRequesting(false)}>
           <Form onSubmit={() => request.mutate(latest.id)}>
             <Area label={t.booking.reason} value={reason} onChange={setReason} />
@@ -391,7 +455,7 @@ function BriefContent({
         <p className="project-description">{brief.content.concept}</p>
       ) : null}
       {brief.content.requirements ? <BriefRequirements booking={w.booking} brief={brief} /> : null}
-      {(['shotList', 'lighting', 'checklist', 'milestones'] as const).map((key) =>
+      {(['shotList', 'lighting', 'checklist'] as const).map((key) =>
         brief.content[key].length ? (
           <div key={key}>
             <h3>{t.project[key]}</h3>
@@ -433,14 +497,6 @@ function BriefRequirements({
       ['event', 'yearbook', 'wedding', 'family'].includes(scope.genre) ? scope.people : undefined,
     ],
     [t.workspaceUi.crew, scope.crew],
-    [
-      t.workspaceUi.highlightsDue,
-      scope.highlightsDueAt && dateTime(scope.highlightsDueAt, undefined, SHOOT_TIME_ZONE),
-    ],
-    [
-      t.workspaceUi.deliveryDue,
-      scope.deliveryDueAt && dateTime(scope.deliveryDueAt, undefined, SHOOT_TIME_ZONE),
-    ],
   ];
   return (
     <>
@@ -486,6 +542,16 @@ function BriefReference({ url, index }: { url: string; index: number }) {
     </div>
   );
 }
+function canUploadDelivery(w: Workspace) {
+  return (
+    w.isProvider &&
+    w.booking.status === 'proofing' &&
+    w.gallery?.status === 'selection_submitted' &&
+    (!w.proofing.mode || w.gallery.approvedRound === w.gallery.round) &&
+    !w.gallery.revisionRequestedAt
+  );
+}
+
 function DeliveryPanel({ workspace: w }: { workspace: Workspace }) {
   const t = useStrings();
   const [rating, setRating] = useState(w.review?.rating ?? 5);
@@ -505,11 +571,7 @@ function DeliveryPanel({ workspace: w }: { workspace: Workspace }) {
   return (
     <section className="panel">
       <h2>{t.booking.delivery}</h2>
-      {w.isProvider &&
-      w.booking.status === 'proofing' &&
-      w.gallery?.status === 'selection_submitted' &&
-      (!w.proofing.mode || w.gallery.approvedRound === w.gallery.round) &&
-      !w.gallery.revisionRequestedAt ? (
+      {canUploadDelivery(w) ? (
         <>
           <p className="muted">{t.workspaceUi.originalFileHint}</p>
           <FilePicker
