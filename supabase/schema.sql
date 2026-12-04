@@ -210,7 +210,7 @@ CREATE TABLE public.image_tags (
 );
 CREATE TABLE public.creative_projects (
   id uuid NOT NULL DEFAULT uuid_generate_v7(),
-  owner_id uuid NOT NULL,
+  owner_id uuid,
   title text NOT NULL,
   idea text NOT NULL,
   brief jsonb,
@@ -220,8 +220,10 @@ CREATE TABLE public.creative_projects (
   updated_at timestamp with time zone NOT NULL DEFAULT now(),
   selected_artifact_ids ARRAY NOT NULL DEFAULT '{}'::uuid[] CHECK (cardinality(selected_artifact_ids) <= 12),
   deleted_at timestamp with time zone,
+  studio_id uuid,
   CONSTRAINT creative_projects_pkey PRIMARY KEY (id),
-  CONSTRAINT creative_projects_owner_id_fkey FOREIGN KEY (owner_id) REFERENCES public.profiles(id)
+  CONSTRAINT creative_projects_owner_id_fkey FOREIGN KEY (owner_id) REFERENCES public.profiles(id),
+  CONSTRAINT creative_projects_studio_id_fkey FOREIGN KEY (studio_id) REFERENCES public.studios(id)
 );
 CREATE TABLE public.bookings (
   id uuid NOT NULL DEFAULT uuid_generate_v7(),
@@ -558,10 +560,12 @@ CREATE TABLE public.conversations (
   studio_id uuid,
   created_at timestamp with time zone NOT NULL DEFAULT now(),
   kind text NOT NULL DEFAULT 'client'::text,
+  project_id uuid,
   CONSTRAINT conversations_pkey PRIMARY KEY (id),
   CONSTRAINT conversations_client_id_fkey FOREIGN KEY (client_id) REFERENCES public.profiles(id),
   CONSTRAINT conversations_photographer_id_fkey FOREIGN KEY (photographer_id) REFERENCES public.photographers(id),
-  CONSTRAINT conversations_studio_id_fkey FOREIGN KEY (studio_id) REFERENCES public.studios(id)
+  CONSTRAINT conversations_studio_id_fkey FOREIGN KEY (studio_id) REFERENCES public.studios(id),
+  CONSTRAINT conversations_project_id_fkey FOREIGN KEY (project_id) REFERENCES public.creative_projects(id)
 );
 CREATE TABLE public.notifications (
   id uuid NOT NULL DEFAULT uuid_generate_v7(),
@@ -674,6 +678,8 @@ CREATE TABLE public.gallery_drive_sources (
   round integer NOT NULL CHECK (round > 0),
   url text NOT NULL CHECK (url ~ '^https://drive[.]google[.]com/drive/(u/[0-9]+/)?folders/[A-Za-z0-9_-]+([?].*)?$'::text AND length(url) <= 2048),
   selected_names ARRAY NOT NULL DEFAULT '{}'::text[] CHECK (cardinality(selected_names) <= 10000),
-  CONSTRAINT gallery_drive_sources_pkey PRIMARY KEY (gallery_id, round),
+  id uuid NOT NULL DEFAULT uuid_generate_v7(),
+  label text NOT NULL DEFAULT ''::text CHECK (length(label) <= 120),
+  CONSTRAINT gallery_drive_sources_pkey PRIMARY KEY (id),
   CONSTRAINT gallery_drive_sources_gallery_id_fkey FOREIGN KEY (gallery_id) REFERENCES public.galleries(id)
 );
