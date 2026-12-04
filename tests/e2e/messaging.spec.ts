@@ -154,6 +154,28 @@ async function prepare(
         bookingId,
         canAccessBooking: true,
       };
+    if (path === `/v1/bookings/${bookingId}/workspace`)
+      data = {
+        booking: {
+          id: bookingId,
+          projectId,
+          status: 'confirmed',
+          serviceName: 'Portraits',
+          scheduledStart: '2030-12-10T04:00:00Z',
+          scheduledEnd: '2030-12-10T06:00:00Z',
+          totalPrice: 100,
+        },
+        project: { title: 'City portraits' },
+        isClient: side === 'client',
+        isProvider: side === 'provider',
+        room: { id: roomId, status: 'open' },
+        briefs: [],
+        gallery: null,
+        images: [],
+        selections: [],
+        proofing: { quota: 2, revisions: 1 },
+        deliveries: [],
+      };
     if (path === '/v1/project-conversations')
       data = [
         {
@@ -268,6 +290,35 @@ test('internal studio groups have a separate audience and no customer booking ac
   await page.getByRole('button', { name: 'Personal', exact: true }).click();
   await page.getByRole('link', { name: 'Client', exact: true }).click();
   await expect(page.getByRole('log')).not.toContainText('Internal lighting plan');
+});
+
+test('members can chat in a studio project before booking a shoot', async ({ page }) => {
+  await prepare(page, 'provider');
+  await page.route('**/v1/team-conversations', (route) =>
+    route.fulfill({
+      json: {
+        data: [
+          {
+            id: 'team-thread',
+            projectId: 'internal-project',
+            kind: 'project_group',
+            title: 'Spring portraits',
+            studioName: 'Daylight Studio',
+          },
+        ],
+      },
+    }),
+  );
+  await page.goto('/messages?tab=team');
+  await page.getByRole('link', { name: /Spring portraits.*Daylight Studio/ }).click();
+  await expect(page.locator('.messenger-thread')).toContainText(
+    'Project group chat · Daylight Studio',
+  );
+  const composer = page.locator('.messenger-composer textarea');
+  await composer.fill('Meet at the studio');
+  await composer.press('Enter');
+  await expect(page.getByRole('log')).toContainText('Meet at the studio');
+  await expect(page.locator('.messenger-quick-action')).toHaveCount(0);
 });
 
 test('the inbox opens an existing studio group and supports returning to the list', async ({

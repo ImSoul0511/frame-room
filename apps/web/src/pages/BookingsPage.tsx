@@ -56,6 +56,7 @@ export function BookingsPage() {
               <div className="booking-details">
                 <h2>{b.serviceName}</h2>
                 <Status status={b.status} />
+                <span>{b.studioName ?? (b.studioId ? t.nav.studio : t.messaging.personal)}</span>
                 <span>{b.clientName ? `${t.client}: ${b.clientName}` : t.client}</span>
                 <BookingTimeRange start={b.scheduledStart} end={b.scheduledEnd} />
               </div>
@@ -186,7 +187,20 @@ export function BookingDetails({
           {inProject ? <h2>{b.serviceName}</h2> : <h1>{b.serviceName}</h1>}
           <Status status={b.status} />
         </header>
+        <p>{w.studioName ?? (b.studioId ? t.nav.studio : t.messaging.personal)}</p>
         <dl className="booking-facts">
+          {Boolean(w.photographers?.length) && (
+            <div>
+              <dt>{t.photographer}</dt>
+              <dd>{w.photographers?.map((p) => p.displayName).join(', ')}</dd>
+            </div>
+          )}
+          {Boolean(w.resources?.length) && (
+            <div>
+              <dt>{t.studio.resources}</dt>
+              <dd>{w.resources.map((r) => r.name).join(', ')}</dd>
+            </div>
+          )}
           {(['start', 'end'] as const).map((endpoint) => {
             const value = endpoint === 'start' ? b.scheduledStart : b.scheduledEnd;
             const date = new Date(value);

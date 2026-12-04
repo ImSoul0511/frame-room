@@ -380,7 +380,7 @@ describe('gallery proofing and selections (106b)', () => {
         method: 'PATCH',
         url: `/v1/bookings/${BOOKING_ID}/gallery-drive`,
         headers: { authorization: 'Bearer provider' },
-        payload: { url },
+        payload: { url, add: true },
       });
     expect(
       (await patchDrive('https://drive.google.com.example.org/drive/folders/example')).statusCode,
@@ -501,6 +501,8 @@ describe('gallery proofing and selections (106b)', () => {
       { kind: 'one', value: sampleBooking('proofing') },
       { kind: 'one', value: { id: GALLERY_ID, status: 'open_for_selection', round: 1 } },
       { kind: 'rows', value: [{ id: IMAGE_1_ID }, { id: IMAGE_2_ID }] },
+      { kind: 'rows', value: [{ id: IMAGE_1_ID }] },
+      { kind: 'execute', value: 1 },
       { kind: 'execute', value: 1 },
       { kind: 'execute', value: 1 },
       { kind: 'one', value: { id: GALLERY_ID, status: 'selection_submitted', round: 1 } },
@@ -509,10 +511,19 @@ describe('gallery proofing and selections (106b)', () => {
       method: 'POST',
       url: `/v1/bookings/${BOOKING_ID}/selections`,
       headers: { authorization: 'Bearer client' },
-      payload: { imageIds: [IMAGE_1_ID, IMAGE_2_ID] },
+      payload: {
+        imageIds: [IMAGE_1_ID, IMAGE_2_ID],
+        feedback: [{ imageId: IMAGE_1_ID, note: 'Brighten the face', x: 0.4, y: 0.3 }],
+      },
     });
     expect(submitRes.statusCode).toBe(201);
     expect(submitRes.json().data.status).toBe('selection_submitted');
+    expect(executedSql).toContainEqual(
+      expect.objectContaining({
+        sql: expect.stringContaining('insert into photo_feedback'),
+        params: [IMAGE_1_ID, 1, expect.any(String), 'Brighten the face', 0.4, 0.3],
+      }),
+    );
 
     // Provider reopens selection for round 2 -> 200
     queue.push(

@@ -97,6 +97,7 @@ test('a sole studio manager creates a photographer profile without losing manage
               {
                 id: studioId,
                 name: 'Test Studio',
+                description: 'Portraits and editorial photography',
                 city: 'Hồ Chí Minh',
                 genres: ['portrait'],
                 role: 'manager',
@@ -209,7 +210,11 @@ test('a sole studio manager creates a photographer profile without losing manage
       errors: [],
       heading: ['Test Studio'],
     });
-  await page.getByRole('link', { name: 'Edit studio profile photos' }).click();
+  await expect(page.locator('.studio-profile-header .profile-cover')).toBeVisible();
+  await expect(page.locator('.studio-profile-bio')).toHaveText(
+    'Portraits and editorial photography',
+  );
+  await expect(page.getByRole('link', { name: 'View profile' })).toBeVisible();
   const fixture = {
     name: 'studio.png',
     mimeType: 'image/png',
@@ -228,6 +233,7 @@ test('a sole studio manager creates a photographer profile without losing manage
     await page.getByRole('dialog').getByRole('button', { name: 'Use photo' }).click();
     await expect.poll(() => studioPhotos[kind]).toBe(`studios/${studioId}/${bucket}.webp`);
     await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page).toHaveURL(new RegExp(`/studio/${studioId}$`));
   }
   await page.goto(`/studio/${studioId}`);
   await page.getByRole('button', { name: 'Team', exact: true }).click();

@@ -5,9 +5,9 @@
 }
 
 .proofing-gallery-grid {
-  --photo-gap: 4px;
-  columns: 3 9rem;
-  column-gap: var(--photo-gap);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.25rem;
   margin-block-start: 0.875rem;
 }
 
@@ -17,9 +17,61 @@
 
 .proofing-gallery-grid > figure {
   position: relative;
-  display: flow-root;
-  break-inside: avoid;
-  margin: 0 0 var(--photo-gap);
+  min-width: 0;
+  max-width: 42rem;
+  margin: 0 auto;
+  width: 100%;
+  padding: 0.75rem;
+  border: 1px solid var(--fr-line);
+  border-radius: 0.875rem;
+}
+
+.proofing-gallery-review > figure {
+  max-width: none;
+}
+
+.proofing-gallery-select {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 11rem), 1fr));
+}
+
+.proofing-gallery-select > figure {
+  max-width: none;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+}
+
+.proofing-gallery-select .proofing-photo-caption {
+  margin: 0.55rem 0 0;
+  overflow-wrap: anywhere;
+}
+
+.proofing-gallery-review > figure {
+  padding: 0;
+  border: 0;
+}
+
+.proofing-photo-caption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.proofing-stage-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  margin-top: 1rem;
+}
+
+.proofing-stage-heading h3,
+.proofing-stage-heading p {
+  margin: 0;
 }
 
 .proofing-gallery-grid .fitted-image,
@@ -37,23 +89,66 @@
   outline-offset: -2px;
 }
 
-.proofing-gallery-grid .image-check,
 .proofing-delete-action {
   position: absolute;
   inset: 6px 6px auto auto;
 }
 
-.proofing-gallery-grid .image-check {
+.proofing-select-photo {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  border-radius: 0.75rem;
+  background: #e8e5ed;
+  color: inherit;
+  font: inherit;
+  text-align: left;
   cursor: pointer;
 }
 
-.proofing-gallery-grid .image-check input {
-  margin: 0;
+.proofing-select-photo img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.proofing-selection-state {
+  position: absolute;
+  right: 0.55rem;
+  bottom: 0.55rem;
+  padding: 0.35rem 0.65rem;
+  border-radius: 0.5rem;
+  background: #fffdf4ed;
+  font-weight: 600;
+}
+
+.proofing-select-photo[aria-pressed='true'] {
+  outline: 3px solid #71864f;
+  outline-offset: -3px;
+}
+
+.proofing-select-photo[aria-pressed='true'] .proofing-selection-state {
+  background: #e2ebd8;
+}
+
+.proofing-select-photo:focus-visible {
+  outline: 2px solid #536894;
+  outline-offset: 3px;
+}
+
+.proofing-select-photo:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .proofing-group-action {
-  position: absolute;
-  inset: auto 6px 6px;
+  margin-top: 0.75rem;
 }
 
 .proofing-group-action button {
@@ -86,13 +181,94 @@
   position: relative;
 }
 
+.proofing-static-photo {
+  position: relative;
+  width: fit-content;
+  max-width: 100%;
+}
+
+.proofing-photo-nav {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  margin-top: 1rem;
+}
+
+.proofing-photo-nav > span {
+  min-width: 3.5rem;
+  text-align: center;
+  font-weight: 600;
+}
+
+.proofing-annotation-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(16rem, 20rem);
+  align-items: start;
+  gap: 1.25rem;
+}
+
+.proofing-annotation-layout .proofing-frame {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: min(72svh, 50rem);
+  padding: 0.75rem;
+  border-radius: 0.75rem;
+  background: #e8e5ed;
+}
+
+.proofing-note-panel {
+  max-height: min(72svh, 50rem);
+  overflow: auto;
+  padding: 1rem;
+  border: 1px solid var(--fr-line);
+  border-radius: 0.75rem;
+  background: var(--fr-paper);
+}
+
+.proofing-photo-feedback {
+  display: grid;
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+}
+
+.proofing-photo-feedback > p {
+  margin: 0;
+}
+
+.proofing-draft-pin {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.5rem;
+}
+
+.proofing-draft-pin > :first-child {
+  flex: 1;
+}
+
+.proofing-step-actions {
+  margin-top: 1rem;
+}
+
 .proofing-photo-button {
+  position: relative;
   display: block;
+  width: fit-content;
   max-width: 100%;
   padding: 0;
   border: 0;
   background: transparent;
   cursor: crosshair;
+}
+
+.proofing-annotation-layout .proofing-photo-button .fitted-image {
+  --photo-max-height: min(68svh, 48rem);
+  width: calc(var(--photo-ratio) * var(--photo-max-height));
+  max-width: 100%;
+}
+
+.proofing-annotation-layout .proofing-photo-button img {
+  border-radius: 0.375rem;
 }
 
 .proofing-pin {
@@ -132,9 +308,22 @@
   display: none;
 }
 
-@media (max-width: 64rem) {
-  .proofing-gallery-grid {
-    columns: 2;
+.photo-comparison-pick[aria-pressed='true'] {
+  background: #e2ebd8;
+  border-color: #71864f;
+}
+
+@media (max-width: 900px) {
+  .proofing-annotation-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .proofing-annotation-layout .proofing-frame {
+    min-height: 0;
+  }
+
+  .proofing-note-panel {
+    max-height: none;
   }
 }
 

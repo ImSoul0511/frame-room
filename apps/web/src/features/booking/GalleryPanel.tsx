@@ -1,3 +1,4 @@
+import { driveFolderId } from '@frameroom/shared';
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { Image, PhotoFeedback, Workspace } from '../../lib/types';
@@ -5,10 +6,13 @@ import { api, post } from '../../lib/api';
 import { useTask } from '../../lib/hooks';
 import { useStrings } from '../../lib/i18n';
 import { FittedImage } from '../../components/FittedImage';
-import { Action, Area, Feedback, Form, Provenance } from '../../components/ui';
+import { Action, Area, Feedback, Provenance } from '../../components/ui';
 import { PhotoComparison } from './PhotoComparison';
 import { PreviewSources } from './PreviewSources';
 import './proofing-groups.css';
+
+type DraftPin = { x: number; y: number; note: string };
+type PhotoDraft = { general: string; pins: DraftPin[] };
 
 export function GalleryPanel({
   workspace: w,
@@ -21,9 +25,11 @@ export function GalleryPanel({
   const client = useQueryClient();
   const [selection, setSelection] = useState<string[]>(w.selections.map((s) => s.imageId));
   const [albumNote, setAlbumNote] = useState('');
-  const [driveNames, setDriveNames] = useState('');
+  const [driveNames, setDriveNames] = useState<Record<string, string>>({});
   const [page, setPage] = useState(1);
-  const [grouped, setGrouped] = useState(true);
+  const [step, setStep] = useState<'select' | 'annotate'>('select');
+  const [annotationIndex, setAnnotationIndex] = useState(0);
+  const [drafts, setDrafts] = useState<Record<string, PhotoDraft>>({});
   const [comparisonKey, setComparisonKey] = useState<string>();
   const b = w.booking;
   const remove = useTask(async (id: string) => {
@@ -46,7 +52,8 @@ export function GalleryPanel({
   const canSelect = w.isClient && w.gallery?.status === 'open_for_selection';
   const albumMode = w.proofing.mode === 'album';
   const round = w.gallery?.round ?? 1;
-  const currentDrive = w.driveSources?.find((source) => source.round === round);
+  const currentSources = (w.driveSources ?? []).filter((source) => source.round === round);
+  const currentDrive = currentSources[0];
   const reviewing = Boolean(!albumMode && w.proofing.mode && round > 1);
   const allowPick = canSelect && !reviewing && !albumMode;
   const canUpload =
@@ -55,21 +62,57 @@ export function GalleryPanel({
       (b.status === 'proofing' && round > 1 && w.gallery?.status === 'open_for_selection'));
   const visibleImages = w.images.filter((image) => !image.proofRound || image.proofRound <= round);
   const hasRoundImages = visibleImages.some((image) => (image.proofRound ?? 1) === round);
-  const namedPhotos =
-    allowPick && currentDrive
-      ? driveNames
-          .split('\n')
-          .map((name) => name.trim())
-          .filter(Boolean)
-      : [];
+  const pickedSources = allowPick
+    ? currentSources
+        .map((source) => ({
+          sourceId: source.id,
+          names: (driveNames[source.id ?? source.url] ?? '')
+            .split('\n')
+            .map((name) => name.trim())
+            .filter(Boolean),
+        }))
+        .filter((source) => source.names.length)
+    : [];
+  const namedPhotos = pickedSources.flatMap((source) => source.names);
+  const selectedNames = [
+    ...namedPhotos,
+    ...visibleImages
+      .filter((image) => selection.includes(image.id))
+      .map((image) => image.caption ?? ''),
+  ]
+    .filter(Boolean)
+    .map((name) => name.normalize('NFC').trim().toLowerCase());
+  const possibleDuplicate = new Set(selectedNames).size !== selectedNames.length;
   const selectedCount = selection.length + namedPhotos.length;
-  const choose = useTask(async () =>
-    post(`/v1/bookings/${b.id}/selections`, {
+  const activeDrafts = Object.entries(drafts).filter(
+    ([imageId]) => !allowPick || selection.includes(imageId),
+  );
+  const feedback = activeDrafts.flatMap(([imageId, draft]) => [
+    ...(draft.general.trim() ? [{ imageId, note: draft.general.trim(), x: null, y: null }] : []),
+    ...draft.pins
+      .filter((pin) => pin.note.trim())
+      .map((pin) => ({ imageId, note: pin.note.trim(), x: pin.x, y: pin.y })),
+  ]);
+  const validFeedback = activeDrafts.every(
+    ([, draft]) =>
+      draft.general.length <= 1000 &&
+      draft.pins.every((pin) => pin.note.trim().length > 0 && pin.note.length <= 1000),
+  );
+  const choose = useTask(async () => {
+    await post(`/v1/bookings/${b.id}/selections`, {
       imageIds: reviewing ? [] : selection,
       albumNote,
-      ...(namedPhotos.length ? { drivePhotoNames: namedPhotos } : {}),
-    }),
-  );
+      ...(namedPhotos.length
+        ? pickedSources.every((source) => source.sourceId)
+          ? { driveSelections: pickedSources }
+          : { drivePhotoNames: namedPhotos }
+        : {}),
+      feedback,
+    });
+    await client.invalidateQueries({
+      predicate: ({ queryKey }) => queryKey[2] === `/v1/bookings/${b.id}/workspace`,
+    });
+  });
   const groups = new Map<string, Image[]>();
   for (const photo of visibleImages) {
     if (!photo.similarityGroupKey) continue;
@@ -77,12 +120,18 @@ export function GalleryPanel({
     group.push(photo);
     groups.set(photo.similarityGroupKey, group);
   }
-  const similarGroups = [...groups.entries()].filter(([, photos]) => photos.length > 1);
-  const showGroups = grouped && !canUpload && similarGroups.length > 0;
-  const flatPhotos = showGroups
-    ? visibleImages.filter(
-        (photo) => !photo.similarityGroupKey || groups.get(photo.similarityGroupKey)!.length < 2,
-      )
+  const annotationStep = canSelect && (!allowPick || step === 'annotate');
+  const annotationPhotos = allowPick
+    ? visibleImages.filter((photo) => selection.includes(photo.id))
+    : reviewing
+      ? visibleImages.filter((photo) => (photo.proofRound ?? 1) === round)
+      : visibleImages;
+  const currentAnnotationIndex = Math.min(
+    annotationIndex,
+    Math.max(0, annotationPhotos.length - 1),
+  );
+  const displayedPhotos = annotationStep
+    ? annotationPhotos.slice(currentAnnotationIndex, currentAnnotationIndex + 1)
     : visibleImages;
   const compared = comparisonKey ? groups.get(comparisonKey) : undefined;
   const canPick = (id: string) =>
@@ -97,7 +146,7 @@ export function GalleryPanel({
         : previous.filter((value) => value !== id),
     );
   const validNames =
-    new Set(namedPhotos).size === namedPhotos.length &&
+    pickedSources.every((source) => new Set(source.names).size === source.names.length) &&
     namedPhotos.every((name) => name.length <= 255);
   const canSubmit =
     validNames &&
@@ -121,23 +170,31 @@ export function GalleryPanel({
       {canUpload ? (
         <PreviewSources
           bookingId={b.id}
-          driveUrl={currentDrive?.url}
+          round={round}
+          sources={currentSources}
           onBusyChange={onUploadBusyChange}
         />
       ) : null}
-      {w.driveSources?.map((source) => (
-        <div className="preview-drive" key={source.round}>
-          <a className="button-link" href={source.url} target="_blank" rel="noreferrer">
-            {t.workspaceUi.openDriveFolder}
-            {source.round !== round ? ` · ${t.booking.round} ${source.round}` : ''}
-          </a>
-          {source.selectedNames.length ? (
-            <p>
-              {t.workspaceUi.driveSelectedPhotos} {source.selectedNames.join(', ')}
-            </p>
-          ) : null}
-        </div>
-      ))}
+      {w.driveSources
+        ?.filter((source) => !canUpload || source.round !== round)
+        .map((source) => (
+          <div className="preview-drive" key={source.id ?? source.url}>
+            <a className="button-link" href={source.url} target="_blank" rel="noreferrer">
+              {t.workspaceUi.openDriveFolder}
+              {source.label
+                ? ` · ${source.label}`
+                : (w.driveSources?.length ?? 0) > 1
+                  ? ` · ${driveFolderId(source.url)}`
+                  : ''}
+              {source.round !== round ? ` · ${t.booking.round} ${source.round}` : ''}
+            </a>
+            {source.selectedNames.length ? (
+              <p>
+                {t.workspaceUi.driveSelectedPhotos} {source.selectedNames.join(', ')}
+              </p>
+            ) : null}
+          </div>
+        ))}
       <Feedback
         error={
           remove.error ??
@@ -163,66 +220,41 @@ export function GalleryPanel({
           ) : null}
         </div>
       ) : null}
-      {!canUpload && similarGroups.length ? (
-        <div className="row wrap">
-          <Action
-            secondary={grouped === false}
-            onClick={() => {
-              setGrouped(true);
-              setPage(1);
-            }}
-          >
-            {t.workspaceUi.photoGroups}
-          </Action>
-          <Action
-            secondary={grouped}
-            onClick={() => {
-              setGrouped(false);
-              setPage(1);
-            }}
-          >
-            {t.workspaceUi.allPhotos}
-          </Action>
+      {allowPick && !annotationStep ? (
+        <div className="proofing-stage-heading">
+          <h3>{t.workspaceUi.choosePreviewPhotos}</h3>
+          <p>
+            {t.workspaceUi.selectionHint} {selectedCount}/{w.proofing.quota}
+          </p>
         </div>
       ) : null}
-      {canSelect && !albumMode && !reviewing ? (
-        <p>
-          {t.workspaceUi.selectionHint} {selectedCount}/{w.proofing.quota}
-        </p>
+      {annotationStep ? (
+        <div className="proofing-stage-heading">
+          <h3>{t.workspaceUi.annotateSelectedPhotos}</h3>
+          <p className="muted">{t.workspaceUi.pinHint}</p>
+        </div>
       ) : null}
-      {allowPick && currentDrive ? (
-        <Area
-          label={t.workspaceUi.driveSelectedPhotos}
-          value={driveNames}
-          onChange={setDriveNames}
-          placeholder={t.workspaceUi.drivePhotoNamesHint}
-          error={validNames ? undefined : t.workspaceUi.invalidDrivePhotoNames}
-        />
-      ) : null}
-      {showGroups ? (
-        <>
-          <div className="proofing-gallery-grid">
-            {similarGroups.slice(0, page * 48).map(([key, photos]) => {
-              const cover = photos.find((photo) => photo.id === key) ?? photos[0];
-              return (
-                <figure key={key}>
-                  <FittedImage
-                    src={cover.thumbnailUrl ?? cover.url}
-                    alt={cover.caption || t.booking.gallery}
-                    loading="lazy"
-                  />
-                  <div className="proofing-group-action">
-                    <Action secondary onClick={() => setComparisonKey(key)}>
-                      {`${t.workspaceUi.comparePhotos} · ${photos.length} ${t.workspaceUi.photosInGroup}`}
-                    </Action>
-                  </div>
-                </figure>
-              );
-            })}
-          </div>
-          {flatPhotos.length ? <h3>{t.workspaceUi.ungroupedPhotos}</h3> : null}
-        </>
-      ) : null}
+      {allowPick &&
+        !annotationStep &&
+        currentSources.map((source) => {
+          const key = source.id ?? source.url;
+          const name = source.label || driveFolderId(source.url);
+          return (
+            <Area
+              key={key}
+              label={
+                currentSources.length > 1
+                  ? `${t.workspaceUi.driveSelectedPhotos} · ${name}`
+                  : t.workspaceUi.driveSelectedPhotos
+              }
+              value={driveNames[key] ?? ''}
+              onChange={(value) => setDriveNames((previous) => ({ ...previous, [key]: value }))}
+              placeholder={t.workspaceUi.drivePhotoNamesHint}
+              error={validNames ? undefined : t.workspaceUi.invalidDrivePhotoNames}
+            />
+          );
+        })}
+      {allowPick && possibleDuplicate && <p role="alert">{t.workspaceUi.duplicatePhotos}</p>}
       {compared && compared.length > 1 ? (
         <PhotoComparison
           key={comparisonKey}
@@ -233,29 +265,96 @@ export function GalleryPanel({
           onClose={() => setComparisonKey(undefined)}
         />
       ) : null}
-      <div className="proofing-gallery-grid">
-        {flatPhotos.slice(0, page * 48).map((i) => (
+      {annotationStep && annotationPhotos.length > 1 ? (
+        <nav className="proofing-photo-nav" aria-label={t.workspaceUi.annotateSelectedPhotos}>
+          <Action
+            secondary
+            disabled={currentAnnotationIndex === 0}
+            onClick={() => setAnnotationIndex(currentAnnotationIndex - 1)}
+          >
+            {t.workspaceUi.previousPhoto}
+          </Action>
+          <span>
+            {currentAnnotationIndex + 1}/{annotationPhotos.length}
+          </span>
+          <Action
+            secondary
+            disabled={currentAnnotationIndex === annotationPhotos.length - 1}
+            onClick={() => setAnnotationIndex(currentAnnotationIndex + 1)}
+          >
+            {t.workspaceUi.nextPhoto}
+          </Action>
+        </nav>
+      ) : null}
+      <div
+        className={`proofing-gallery-grid${annotationStep ? ' proofing-gallery-review' : allowPick ? ' proofing-gallery-select' : ''}`}
+      >
+        {displayedPhotos.slice(0, page * 48).map((i, index) => (
           <figure key={i.id} data-selected={selection.includes(i.id) || undefined}>
-            <ProofingPhoto
-              image={i}
-              notes={w.photoFeedback.filter((item) => item.imageId === i.id)}
-              editable={
-                canSelect &&
-                (albumMode || selection.includes(i.id) || (reviewing && i.proofRound === round))
-              }
-              bookingId={b.id}
-              round={w.gallery?.round ?? 1}
-            />
-            {allowPick ? (
-              <label className="image-check">
-                <input
-                  type="checkbox"
-                  aria-label={`${t.booking.selected}: ${i.caption || i.id}`}
-                  checked={selection.includes(i.id)}
-                  disabled={!canPick(i.id)}
-                  onChange={(event) => changeSelection(i.id, event.target.checked)}
+            {allowPick && !annotationStep ? (
+              <button
+                type="button"
+                className="proofing-select-photo"
+                aria-label={`${selection.includes(i.id) ? t.workspaceUi.unselectPhoto : t.workspaceUi.selectPhoto}: ${i.caption || i.id}`}
+                aria-pressed={selection.includes(i.id)}
+                disabled={!canPick(i.id)}
+                onClick={() => changeSelection(i.id, !selection.includes(i.id))}
+              >
+                <img
+                  loading="lazy"
+                  src={i.thumbnailUrl ?? i.url}
+                  alt={i.caption || t.booking.gallery}
                 />
-              </label>
+                <span className="proofing-selection-state">
+                  {selection.includes(i.id)
+                    ? t.workspaceUi.unselectPhoto
+                    : t.workspaceUi.selectPhoto}
+                </span>
+              </button>
+            ) : (
+              <figcaption className="proofing-photo-caption">
+                <strong>
+                  {annotationStep ? currentAnnotationIndex + 1 : index + 1}.{' '}
+                  {i.caption || t.booking.gallery}
+                </strong>
+              </figcaption>
+            )}
+            {allowPick && !annotationStep ? null : (
+              <ProofingPhoto
+                image={i}
+                notes={w.photoFeedback.filter((item) => item.imageId === i.id)}
+                editable={annotationStep}
+                showFeedback={annotationStep}
+                draft={drafts[i.id] ?? { general: '', pins: [] }}
+                onDraftChange={(draft) => setDrafts((previous) => ({ ...previous, [i.id]: draft }))}
+                onAddPin={(point) =>
+                  setDrafts((previous) => {
+                    const draft = previous[i.id] ?? { general: '', pins: [] };
+                    return {
+                      ...previous,
+                      [i.id]: { ...draft, pins: [...draft.pins, { ...point, note: '' }] },
+                    };
+                  })
+                }
+                firstPinNumber={1}
+              />
+            )}
+            {allowPick && !annotationStep ? (
+              <figcaption className="proofing-photo-caption">
+                <strong>
+                  {index + 1}. {i.caption || t.booking.gallery}
+                </strong>
+              </figcaption>
+            ) : null}
+            {i.similarityGroupKey &&
+            (groups.get(i.similarityGroupKey)?.length ?? 0) > 1 &&
+            allowPick &&
+            !annotationStep ? (
+              <div className="proofing-group-action">
+                <Action secondary onClick={() => setComparisonKey(i.similarityGroupKey!)}>
+                  {t.workspaceUi.comparePhotos}
+                </Action>
+              </div>
             ) : null}
             {canUpload &&
             (i.proofRound ?? 1) === round &&
@@ -295,7 +394,7 @@ export function GalleryPanel({
           </figure>
         ))}
       </div>
-      {(flatPhotos.length > page * 48 || (showGroups && similarGroups.length > page * 48)) && (
+      {!annotationStep && displayedPhotos.length > page * 48 && (
         <Action secondary onClick={() => setPage(page + 1)}>
           {t.design.loadMore}
         </Action>
@@ -305,15 +404,57 @@ export function GalleryPanel({
           {t.booking.round} {note.round} · {note.note}
         </p>
       ))}
-      {canSelect && (albumMode || (reviewing && currentDrive)) && (
+      {annotationStep && (albumMode || (reviewing && currentDrive)) && (
         <>
           <Area label={t.workspaceUi.albumFeedback} value={albumNote} onChange={setAlbumNote} />
         </>
       )}
       {canSelect ? (
-        <Action pending={choose.isPending} disabled={!canSubmit} onClick={() => choose.mutate()}>
-          {t.booking.selection}
-        </Action>
+        <div className="row wrap proofing-step-actions">
+          {annotationStep ? (
+            <>
+              {allowPick ? (
+                <Action
+                  secondary
+                  disabled={choose.isPending}
+                  onClick={() => {
+                    setStep('select');
+                    setPage(1);
+                  }}
+                >
+                  {t.workspaceUi.changeSelection}
+                </Action>
+              ) : null}
+              {annotationPhotos.length > 1 &&
+              currentAnnotationIndex < annotationPhotos.length - 1 ? (
+                <Action secondary onClick={() => setAnnotationIndex(currentAnnotationIndex + 1)}>
+                  {t.workspaceUi.nextPhoto}
+                </Action>
+              ) : null}
+              {currentAnnotationIndex === annotationPhotos.length - 1 ||
+              annotationPhotos.length === 0 ? (
+                <Action
+                  pending={choose.isPending}
+                  disabled={!canSubmit || !validFeedback}
+                  onClick={() => choose.mutate()}
+                >
+                  {t.workspaceUi.sendSelectionFeedback}
+                </Action>
+              ) : null}
+            </>
+          ) : (
+            <Action
+              disabled={!canSubmit}
+              onClick={() => {
+                setStep('annotate');
+                setPage(1);
+                setAnnotationIndex(0);
+              }}
+            >
+              {t.workspaceUi.continueToAnnotation}
+            </Action>
+          )}
+        </div>
       ) : null}
       {w.isClient &&
       w.gallery?.status === 'selection_submitted' &&
@@ -352,38 +493,56 @@ function ProofingPhoto({
   image,
   notes,
   editable,
-  bookingId,
-  round,
+  showFeedback,
+  draft,
+  onDraftChange,
+  onAddPin,
+  firstPinNumber,
 }: {
   image: Image;
   notes: PhotoFeedback[];
   editable: boolean;
-  bookingId: string;
-  round: number;
+  showFeedback: boolean;
+  draft: PhotoDraft;
+  onDraftChange: (draft: PhotoDraft) => void;
+  onAddPin: (point: { x: number; y: number }) => void;
+  firstPinNumber: number;
 }) {
   const t = useStrings();
-  const [position, setPosition] = useState<{ x: number; y: number } | null>(null);
-  const [pinMode, setPinMode] = useState(false);
-  const [note, setNote] = useState('');
-  const save = useTask(async () => {
-    await post(`/v1/bookings/${bookingId}/photo-feedback`, {
-      imageId: image.id,
-      round,
-      note,
-      ...position,
-    });
-    setNote('');
-    setPosition(null);
-    setPinMode(false);
-  });
   const photo = (
     <FittedImage loading="lazy" src={image.url} alt={image.caption || t.booking.gallery} />
   );
   const pins = notes.filter((item) => item.x !== null && item.y !== null);
-  return (
+  const markers = (
     <>
+      {pins.map((item, i) => (
+        <span
+          key={item.id}
+          className="proofing-pin"
+          style={{ left: `${item.x! * 100}%`, top: `${item.y! * 100}%` }}
+          aria-hidden="true"
+        >
+          {firstPinNumber + i}
+        </span>
+      ))}
+      {editable
+        ? draft.pins.map((pin, i) => (
+            <span
+              key={i}
+              className="proofing-pin"
+              style={{ left: `${pin.x * 100}%`, top: `${pin.y * 100}%` }}
+              aria-hidden="true"
+            >
+              {firstPinNumber + pins.length + i}
+            </span>
+          ))
+        : null}
+    </>
+  );
+  return (
+    <div className={editable ? 'proofing-annotation-layout' : undefined}>
       <div className="proofing-frame">
-        {pinMode && editable ? (
+        {editable ? (
           <button
             type="button"
             className="proofing-photo-button"
@@ -397,73 +556,70 @@ function ProofingPhoto({
                       x: (event.clientX - bounds.left) / bounds.width,
                       y: (event.clientY - bounds.top) / bounds.height,
                     };
-              setPosition(point);
+              onAddPin(point);
             }}
           >
             {photo}
+            {markers}
           </button>
         ) : (
-          photo
+          <div className="proofing-static-photo">
+            {photo}
+            {markers}
+          </div>
         )}
-        {pins.map((item, i) => (
-          <span
-            key={item.id}
-            className="proofing-pin"
-            style={{ left: `${item.x! * 100}%`, top: `${item.y! * 100}%` }}
-            aria-hidden="true"
-          >
-            {i + 1}
-          </span>
-        ))}
-        {position ? (
-          <span
-            className="proofing-pin"
-            style={{ left: `${position.x * 100}%`, top: `${position.y * 100}%` }}
-            aria-hidden="true"
-          >
-            +
-          </span>
-        ) : null}
       </div>
-      {notes.length ? (
-        <ul>
-          {notes.map((item) => (
-            <li key={item.id}>
-              {t.booking.round} {item.round} ·{' '}
-              {item.x === null ? '' : `${pins.indexOf(item) + 1}. `}
-              {item.note}
-            </li>
-          ))}
-        </ul>
+      {notes.length || showFeedback ? (
+        <div className={showFeedback ? 'proofing-note-panel' : undefined}>
+          {notes.length ? (
+            <ul>
+              {notes.map((item) => (
+                <li key={item.id}>
+                  {item.x === null ? '' : `${firstPinNumber + pins.indexOf(item)}. `}
+                  {item.note}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {showFeedback ? (
+            <div className="proofing-photo-feedback">
+              <p className="muted">{t.workspaceUi.pinHint}</p>
+              {draft.pins.map((pin, index) => (
+                <div className="proofing-draft-pin" key={index}>
+                  <Area
+                    label={`${firstPinNumber + pins.length + index}. ${t.workspaceUi.pinNote}`}
+                    value={pin.note}
+                    onChange={(note) =>
+                      onDraftChange({
+                        ...draft,
+                        pins: draft.pins.map((item, position) =>
+                          position === index ? { ...item, note } : item,
+                        ),
+                      })
+                    }
+                  />
+                  <Action
+                    secondary
+                    onClick={() =>
+                      onDraftChange({
+                        ...draft,
+                        pins: draft.pins.filter((_, position) => position !== index),
+                      })
+                    }
+                  >
+                    {t.workspaceUi.removePin}
+                  </Action>
+                </div>
+              ))}
+              <Area
+                label={t.workspaceUi.feedback}
+                value={draft.general}
+                onChange={(general) => onDraftChange({ ...draft, general })}
+              />
+            </div>
+          ) : null}
+        </div>
       ) : null}
-      {editable ? (
-        <Form onSubmit={() => save.mutate()}>
-          <Action
-            secondary
-            onClick={() => {
-              setPinMode(!pinMode);
-              setPosition(null);
-            }}
-          >
-            {pinMode ? t.workspaceUi.feedback : t.workspaceUi.pin}
-          </Action>
-          {pinMode && !position ? <p role="status">{t.workspaceUi.pinHint}</p> : null}
-          <Area
-            label={pinMode ? t.workspaceUi.pinNote : t.workspaceUi.feedback}
-            value={note}
-            onChange={setNote}
-          />
-          <Action
-            secondary
-            type="submit"
-            pending={save.isPending}
-            disabled={!note.trim() || (pinMode && !position)}
-          >
-            {t.save}
-          </Action>
-          <Feedback error={save.error} />
-        </Form>
-      ) : null}
-    </>
+    </div>
   );
 }

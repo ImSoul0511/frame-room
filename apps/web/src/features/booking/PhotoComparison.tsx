@@ -73,15 +73,17 @@ export function PhotoComparison({
                 />
               </div>
               {onPick ? (
-                <label className="checkbox-row">
-                  <input
-                    type="checkbox"
-                    checked={selected.includes(photo.id)}
-                    disabled={!canPick(photo.id)}
-                    onChange={(event) => onPick(photo.id, event.target.checked)}
-                  />
-                  {t.booking.selected}
-                </label>
+                <button
+                  type="button"
+                  className="button-link photo-comparison-pick"
+                  aria-pressed={selected.includes(photo.id)}
+                  disabled={!canPick(photo.id)}
+                  onClick={() => onPick(photo.id, !selected.includes(photo.id))}
+                >
+                  {selected.includes(photo.id)
+                    ? t.workspaceUi.unselectPhoto
+                    : t.workspaceUi.selectPhoto}
+                </button>
               ) : null}
             </section>
           ))}

@@ -135,7 +135,15 @@ export interface Workspace {
   } | null;
   proofing: { quota: number; revisions: number; mode?: 'select' | 'album' | 'print' };
   roundNotes?: { round: number; note: string }[];
-  driveSources?: { round: number; url: string; selectedNames: string[] }[];
+  studioName?: string | null;
+  photographers?: { id: string; displayName: string }[];
+  driveSources?: {
+    id?: string;
+    label?: string;
+    round: number;
+    url: string;
+    selectedNames: string[];
+  }[];
   photoFeedback: PhotoFeedback[];
   images: Image[];
   selections: { imageId: string }[];

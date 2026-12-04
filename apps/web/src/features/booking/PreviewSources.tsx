@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { galleryDriveUrlSchema } from '@frameroom/shared';
+import { driveFolderId, galleryDriveUrlSchema } from '@frameroom/shared';
 import { Action, Feedback, Field, FilePicker, Form, Modal } from '../../components/ui';
 import { patch, post, upload } from '../../lib/api';
 import { useTask } from '../../lib/hooks';
@@ -11,17 +11,21 @@ type FailedPreview = { photo: PreviewFile; error: Error };
 
 export function PreviewSources({
   bookingId,
-  driveUrl,
+  round,
+  sources,
   onBusyChange,
 }: {
   bookingId: string;
-  driveUrl?: string;
+  round: number;
+  sources: { id?: string; url: string; label?: string; selectedNames: string[] }[];
   onBusyChange?: (busy: boolean) => void;
 }) {
   const t = useStrings();
   const client = useQueryClient();
+  const [sourceId, setSourceId] = useState<string>();
   const [editingDrive, setEditingDrive] = useState(false);
   const [url, setUrl] = useState('');
+  const [label, setLabel] = useState('');
   const [completed, setCompleted] = useState(0);
   const [failures, setFailures] = useState<FailedPreview[]>([]);
   const refresh = () =>
@@ -29,7 +33,13 @@ export function PreviewSources({
       predicate: ({ queryKey }) => queryKey[2] === `/v1/bookings/${bookingId}/workspace`,
     });
   const drive = useTask(async (value: string | null) => {
-    await patch(`/v1/bookings/${bookingId}/gallery-drive`, { url: value });
+    await patch(`/v1/bookings/${bookingId}/gallery-drive`, {
+      url: value,
+      add: !sourceId,
+      sourceId,
+      round,
+      label,
+    });
     await refresh();
     setEditingDrive(false);
   });
@@ -43,6 +53,7 @@ export function PreviewSources({
           `/v1/bookings/${bookingId}/gallery-images`,
           {
             storagePath: path,
+            round,
             caption: photo.file.name.slice(0, 300),
           },
           photo.submissionId,
@@ -67,6 +78,13 @@ export function PreviewSources({
   useEffect(() => () => onBusyChange?.(false), [onBusyChange]);
 
   const parsed = galleryDriveUrlSchema.safeParse(url);
+  const duplicate =
+    parsed.success &&
+    sources.some(
+      (source) =>
+        (!sourceId || source.id !== sourceId) &&
+        driveFolderId(source.url) === driveFolderId(parsed.data),
+    );
   return (
     <div className="preview-sources">
       <div className="row wrap">
@@ -83,13 +101,46 @@ export function PreviewSources({
           disabled={batch.isPending}
           onClick={() => {
             drive.reset();
-            setUrl(driveUrl ?? '');
+            setSourceId(undefined);
+            setUrl('');
+            setLabel('');
             setEditingDrive(true);
           }}
         >
-          {driveUrl ? t.workspaceUi.changeDriveFolder : t.workspaceUi.addDriveFolder}
+          {t.workspaceUi.addDriveFolder}
         </Action>
       </div>
+      {sources.map((source) => (
+        <div key={source.id ?? source.url} className="preview-drive">
+          <div className="row wrap">
+            <a className="button-link" href={source.url} target="_blank" rel="noreferrer">
+              {t.workspaceUi.openDriveFolder}
+              {(source.label || sources.length > 1) &&
+                ` · ${source.label || driveFolderId(source.url)}`}
+            </a>
+            {source.id && (
+              <Action
+                secondary
+                disabled={busy}
+                onClick={() => {
+                  drive.reset();
+                  setSourceId(source.id);
+                  setUrl(source.url);
+                  setLabel(source.label ?? '');
+                  setEditingDrive(true);
+                }}
+              >
+                {t.workspaceUi.changeDriveFolder}
+              </Action>
+            )}
+          </div>
+          {source.selectedNames.length > 0 && (
+            <p>
+              {t.workspaceUi.driveSelectedPhotos} {source.selectedNames.join(', ')}
+            </p>
+          )}
+        </div>
+      ))}
       {batch.isPending ? (
         <p role="status">
           {t.workspaceUi.uploadingPreviewSet} {completed}/{batch.variables?.length}
@@ -111,28 +162,47 @@ export function PreviewSources({
       ) : null}
       {editingDrive ? (
         <Modal
-          title={t.workspaceUi.addDriveFolder}
+          title={sourceId ? t.workspaceUi.changeDriveFolder : t.workspaceUi.addDriveFolder}
           pending={drive.isPending}
           onClose={() => setEditingDrive(false)}
         >
-          <Form onSubmit={() => parsed.success && !drive.isPending && drive.mutate(parsed.data)}>
+          <Form
+            onSubmit={() =>
+              parsed.success && !duplicate && !drive.isPending && drive.mutate(parsed.data)
+            }
+          >
             <Field
               label={t.workspaceUi.driveFolderLink}
               value={url}
               onChange={setUrl}
-              error={url && !parsed.success ? t.workspaceUi.invalidDriveFolder : undefined}
+              error={
+                duplicate
+                  ? t.workspaceUi.duplicateDriveFolder
+                  : url && !parsed.success
+                    ? t.workspaceUi.invalidDriveFolder
+                    : undefined
+              }
+            />
+            <Field
+              label={t.workspaceUi.folderName}
+              value={label}
+              onChange={(value) => setLabel(value.slice(0, 120))}
             />
             <p className="muted">{t.workspaceUi.driveSharingHint}</p>
             <Feedback error={drive.error} />
             <div className="row wrap">
-              <Action type="submit" disabled={!parsed.success} pending={drive.isPending}>
+              <Action
+                type="submit"
+                disabled={!parsed.success || duplicate}
+                pending={drive.isPending}
+              >
                 {t.save}
               </Action>
-              {driveUrl ? (
-                <Action secondary disabled={drive.isPending} onClick={() => drive.mutate(null)}>
+              {sourceId && (
+                <Action secondary pending={drive.isPending} onClick={() => drive.mutate(null)}>
                   {t.delete}
                 </Action>
-              ) : null}
+              )}
             </div>
           </Form>
         </Modal>

@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { shootConfirmationWindowMs, type Booking } from '@frameroom/shared';
 import type { Workspace } from '../../lib/types';
@@ -172,6 +173,11 @@ function AssignmentForm({
   const [open, setOpen] = useState(false);
   const attendance = mode === 'attendance';
   const reassign = mode === 'reassign';
+  const queryClient = useQueryClient();
+  const [resourceIds, setResourceIds] = useState<string[]>([]);
+  const resources = useApi<
+    { id: string; name: string; type: 'room' | 'equipment'; isAvailable: boolean }[]
+  >(`/v1/bookings/${b.id}/available-resources`, open && mode === 'confirm');
   const availability = attendance ? '?attendance=true' : mode === 'confirm' ? '?confirm=true' : '';
   const candidates = useApi<
     {
@@ -185,14 +191,29 @@ function AssignmentForm({
   const ids =
     selected ??
     (candidates.data ?? []).filter((person) => person.isAssigned).map((person) => person.id);
-  const task = useTask(async () => {
-    const path = `/v1/bookings/${b.id}`;
-    const team = { photographerIds: ids, version: b.version };
-    if (mode === 'confirm') await post(`${path}/accept`, { ...team, briefId: briefs[0].id });
-    else if (attendance) await post(`${path}/attendance`, { photographerIds: ids });
-    else await post(`${path}/team`, { ...team, reason });
-    setOpen(false);
-  });
+  const task = useTask(
+    async () => {
+      const path = `/v1/bookings/${b.id}`;
+      const team = { photographerIds: ids, version: b.version };
+      if (mode === 'confirm')
+        await post(`${path}/accept`, { ...team, resourceIds, briefId: briefs[0].id });
+      else if (attendance) await post(`${path}/attendance`, { photographerIds: ids });
+      else await post(`${path}/team`, { ...team, reason });
+      await queryClient.invalidateQueries({
+        predicate: ({ queryKey }) =>
+          queryKey[2] === `${path}/workspace` ||
+          queryKey[2] === '/v1/bookings' ||
+          String(queryKey[2]).startsWith(`/v1/studios/${b.studioId}/schedule`),
+      });
+      setOpen(false);
+    },
+    {
+      onError: () => {
+        void candidates.refetch();
+        if (mode === 'confirm') void resources.refetch();
+      },
+    },
+  );
   const scope = mode === 'confirm' ? briefs[0]?.content?.requirements : undefined;
   const label = attendance
     ? t.workspaceUi.finishAttendance
@@ -205,6 +226,7 @@ function AssignmentForm({
         secondary={mode !== 'confirm'}
         onClick={() => {
           setSelected(null);
+          setResourceIds([]);
           setReason('');
           setOpen(true);
         }}
@@ -253,6 +275,31 @@ function AssignmentForm({
                 </label>
               ))}
             </fieldset>
+            {mode === 'confirm' && (
+              <fieldset>
+                <legend>{t.studio.resources}</legend>
+                <QueryState query={resources} />
+                {resources.data?.length === 0 && <small>{t.workspaceUi.noResources}</small>}
+                {resources.data?.map((resource) => (
+                  <label key={resource.id} className="checkbox-row">
+                    <input
+                      type="checkbox"
+                      checked={resourceIds.includes(resource.id)}
+                      disabled={!resource.isAvailable && !resourceIds.includes(resource.id)}
+                      onChange={(event) =>
+                        setResourceIds(
+                          event.target.checked
+                            ? [...resourceIds, resource.id]
+                            : resourceIds.filter((id) => id !== resource.id),
+                        )
+                      }
+                    />
+                    {resource.name} · {t.studio[resource.type]}{' '}
+                    {!resource.isAvailable && <small>{t.booking.photographerBusy}</small>}
+                  </label>
+                ))}
+              </fieldset>
+            )}
             {reassign && !attendance ? (
               <Area label={t.booking.reason} value={reason} onChange={setReason} />
             ) : null}
@@ -260,7 +307,17 @@ function AssignmentForm({
             <Action
               type="submit"
               pending={task.isPending}
-              disabled={!ids.length || ids.length > 20 || (reassign && !reason.trim())}
+              disabled={
+                !ids.length ||
+                ids.length > 20 ||
+                resourceIds.length > 20 ||
+                (mode === 'confirm' &&
+                  (!resources.isSuccess ||
+                    resourceIds.some(
+                      (id) => !resources.data.some((r) => r.id === id && r.isAvailable),
+                    ))) ||
+                (reassign && !reason.trim())
+              }
             >
               {label}
             </Action>

@@ -3,7 +3,7 @@ import type { Conversation } from './types';
 
 export type InboxSelection = {
   id?: string;
-  kind?: 'client' | 'project' | 'studio_team';
+  kind?: 'client' | 'project' | 'studio_team' | 'project_group';
   tab?: 'personal' | 'studio' | 'work';
   showWorkList?: boolean;
 };
@@ -18,7 +18,7 @@ export function conversationTab(conversation: Conversation): NonNullable<InboxSe
 export const inboxUrl = ({ id, kind, tab, showWorkList }: InboxSelection = {}) =>
   id
     ? `/messages?${kind === 'project' ? 'room' : 'conversation'}=${encodeURIComponent(id)}`
-    : tab === 'work' || kind === 'project' || kind === 'studio_team'
+    : tab === 'work' || kind === 'project' || kind === 'studio_team' || kind === 'project_group'
       ? `/messages?tab=team${showWorkList ? '&view=list' : ''}`
       : tab === 'studio'
         ? '/messages?tab=studio'
@@ -39,7 +39,21 @@ export function useInbox(enabled: boolean, selection: InboxSelection = {}) {
     enabled && Boolean(selection.id && selection.kind === 'project'),
     15000,
   );
+  const lookupDirect = Boolean(
+    selection.id &&
+    selection.kind !== 'project' &&
+    direct.isSuccess &&
+    !direct.data?.some((thread) => thread.id === selection.id) &&
+    teams.isSuccess &&
+    !teams.data?.some((thread) => thread.id === selection.id),
+  );
+  const selectedDirect = useApi<Conversation[]>(
+    `/v1/conversations?scope=direct&id=${selection.id}`,
+    enabled && lookupDirect,
+    15000,
+  );
   const queries = [
+    ...(lookupDirect ? [selectedDirect] : []),
     direct,
     projects,
     teams,

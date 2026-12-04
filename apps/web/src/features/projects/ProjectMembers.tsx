@@ -109,8 +109,14 @@ export function ProjectMembers({
               <span className="muted">@{member.userName}</span>
             </div>
             <div className="row wrap project-member-actions">
-              <span>{member.role === 'owner' ? t.project.owner : t.project.member}</span>
-              {canManage && member.role !== 'owner' ? (
+              <span>
+                {member.role === 'owner'
+                  ? t.project.owner
+                  : member.role === 'manager'
+                    ? t.studio.manager
+                    : t.project.member}
+              </span>
+              {canManage && member.role === 'member' ? (
                 <Action
                   secondary
                   disabled={remove.isPending}

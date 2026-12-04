@@ -1,7 +1,9 @@
-import { lazy, Suspense, useEffect } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { CreativeProject } from '@frameroom/shared';
-import { QueryState } from '../../components/ui';
+import type { Conversation } from './types';
+import type { Studio } from '../../lib/types';
+import { QueryState, Select } from '../../components/ui';
 import { UserAvatar } from '../../components/UserAvatar';
 import { useAuth } from '../../lib/auth';
 import { useApi } from '../../lib/hooks';
@@ -42,11 +44,23 @@ export function Inbox({
   const activeKind = active ? conversationKind(active) : selection.kind;
   const tab = active
     ? conversationTab(active)
-    : activeKind === 'studio_team' || activeKind === 'project'
+    : activeKind === 'studio_team' || activeKind === 'project_group' || activeKind === 'project'
       ? 'work'
       : (selection.tab ?? 'personal');
   const work = tab === 'work';
-  const entries = list.data.filter((item) => conversationTab(item) === tab);
+  const [studioFilter, setStudioFilter] = useState('');
+  const studios = useApi<Studio[]>('/v1/me/studios', Boolean(session && tab === 'studio'));
+  const managed = (studios.data ?? []).filter((s) => s.role === 'manager');
+  const scoped = useApi<Conversation[]>(
+    `/v1/conversations?scope=direct&studio=${studioFilter}`,
+    Boolean(session && tab === 'studio' && studioFilter),
+    15000,
+  );
+  const entries = (tab === 'studio' && studioFilter ? (scoped.data ?? []) : list.data).filter(
+    (item) =>
+      conversationTab(item) === tab &&
+      (tab !== 'studio' || !studioFilter || item.studioId === studioFilter),
+  );
   const tabs = {
     personal: t.messaging.personal,
     studio: t.messaging.studioInbox,
@@ -112,6 +126,24 @@ export function Inbox({
               </button>
             ))}
         </div>
+        {tab === 'studio' && (managed.length > 1 || studioFilter) && (
+          <Select
+            label={t.nav.studio}
+            value={studioFilter}
+            onChange={(id) => {
+              setStudioFilter(id);
+              onSelect({ tab: 'studio' });
+            }}
+          >
+            <option value="">{t.workspaceUi.allStudios}</option>
+            {managed.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
+              </option>
+            ))}
+          </Select>
+        )}
+        {tab === 'studio' && studioFilter && <QueryState query={scoped} />}
         <nav className="messenger-conversations" aria-label={t.messaging.conversations}>
           {list.isPending || list.error ? <QueryState query={list} /> : null}
           {work && (projects.isPending || projects.error) ? <QueryState query={projects} /> : null}
@@ -121,7 +153,7 @@ export function Inbox({
           {entries.map((entry) => {
             const isClient = entry.clientId === session.user.id;
             const peer =
-              entry.kind === 'studio_team'
+              entry.kind === 'studio_team' || entry.kind === 'project_group'
                 ? (entry.title ?? entry.providerName)
                 : isClient
                   ? entry.providerName
@@ -150,7 +182,7 @@ export function Inbox({
                 <UserAvatar
                   name={peer}
                   avatarPath={
-                    isClient || entry.kind === 'studio_team'
+                    isClient || entry.kind === 'studio_team' || entry.kind === 'project_group'
                       ? entry.providerAvatarPath
                       : entry.clientAvatarPath
                   }
@@ -158,6 +190,11 @@ export function Inbox({
                 />
                 <span className="messenger-conversation-name">
                   {entry.projectTitle ?? peer}
+                  {entry.kind === 'project_group' && (
+                    <small>
+                      {t.workspaceUi.projectGroup} · {entry.studioName ?? t.messaging.personal}
+                    </small>
+                  )}
                   {(entry.projectTitle || entry.canReplyAsStudio) && (
                     <small>{entry.studioId ? entry.providerName : peer}</small>
                   )}

@@ -673,6 +673,7 @@ describe('booking transitions and schedule (105b)', () => {
     expect(briefReq.statusCode).toBe(422);
     expect(briefReq.json().error.details[0]?.reason).toBe('brief_required');
 
+    tx.rows.mockResolvedValueOnce([]);
     tx.one.mockRejectedValueOnce({ code: '42501' });
     const forbidden = await app.inject({
       method: 'PATCH',
@@ -880,6 +881,7 @@ describe('booking workspace (105d)', () => {
       .mockResolvedValueOnce({ value: true });
     tx.optional.mockResolvedValueOnce(null).mockResolvedValueOnce(null).mockResolvedValueOnce(null);
     tx.rows
+      .mockResolvedValueOnce([]) // assigned photographers
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([SAMPLE_DELIVERY])
       .mockResolvedValueOnce([]);

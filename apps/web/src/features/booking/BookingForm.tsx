@@ -259,7 +259,7 @@ export function BookingForm({
       >
         <option value="">{t.project.new}</option>
         {projects.data
-          ?.filter((p) => !p.bookingId)
+          ?.filter((p) => !p.bookingId && !p.studioId)
           .map((p) => (
             <option key={p.id} value={p.id}>
               {p.title}

@@ -387,7 +387,7 @@ export const english = {
     assign: 'Assigned photographer',
     resources: 'Rooms & equipment',
     confirm: 'Confirm booking',
-    assignAndConfirm: 'Assign photographers and confirm',
+    assignAndConfirm: 'Select photographers and resources',
     photographerBusy: 'Already booked',
     waitingForStudio:
       'Invitation sent. The studio will assign photographers and confirm the booking.',
@@ -398,7 +398,7 @@ export const english = {
     reject: 'Decline',
     cancel: 'Cancel booking',
     begin: 'Start shoot',
-    proofing: 'Send',
+    proofing: 'Send previews',
     deliver: 'Deliver photos',
     complete: 'Confirm completion',
     liveBookings: 'Live bookings',
@@ -627,7 +627,7 @@ export const english = {
     portfolio_not_found: 'This album is unavailable or you do not have access.',
     forbidden: 'You do not have permission to do that.',
     slot_overlap:
-      'The selected time overlaps an existing reservation. Check the schedule for the people or resources you selected.',
+      'The selected time overlaps an existing reservation. Check the schedule for the photographers, rooms or equipment you selected.',
     stale_version: 'This content has changed. Please reload.',
     completion_hold_unavailable: 'This booking no longer has an active completion window.',
     stale_action: 'This proposal is out of date. Request a new one.',

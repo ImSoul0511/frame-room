@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import sharp, { type OutputInfo } from 'sharp';
 import { v7 as uuidv7 } from 'uuid';
@@ -193,7 +194,7 @@ export class MediaService {
   async put(bucket: string, path: string, input: Buffer, mime: string) {
     const { error } = await this.client()
       .storage.from(bucket)
-      .upload(path, input, { contentType: mime, upsert: false });
+      .upload(path, input, { contentType: mime, upsert: bucket === 'gallery-previews' });
     if (error) throw new ApiError(503, 'SERVICE_UNAVAILABLE', 'upload_failed');
   }
   async authorizeUpload(tx: Transaction, userId: string, bucket: UploadBucket, scopeId?: string) {
@@ -229,7 +230,14 @@ export class MediaService {
         422,
         'upload_locked',
       );
-      if (bucket === 'deliveries') await requireSubmittedSelection(tx, scopeId);
+      if (bucket === 'gallery-previews') {
+        const gallery = await tx.one<{ round: number }>(
+          'select round from galleries where booking_id=$1',
+          [scopeId],
+        );
+        return `${scopeId}/round-${gallery.round}`;
+      }
+      await requireSubmittedSelection(tx, scopeId);
       return scopeId;
     }
     if (bucket === 'room-files') {
@@ -247,7 +255,9 @@ export class MediaService {
     this.client();
     requireCondition(input.length <= uploadInputLimit(bucket), 413, 'image_too_large');
     await inspectImage(input, declaredMime);
-    const path = `${prefix}/${uuidv7()}.webp`;
+    const key =
+      bucket === 'gallery-previews' ? createHash('sha256').update(input).digest('hex') : uuidv7();
+    const path = `${prefix}/${key}.webp`;
     if (bucket === 'deliveries') {
       const { data, info } = await encodeWebp(input, 16383, 88, defaultUploadInputLimit);
       await this.put(bucket, path, data, 'image/webp');
@@ -278,6 +288,7 @@ export class MediaService {
     try {
       await this.put(bucket, thumbnailPath(path), thumbnail, 'image/webp');
     } catch (error) {
+      if (bucket === 'gallery-previews') throw error; // A concurrent retry may already be using the same preview.
       const { error: cleanupError } = await this.client().storage.from(bucket).remove([path]);
       if (cleanupError) throw new ApiError(503, 'SERVICE_UNAVAILABLE', 'upload_cleanup_required');
       throw error;

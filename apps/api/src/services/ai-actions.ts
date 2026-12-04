@@ -33,7 +33,8 @@ export async function confirmAction(tx: Transaction, userId: string, id: string)
   requireCondition((b?.version ?? null) === a.bookingVersion, 409, 'stale_action');
   if (a.kind === 'update_brief') {
     const { brief } = z.object({ brief: briefContentSchema }).parse(a.payload);
-    requireCondition(p.ownerId === userId || b, 403);
+    // Access to an unbooked studio project here already requires studio management.
+    requireCondition(p.ownerId === userId || p.studioId || b, 403);
     if (b) await createBrief(tx, b.id, userId, brief);
     else
       await tx.execute('update creative_projects set brief=$2,version=version+1 where id=$1', [

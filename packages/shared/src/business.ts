@@ -274,6 +274,7 @@ export const portfolioImageInputSchema = z.object({
   licenseNote: z.string().max(500).nullable().default(null),
 });
 export const projectInputSchema = z.object({
+  studioId: idSchema.optional(),
   title: shortText,
   idea: z.string().trim().min(1).max(4000),
 });
@@ -318,7 +319,12 @@ export const projectPatchSchema = z.object({
 export const projectSchema = projectInputSchema.extend({
   selectedArtifactIds: z.array(idSchema),
   id: idSchema,
-  ownerId: idSchema,
+  ownerId: idSchema.nullable(),
+  studioId: idSchema.nullish(),
+  studioName: z.string().nullish(),
+  serviceStudioName: z.string().nullish(),
+  canManageProject: z.boolean().optional(),
+  groupId: idSchema.nullish(),
   bookingId: idSchema.nullable(),
   canAccessBooking: z.boolean().optional(),
   brief: briefContentSchema.nullable(),
@@ -331,7 +337,7 @@ export const projectMemberSchema = z.object({
   userId: idSchema,
   userName: z.string(),
   displayName: z.string(),
-  role: z.enum(['owner', 'member']),
+  role: z.enum(['owner', 'manager', 'member']),
 });
 export const projectMemberCandidateSchema = projectMemberSchema.omit({ role: true }).extend({
   avatarPath: z.string().nullish(),
@@ -393,7 +399,7 @@ export const scheduleInputSchema = z
     scheduledStart: z.string().datetime(),
     scheduledEnd: z.string().datetime(),
     assignedPhotographerId: idSchema.optional(),
-    resourceIds: z.array(idSchema).max(20).default([]),
+    resourceIds: z.array(idSchema).max(20).optional(),
     version: z.number().int().min(1),
   })
   .refine(
@@ -415,6 +421,7 @@ export const completionHoldInputSchema = z.object({
   reason: z.string().trim().min(1).max(1000),
 });
 export const bookingSchema = z.object({
+  studioName: z.string().nullish(),
   id: idSchema,
   clientId: idSchema,
   clientName: z.string().optional(),
@@ -481,12 +488,38 @@ export const galleryDriveUrlSchema = z
   .regex(
     /^https:\/\/drive\.google\.com\/drive\/(?:u\/\d+\/)?folders\/[A-Za-z0-9_-]+(?:\?[^\s#]*)?$/,
   );
+export function driveFolderId(url: string) {
+  return new URL(url).pathname.split('/').pop() ?? '';
+}
+
 export const shootConfirmationWindowMs = 24 * 60 * 60 * 1000;
 
 export const selectionInputSchema = z.object({
   imageIds: z.array(idSchema).max(10000),
   albumNote: z.string().trim().max(2000).optional(),
+  driveSelections: z
+    .array(
+      z.object({
+        sourceId: idSchema,
+        names: z.array(z.string().trim().min(1).max(255)).min(1).max(10000),
+      }),
+    )
+    .max(10000)
+    .optional(),
   drivePhotoNames: z.array(z.string().trim().min(1).max(255)).max(10000).optional(),
+  feedback: z
+    .array(
+      z
+        .object({
+          imageId: idSchema,
+          note: z.string().trim().min(1).max(1000),
+          x: z.number().min(0).max(1).nullable(),
+          y: z.number().min(0).max(1).nullable(),
+        })
+        .refine((value) => (value.x === null) === (value.y === null)),
+    )
+    .max(10000)
+    .optional(),
 });
 export const photoFeedbackInputSchema = z
   .object({

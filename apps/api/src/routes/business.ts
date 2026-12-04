@@ -229,7 +229,7 @@ function registerBusiness(app: FastifyInstance, deps: ApiDependencies) {
 
   route('GET', '/v1/bookings', empty, (_c, tx) =>
     tx.rows(
-      `select b.*, p.display_name as client_name from bookings b
+      `select b.*, s.name as studio_name, p.display_name as client_name from bookings b left join studios s on s.id=b.studio_id
        join profiles p on p.id=b.client_id
        where private.can_read_booking(b.id) order by b.scheduled_start desc limit 100`,
     ),
@@ -250,6 +250,9 @@ function registerBusiness(app: FastifyInstance, deps: ApiDependencies) {
       c.query.confirm === 'true',
     ),
   );
+  route('GET', '/v1/bookings/:id/available-resources', empty, (c, tx) =>
+    bookings.availableResources(tx, c.params.id),
+  );
   const photographerIds = z
     .array(schemas.idSchema)
     .min(1)
@@ -262,6 +265,11 @@ function registerBusiness(app: FastifyInstance, deps: ApiDependencies) {
       version: z.number().int().positive(),
       briefId: schemas.idSchema,
       photographerIds: photographerIds.optional(),
+      resourceIds: z
+        .array(schemas.idSchema)
+        .max(20)
+        .refine((ids) => new Set(ids).size === ids.length)
+        .optional(),
     }),
     (c, tx, i) => bookings.acceptBooking(tx, c.params.id, c.userId, i),
     { status: 200 },
@@ -350,7 +358,12 @@ function registerBusiness(app: FastifyInstance, deps: ApiDependencies) {
     ),
   );
   route('GET', '/v1/conversations', empty, (c, tx) =>
-    conversations.listConversations(tx, c.query.scope === 'direct'),
+    conversations.listConversations(
+      tx,
+      c.query.scope === 'direct',
+      c.query.studio ? schemas.idSchema.parse(c.query.studio) : null,
+      c.query.id ? schemas.idSchema.parse(c.query.id) : null,
+    ),
   );
   route('GET', '/v1/team-conversations', empty, (_c, tx) =>
     conversations.listTeamConversations(tx),
@@ -547,20 +560,48 @@ function registerBusiness(app: FastifyInstance, deps: ApiDependencies) {
   route(
     'PATCH',
     '/v1/bookings/:id/gallery-drive',
-    z.object({ url: schemas.galleryDriveUrlSchema.nullable() }),
+    z.object({
+      url: schemas.galleryDriveUrlSchema.nullable(),
+      sourceId: schemas.idSchema.optional(),
+      label: z.string().trim().max(120).optional(),
+      add: z.boolean().optional(),
+      round: z.number().int().positive().optional(),
+    }),
     async (c, tx, input) => {
       const gallery = await editablePreviewGallery(tx, c.params.id);
-      if (input.url) {
-        await tx.execute(
-          `insert into gallery_drive_sources(gallery_id,round,url) values($1,$2,$3)
-         on conflict(gallery_id,round) do update set url=excluded.url`,
-          [gallery.id, gallery.round, input.url],
+      requireCondition(
+        input.round === undefined || input.round === gallery.round,
+        409,
+        'stale_version',
+      );
+      const keys = [gallery.id, gallery.round];
+      let sourceId = input.sourceId;
+      if (!sourceId && !input.add) {
+        const sources = await tx.rows<{ id: string }>(
+          'select id from gallery_drive_sources where gallery_id=$1 and round=$2 limit 2',
+          keys,
         );
-      } else {
-        await tx.execute('delete from gallery_drive_sources where gallery_id=$1 and round=$2', [
-          gallery.id,
-          gallery.round,
-        ]);
+        requireCondition(sources.length < 2, 409, 'stale_version');
+        sourceId = sources[0]?.id;
+      }
+      if (sourceId) {
+        if (input.url) {
+          await tx.one(
+            'update gallery_drive_sources set url=$4,label=coalesce($5,label) where gallery_id=$1 and round=$2 and id=$3 returning id',
+            [...keys, sourceId, input.url, input.label ?? null],
+          );
+        } else {
+          await tx.one(
+            'delete from gallery_drive_sources where gallery_id=$1 and round=$2 and id=$3 returning id',
+            [...keys, sourceId],
+          );
+        }
+      } else if (input.url) {
+        await tx.execute(
+          `insert into gallery_drive_sources(gallery_id,round,url,label) values($1,$2,$3,$4)
+          on conflict do nothing`,
+          [...keys, input.url, input.label ?? ''],
+        );
       }
       return { url: input.url };
     },
@@ -569,9 +610,16 @@ function registerBusiness(app: FastifyInstance, deps: ApiDependencies) {
   route(
     'POST',
     '/v1/bookings/:id/gallery-images',
-    schemas.portfolioImageInputSchema,
+    schemas.portfolioImageInputSchema.extend({ round: z.number().int().positive().optional() }),
     async (c, tx, i) => {
       const gallery = await editablePreviewGallery(tx, c.params.id);
+      requireCondition(i.round === undefined || i.round === gallery.round, 409, 'stale_version');
+      if (i.storagePath.includes('/round-'))
+        requireCondition(
+          i.storagePath.startsWith(`${c.params.id}/round-${gallery.round}/`),
+          409,
+          'stale_version',
+        );
       const file = await media.verify('gallery-previews', i.storagePath, c.params.id);
       const image = await tx.optional(
         `insert into gallery_images(gallery_id,storage_path,width,height,caption,provenance,proof_round)

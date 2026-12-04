@@ -335,16 +335,17 @@ isOneToOne: false
                   ]
                 },"conversations": {
                   Row: {
-                    "client_id": string | null,"kind": string,"created_at": string,"id": string,"photographer_id": string | null,"studio_id": string | null
+                    "client_id": string | null,"kind": string,"created_at": string,"id": string,"photographer_id": string | null,"studio_id": string | null,"project_id": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "client_id"?: string | null,"kind"?: string,"created_at"?: string,"id"?: string,"photographer_id"?: string | null,"studio_id"?: string | null
+                    "client_id"?: string | null,"kind"?: string,"created_at"?: string,"id"?: string,"photographer_id"?: string | null,"studio_id"?: string | null,"project_id"?: string | null
                   }
                   Update: {
-                    "client_id"?: string | null,"kind"?: string,"created_at"?: string,"id"?: string,"photographer_id"?: string | null,"studio_id"?: string | null
+                    "client_id"?: string | null,"kind"?: string,"created_at"?: string,"id"?: string,"photographer_id"?: string | null,"studio_id"?: string | null,"project_id"?: string | null
                   }
                   Relationships: [
+                    {foreignKeyName: "conversations_project_id_fkey",columns:["project_id"],isOneToOne:false,referencedRelation:"creative_projects",referencedColumns:["id"]},
                     {
       foreignKeyName: "conversations_client_id_fkey"
       columns: ["client_id"]
@@ -367,16 +368,17 @@ isOneToOne: false
                   ]
                 },"creative_projects": {
                   Row: {
-                    "brief": Json | null,"created_at": string,"id": string,"idea": string,"owner_id": string,"reference_paths": (string)[],"selected_artifact_ids": (string)[],"title": string,"updated_at": string,"version": number
+                    "brief": Json | null,"created_at": string,"id": string,"idea": string,"owner_id": string | null,"reference_paths": (string)[],"selected_artifact_ids": (string)[],"title": string,"updated_at": string,"version": number,"studio_id": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "brief"?: Json | null,"created_at"?: string,"id"?: string,"idea": string,"owner_id": string,"reference_paths"?: (string)[],"selected_artifact_ids"?: (string)[],"title": string,"updated_at"?: string,"version"?: number
+                    "brief"?: Json | null,"created_at"?: string,"id"?: string,"idea": string,"owner_id"?: string | null,"reference_paths"?: (string)[],"selected_artifact_ids"?: (string)[],"title": string,"updated_at"?: string,"version"?: number,"studio_id"?: string | null
                   }
                   Update: {
-                    "brief"?: Json | null,"created_at"?: string,"id"?: string,"idea"?: string,"owner_id"?: string,"reference_paths"?: (string)[],"selected_artifact_ids"?: (string)[],"title"?: string,"updated_at"?: string,"version"?: number
+                    "brief"?: Json | null,"created_at"?: string,"id"?: string,"idea"?: string,"owner_id"?: string | null,"reference_paths"?: (string)[],"selected_artifact_ids"?: (string)[],"title"?: string,"updated_at"?: string,"version"?: number,"studio_id"?: string | null
                   }
                   Relationships: [
+                    {foreignKeyName: "creative_projects_studio_id_fkey",columns:["studio_id"],isOneToOne:false,referencedRelation:"studios",referencedColumns:["id"]},
                     {
       foreignKeyName: "creative_projects_owner_id_fkey"
       columns: ["owner_id"]
@@ -481,14 +483,14 @@ isOneToOne: true
                   ]
                 },"gallery_drive_sources": {
                   Row: {
-                    "gallery_id": string,"round": number,"selected_names": string[],"url": string
+                    "gallery_id": string,"round": number,"selected_names": string[],"url": string,"id": string,"label": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "gallery_id": string,"round": number,"selected_names"?: string[],"url": string
+                    "gallery_id": string,"round": number,"selected_names"?: string[],"url": string,"id"?: string,"label"?: string
                   }
                   Update: {
-                    "gallery_id"?: string,"round"?: number,"selected_names"?: string[],"url"?: string
+                    "gallery_id"?: string,"round"?: number,"selected_names"?: string[],"url"?: string,"id"?: string,"label"?: string
                   }
                   Relationships: [
                     {

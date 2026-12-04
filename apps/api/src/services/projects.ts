@@ -7,7 +7,11 @@ import type { MediaService } from './media.js';
 
 export async function deleteProject(tx: Transaction, userId: string, id: string) {
   const current = await projects.findProject(tx, id, true);
-  requireCondition(current.ownerId === userId, 403, 'project_owner_required');
+  requireCondition(
+    current.ownerId === userId || current.canManageProject,
+    403,
+    'project_owner_required',
+  );
   const booking = await tx.optional('select id from bookings where project_id=$1 limit 1', [id]);
   requireCondition(!booking, 409, 'project_has_booking');
   const activeJob = await tx.optional(
@@ -29,7 +33,11 @@ export async function patchProject(
   media: MediaService,
 ) {
   const current = await projects.findProject(tx, id, true);
-  requireCondition(current.ownerId === userId, 403, 'project_owner_required');
+  requireCondition(
+    current.ownerId === userId || current.canManageProject,
+    403,
+    'project_owner_required',
+  );
   if (current.bookingId) {
     const booking = await tx.one<{ status: string }>(
       'select status from bookings where id=$1 for update',

@@ -87,7 +87,12 @@ export async function readConversation(tx: Transaction, id: string) {
   requireCondition(allowed, 404, 'not_found');
 }
 
-export function listConversations(tx: Transaction, directOnly = false) {
+export function listConversations(
+  tx: Transaction,
+  directOnly = false,
+  studioId: string | null = null,
+  id: string | null = null,
+) {
   const scope = directOnly ? 'and m.room_id is null' : '';
   return tx.rows<
     ConversationPair & {
@@ -113,23 +118,26 @@ export function listConversations(tx: Transaction, directOnly = false) {
        order by m.created_at desc, m.id desc limit 1
      ) latest_incoming on true
      where c.kind='client' and private.can_read_conversation(c.id)
+       and ($1::uuid is null or (c.studio_id=$1 and c.client_id<>auth.uid())) and ($2::uuid is null or c.id=$2)
      order by coalesce((select max(m.created_at) from room_messages m where m.conversation_id=c.id ${scope}),
        c.created_at) desc, c.id desc limit 100`,
+    [studioId, id],
   );
 }
 
 export function listTeamConversations(tx: Transaction) {
   return tx.rows(
-    `select c.*, s.name as title, s.name as provider_name, '' as client_name,
+    `select c.*, coalesce(p.title,s.name) as title, coalesce(p.title,s.name) as provider_name, s.name as studio_name, '' as client_name,
       to_jsonb(s)->>'avatar_path' as provider_avatar_path,
       latest.id as latest_incoming_message_id
-     from conversations c join studios s on s.id=c.studio_id
+     from conversations c left join creative_projects p on p.id=c.project_id
+     left join studios s on s.id=coalesce(c.studio_id,p.studio_id)
      left join lateral (
        select m.id from room_messages m where m.conversation_id=c.id
          and m.sender_id <> auth.uid() and private.can_read_conversation_message(m.id)
        order by m.created_at desc,m.id desc limit 1
      ) latest on true
-     where c.kind='studio_team' and private.can_read_conversation(c.id)
+     where c.kind in ('studio_team','project_group') and private.can_read_conversation(c.id)
      order by coalesce((select max(m.created_at) from room_messages m where m.conversation_id=c.id),
        c.created_at) desc,c.id desc`,
   );

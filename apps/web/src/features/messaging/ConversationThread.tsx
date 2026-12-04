@@ -30,7 +30,7 @@ export function ConversationThread({
   const client = useQueryClient();
   const id = conversation.id;
   const isRoom = Boolean(conversation.bookingId);
-  const isTeam = conversation.kind === 'studio_team';
+  const isTeam = conversation.kind === 'studio_team' || conversation.kind === 'project_group';
   const [showActions, setShowActions] = useState(false);
   const actionsButton = useRef<HTMLButtonElement>(null);
   const quotePath = `/v1/conversations/${id}/quotes`;
@@ -210,8 +210,13 @@ export function ConversationThread({
         />
         <div className="messenger-thread-heading">
           <h2>{conversation.projectTitle ?? peerName}</h2>
+          {conversation.canReplyAsStudio && <small>{conversation.providerName}</small>}
           {isTeam ? (
-            <small>{t.messaging.teamAudience}</small>
+            <small>
+              {conversation.kind === 'project_group'
+                ? `${t.workspaceUi.projectGroup} · ${conversation.studioName ?? t.messaging.personal}`
+                : t.messaging.teamAudience}
+            </small>
           ) : isRoom ? (
             <small>{t.messaging.projectAudience}</small>
           ) : null}

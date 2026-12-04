@@ -1,3 +1,4 @@
+import type { Studio } from '../lib/types';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { projectInputSchema, type CreativeProject } from '@frameroom/shared';
@@ -14,12 +15,16 @@ import {
   Modal,
   PageHeading,
   QueryState,
+  Select,
 } from '../components/ui';
 import { Botanical } from '../components/Botanical';
 
 export function ProjectsPage() {
   const t = useStrings();
   const projects = useApi<CreativeProject[]>('/v1/creative-projects');
+  const studios = useApi<Studio[]>('/v1/me/studios');
+  const managed = (studios.data ?? []).filter((s) => s.role === 'manager');
+  const [studioId, setStudioId] = useState('');
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState('');
   const [idea, setIdea] = useState('');
@@ -27,7 +32,11 @@ export function ProjectsPage() {
   const navigate = useNavigate();
   const create = useTask(
     async () => {
-      const p = await post<CreativeProject>('/v1/creative-projects', { title, idea });
+      const p = await post<CreativeProject>('/v1/creative-projects', {
+        title,
+        idea,
+        ...(studioId && { studioId }),
+      });
       navigate(`/projects/${p.id}`);
     },
     { onMutate: () => setOpen(false), onError: () => setOpen(true) },
@@ -57,9 +66,13 @@ export function ProjectsPage() {
               <Botanical />
             </div>
             <div className="project-card-body">
-              <span className="eyebrow">
-                {p.bookingId ? t.project.booking : t.project.overview}
-              </span>
+              <span className="eyebrow">{t.project.overview}</span>
+              <small>{p.studioName ?? (p.studioId ? t.nav.studio : t.messaging.personal)}</small>
+              {p.serviceStudioName && (
+                <small>
+                  {t.workspaceUi.fulfilledBy} · {p.serviceStudioName}
+                </small>
+              )}
               <h2>{p.title}</h2>
               <p>{p.idea}</p>
             </div>
@@ -93,6 +106,16 @@ export function ProjectsPage() {
               create.mutate();
             }}
           >
+            {managed.length > 0 && (
+              <Select label={t.workspaceUi.projectOwner} value={studioId} onChange={setStudioId}>
+                <option value="">{t.messaging.personal}</option>
+                {managed.map((studio) => (
+                  <option key={studio.id} value={studio.id}>
+                    {studio.name}
+                  </option>
+                ))}
+              </Select>
+            )}
             <Field
               label={t.project.name}
               value={title}

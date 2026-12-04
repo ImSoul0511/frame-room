@@ -15,13 +15,34 @@ export async function listProjectMembers(tx: Transaction, projectId: string) {
     `select p.id as user_id,p.user_name,p.display_name,'owner'::text as role
      from creative_projects c join profiles p on p.id=c.owner_id where c.id=$1
      union all
+     select p.id,p.user_name,p.display_name,'manager'::text
+     from creative_projects c join studio_members sm on sm.studio_id=c.studio_id and sm.role='manager'
+     join profiles p on p.id=sm.user_id where c.id=$1
+     union all
      select p.id as user_id,p.user_name,p.display_name,'member'::text as role
      from project_members m join profiles p on p.id=m.user_id
      join creative_projects c on c.id=m.project_id
-     where m.project_id=$1 and m.user_id<>c.owner_id
+     where m.project_id=$1 and m.user_id is distinct from c.owner_id and not exists (
+       select 1 from studio_members sm where sm.studio_id=c.studio_id and sm.user_id=m.user_id and sm.role='manager'
+     )
      order by role desc,display_name,user_id`,
     [projectId],
   );
+}
+
+async function requireRemovableMember(
+  tx: Transaction,
+  project: Awaited<ReturnType<typeof findProject>>,
+  userId: string,
+) {
+  requireCondition(userId !== project.ownerId, 409, 'project_owner_protected');
+  if (project.studioId) {
+    const manager = await tx.optional(
+      "select 1 from studio_members where studio_id=$1 and user_id=$2 and role='manager'",
+      [project.studioId, userId],
+    );
+    requireCondition(!manager, 409, 'project_owner_protected');
+  }
 }
 
 export async function addProjectMember(
@@ -31,7 +52,11 @@ export async function addProjectMember(
   input: ProjectMemberInput,
 ) {
   const project = await findProject(tx, projectId, true);
-  requireCondition(project.ownerId === actorId, 403, 'project_owner_required');
+  requireCondition(
+    project.ownerId === actorId || project.canManageProject,
+    403,
+    'project_owner_required',
+  );
   const profile = input.email
     ? await findProfileByVerifiedEmail(tx, input.email)
     : await tx.optional<Omit<ProjectMember, 'role'>>(
@@ -39,7 +64,7 @@ export async function addProjectMember(
         [input.userId ?? input.userName],
       );
   requireCondition(profile, 404, 'project_member_not_found');
-  requireCondition(profile.userId !== project.ownerId, 409, 'project_owner_protected');
+  await requireRemovableMember(tx, project, profile.userId);
   await tx.execute(
     'insert into project_members(project_id,user_id) values($1,$2) on conflict do nothing',
     [projectId, profile.userId],
@@ -54,7 +79,11 @@ export async function searchProjectMemberCandidates(
   term: string,
 ) {
   const project = await findProject(tx, projectId);
-  requireCondition(project.ownerId === actorId, 403, 'project_owner_required');
+  requireCondition(
+    project.ownerId === actorId || project.canManageProject,
+    403,
+    'project_owner_required',
+  );
 
   const email = lookupEmailSchema.safeParse(term);
   if (term.includes('@') && !email.success) return [];
@@ -66,10 +95,13 @@ export async function searchProjectMemberCandidates(
      from profiles p
      where p.id <> $2 and not exists (
        select 1 from project_members m where m.project_id = $1 and m.user_id = p.id
+     ) and not exists (
+       select 1 from creative_projects c join studio_members sm on sm.studio_id=c.studio_id
+       where c.id=$1 and sm.user_id=p.id and sm.role='manager'
      ) and ${account ? 'p.id = $3' : '(strpos(lower(p.user_name), lower($3)) > 0 or strpos(lower(p.display_name), lower($3)) > 0)'}
      order by ${account ? '' : '(lower(p.user_name) = lower($3)) desc,'} p.display_name, p.id
      limit 8`,
-    [projectId, actorId, account?.userId ?? term],
+    [projectId, project.ownerId ?? actorId, account?.userId ?? term],
   );
 }
 
@@ -80,8 +112,12 @@ export async function removeProjectMember(
   userId: string,
 ) {
   const project = await findProject(tx, projectId, true);
-  requireCondition(project.ownerId === actorId, 403, 'project_owner_required');
-  requireCondition(userId !== project.ownerId, 409, 'project_owner_protected');
+  requireCondition(
+    project.ownerId === actorId || project.canManageProject,
+    403,
+    'project_owner_required',
+  );
+  await requireRemovableMember(tx, project, userId);
   await tx.execute('delete from project_members where project_id=$1 and user_id=$2', [
     projectId,
     userId,

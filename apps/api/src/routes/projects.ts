@@ -99,7 +99,7 @@ export const projectsModule: ApiModule = {
       body: projectInputSchema,
       response: projectSchema,
       handler: ({ actor, body, transaction }) =>
-        transaction((tx) => repo.insertProject(tx, actor.id, body.title, body.idea)),
+        transaction((tx) => repo.insertProject(tx, actor.id, body.title, body.idea, body.studioId)),
     });
     defineRoute(app, deps, {
       method: 'GET',

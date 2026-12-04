@@ -26,6 +26,7 @@ import { ProvinceSelect } from '../features/catalog/ProvinceSelect';
 import { AvailabilitySetting } from '../features/booking/Availability';
 import { BookingCalendar } from '../features/booking/BookingCalendar';
 import { AccountLookup } from '../components/AccountLookup';
+import { StudioProfileHeader } from '../features/profiles/StudioProfileHeader';
 
 export function StudioPage() {
   const t = useStrings();
@@ -235,7 +236,7 @@ export function StudioDetailPage() {
   if (!studio) return <p>{t.errors.not_found}</p>;
   return (
     <>
-      <PageHeading title={studio.name} subtitle={`${studio.city} · ${t.studio.subtitle}`} />
+      <StudioProfileHeader studio={studio} />
       {studio.role === 'manager' ? (
         <StudioManager key={studio.id} studio={studio} />
       ) : (
@@ -262,7 +263,6 @@ function StudioMember({ studio }: { studio: Studio }) {
           <h2>{t.studio.info}</h2>
           <span className="status">{t.studio.member}</span>
         </div>
-        {studio.description ? <p>{studio.description}</p> : null}
         <dl className="profile-facts">
           {location ? (
             <div>
@@ -290,9 +290,6 @@ function StudioMember({ studio }: { studio: Studio }) {
             </div>
           ) : null}
         </dl>
-        <Link className="button-link" to={`/providers/studio/${studio.id}`}>
-          {t.discovery.viewProfile}
-        </Link>
       </section>
       <BookingCalendar studioId={studio.id} readOnly />
       <Action
@@ -400,9 +397,6 @@ function StudioManager({ studio }: { studio: Studio }) {
           <div className="row wrap">
             <Link className="button-link" to={`/portfolio/new?studio=${studio.id}`}>
               {t.portfolio.new}
-            </Link>
-            <Link className="button-link" to={`/providers/studio/${studio.id}`}>
-              {t.workspaceUi.editStudioProfileImages}
             </Link>
           </div>
           <QueryState query={dashboard} />
@@ -712,7 +706,7 @@ function ResourceToggle({ resource: r }: { resource: Resource }) {
         disabled={isOptimisticId(r.id)}
         onClick={() => task.mutate()}
       >
-        {r.isActive ? t.studio.active : t.studio.inactive}
+        {r.isActive ? t.workspaceUi.pauseResource : t.workspaceUi.activateResource}
       </Action>
       <Feedback error={task.error} />
     </>

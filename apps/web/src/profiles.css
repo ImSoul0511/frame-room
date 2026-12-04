@@ -800,6 +800,28 @@
   right: 10px;
   bottom: 10px;
 }
+.studio-profile-header {
+  margin-bottom: 28px;
+}
+.studio-profile-header .profile-identity {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+.studio-profile-header .profile-identity > .button-link {
+  margin-top: 0;
+}
+.studio-profile-bio {
+  margin: 12px 0 0;
+  color: var(--fr-muted);
+  white-space: pre-wrap;
+}
+@container (max-width: 560px) {
+  .studio-profile-header .profile-identity {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .studio-profile-header .profile-identity > .button-link {
+    grid-column: 1 / -1;
+  }
+}
 .account-sprig,
 .account-sprig-secondary {
   position: absolute;

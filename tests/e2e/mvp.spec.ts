@@ -159,7 +159,7 @@ test('real client and studio manager complete a private shoot workflow', async (
     };
     await manager.getByLabel('Upload photo set', { exact: true }).setInputFiles(fixture);
     await expect(manager.getByRole('img', { name: 'proof.png', exact: true })).toBeVisible();
-    await manager.getByRole('button', { name: 'Send previews to the client', exact: true }).click();
+    await manager.getByRole('button', { name: 'Send previews', exact: true }).click();
     await client.reload();
     await client.getByRole('tab', { name: 'Photos & retouching', exact: true }).click();
     await client.getByRole('checkbox', { name: 'Selected: proof.png', exact: true }).check();

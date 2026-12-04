@@ -47,6 +47,19 @@ describe('media boundary', () => {
     expect(thumb.width).toBe(320);
     expect(thumb.height).toBe(160);
   });
+  it('reuses identical gallery bytes only within the same booking round', async () => {
+    const input = await sharp({
+      create: { width: 64, height: 64, channels: 3, background: 'white' },
+    })
+      .png()
+      .toBuffer();
+    vi.spyOn(media, 'put').mockResolvedValue();
+    const preview = (round: number) =>
+      media.upload('gallery-previews', `booking/round-${round}`, input, 'image/png');
+    const first = await preview(1);
+    expect((await preview(1)).storagePath).toBe(first.storagePath);
+    expect((await preview(2)).storagePath).not.toBe(first.storagePath);
+  });
   it('rejects MIME/bytes disagreement before upload', async () => {
     const input = await sharp({ create: { width: 1, height: 1, channels: 3, background: 'white' } })
       .png()

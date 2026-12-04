@@ -205,7 +205,16 @@ export async function submitSelection(
   );
   const terms = proofingTerms(b);
   const driveNames = input.drivePhotoNames ?? [];
-  const count = input.imageIds.length + driveNames.length;
+  const sources = input.driveSelections ?? [];
+  requireCondition(
+    !(sources.length && driveNames.length) &&
+      new Set(sources.map((s) => s.sourceId)).size === sources.length,
+    422,
+    'invalid_selection',
+  );
+  const count =
+    input.imageIds.length + driveNames.length + sources.reduce((sum, s) => sum + s.names.length, 0);
+  requireCondition(count <= 10000, 422, 'selection_quota');
   requireCondition(
     terms.mode === 'album' ||
       (terms.mode
@@ -219,11 +228,28 @@ export async function submitSelection(
     [g.id, input.imageIds],
   );
   requireCondition(images.length === input.imageIds.length, 422, 'invalid_selection');
+  const feedback = input.feedback ?? [];
+  const feedbackImageIds = [...new Set(feedback.map((item) => item.imageId))];
+  const feedbackImages = feedbackImageIds.length
+    ? await tx.rows<{ id: string }>(
+        'select id from gallery_images where gallery_id=$1 and id=any($2::uuid[])',
+        [g.id, feedbackImageIds],
+      )
+    : [];
+  requireCondition(
+    feedbackImages.length === feedbackImageIds.length &&
+      (terms.mode === 'album' ||
+        g.round > 1 ||
+        feedbackImageIds.every((id) => input.imageIds.includes(id))),
+    422,
+    'invalid_selection',
+  );
   const drive =
     driveNames.length || (terms.mode && g.round > 1)
       ? await tx.optional<{ url: string }>(
-          'select url from gallery_drive_sources where gallery_id=$1 and round=$2',
-          [g.id, g.round],
+          `select url from gallery_drive_sources where gallery_id=$1 and round=$2 and
+             ($3::boolean=false or (select count(*) from gallery_drive_sources where gallery_id=$1 and round=$2)=1) limit 1`,
+          [g.id, g.round, Boolean(driveNames.length)],
         )
       : undefined;
   if (driveNames.length) {
@@ -255,6 +281,19 @@ export async function submitSelection(
       'insert into gallery_selections(gallery_id,image_id,round,selected_by) values($1,$2,$3,$4)',
       [g.id, image.id, g.round, userId],
     );
+  for (const item of feedback)
+    await tx.execute(
+      'insert into photo_feedback(image_id,round,author_id,note,x,y) values($1,$2,$3,$4,$5,$6)',
+      [item.imageId, g.round, userId, item.note, item.x, item.y],
+    );
+  for (const source of sources) {
+    requireCondition(new Set(source.names).size === source.names.length, 422, 'invalid_selection');
+    const saved = await tx.optional(
+      'update gallery_drive_sources set selected_names=$4 where gallery_id=$1 and round=$2 and id=$3 returning id',
+      [g.id, g.round, source.sourceId, source.names],
+    );
+    requireCondition(saved, 422, 'invalid_selection');
+  }
   if (driveNames.length)
     await tx.execute(
       'update gallery_drive_sources set selected_names=$3 where gallery_id=$1 and round=$2',

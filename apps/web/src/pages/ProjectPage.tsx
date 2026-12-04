@@ -26,7 +26,7 @@ export function ProjectPage() {
   });
   if (!project.data) return <QueryState query={project} />;
   const p = project.data;
-  const isOwner = p.ownerId === session?.user.id;
+  const isOwner = p.canManageProject ?? p.ownerId === session?.user.id;
   const canAccessBooking = Boolean(p.bookingId && (p.canAccessBooking ?? isOwner));
   const tabs = (['details', 'photos', 'settings'] as const).filter(
     (key) => key === 'details' || (key === 'settings' ? isOwner : canAccessBooking),
@@ -41,13 +41,28 @@ export function ProjectPage() {
         action={
           canAccessBooking ? (
             <ProjectChatButton projectId={id} />
-          ) : isOwner && !p.bookingId ? (
+          ) : isOwner && !p.bookingId && !p.studioId ? (
             <Link className="button-link dark" to={`/explore?project=${id}`}>
               {t.project.findProvider}
             </Link>
           ) : undefined
         }
       />
+      <div className="row wrap">
+        <span>
+          {t.workspaceUi.projectOwner} · {p.studioName ?? t.messaging.personal}
+        </span>
+        {p.serviceStudioName && (
+          <span>
+            {t.workspaceUi.fulfilledBy} · {p.serviceStudioName}
+          </span>
+        )}
+        {p.groupId && (
+          <Link className="button-link" to={`/messages?conversation=${p.groupId}`}>
+            {t.workspaceUi.projectGroup}
+          </Link>
+        )}
+      </div>
       {tabs.length > 1 ? (
         <div className="tabs" role="tablist" aria-label={t.project.title}>
           {tabs.map((key) => (

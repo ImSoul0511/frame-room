@@ -225,7 +225,7 @@ export async function acceptBooking(
   tx: Transaction,
   id: string,
   actorId: string,
-  input: { version: number; briefId: string; photographerIds?: string[] },
+  input: { version: number; briefId: string; photographerIds?: string[]; resourceIds?: string[] },
 ) {
   const b = await booking(tx, id, true);
   await manageProvider(tx, b.photographerId, b.studioId);
@@ -257,8 +257,16 @@ export async function acceptBooking(
     version: assigned.version,
     to: 'confirmed',
     reason: '',
-    resourceIds: [],
+    resourceIds: input.resourceIds ?? [],
   });
+}
+
+async function reservedResources(tx: Transaction, id: string) {
+  const rows = await tx.rows<{ resourceId: string }>(
+    'select resource_id from booking_resources where booking_id=$1',
+    [id],
+  );
+  return rows.map((row) => row.resourceId);
 }
 
 export async function reschedule(
@@ -274,7 +282,7 @@ export async function reschedule(
     input.scheduledStart,
     input.scheduledEnd,
     input.assignedPhotographerId ?? null,
-    input.resourceIds,
+    input.resourceIds ?? (await reservedResources(tx, id)),
   ]);
 }
 
@@ -350,16 +358,13 @@ export async function assignPhotographer(
     input.photographerId,
   ]);
   if (replacement) {
-    const resources = await tx.rows<{ resourceId: string }>(
-      'select resource_id from booking_resources where booking_id=$1',
-      [id],
-    );
+    const resources = await reservedResources(tx, id);
     await tx.execute('select private.reserve_booking($1,$2,$3,$4,$5)', [
       id,
       b.scheduledStart,
       b.scheduledEnd,
       input.photographerId,
-      resources.map((resource) => resource.resourceId),
+      resources,
     ]);
   } else {
     const conflict = await tx.optional(
@@ -447,6 +452,30 @@ export async function availablePhotographers(
   );
 }
 
+export async function availableResources(tx: Transaction, id: string) {
+  const b = await booking(tx, id);
+  requireCondition(b.studioId, 422, 'invalid_assignment');
+  await manageProvider(tx, null, b.studioId);
+  const latest = await tx.optional<{ content: unknown }>(
+    'select content from brief_versions where booking_id=$1 order by version desc limit 1',
+    [id],
+  );
+  const scope = briefContentSchema.safeParse(latest?.content).data?.requirements;
+  return tx.rows(
+    `select r.id,r.name,r.type,not exists (
+       select 1 from schedule_entries e where e.resource_id=r.id and e.booking_id is distinct from $2::uuid
+         and e.during && tstzrange($3,$4,'[)')
+     ) as is_available from studio_resources r where r.studio_id=$1 and r.is_active
+       and r.deleted_at is null order by r.type,r.name,r.id`,
+    [
+      b.studioId,
+      id,
+      scope?.scheduledStart ?? b.scheduledStart,
+      scope?.scheduledEnd ?? b.scheduledEnd,
+    ],
+  );
+}
+
 export async function updateTeam(
   tx: Transaction,
   id: string,
@@ -494,18 +523,18 @@ export async function updateTeam(
     id,
     input.photographerIds,
   ]);
-  const primary = input.photographerIds[0];
+  const primary =
+    b.assignedPhotographerId && input.photographerIds.includes(b.assignedPhotographerId)
+      ? b.assignedPhotographerId
+      : input.photographerIds[0];
   if (!pending) {
-    const resources = await tx.rows<{ resourceId: string }>(
-      'select resource_id from booking_resources where booking_id=$1',
-      [id],
-    );
+    const resources = await reservedResources(tx, id);
     await tx.execute('select private.reserve_booking($1,$2,$3,$4,$5)', [
       id,
       b.scheduledStart,
       b.scheduledEnd,
       primary,
-      resources.map((item) => item.resourceId),
+      resources,
     ]);
   }
   const result = await tx.one<Booking>(
@@ -883,16 +912,13 @@ export async function approveBrief(
       if (b.status === 'pending') {
         await updatePendingSchedule(tx, bookingId, scope.scheduledStart, scope.scheduledEnd);
       } else {
-        const resources = await tx.rows<{ resourceId: string }>(
-          'select resource_id from booking_resources where booking_id=$1',
-          [bookingId],
-        );
+        const resources = await reservedResources(tx, bookingId);
         await tx.execute('select private.reserve_booking($1,$2,$3,$4,$5)', [
           bookingId,
           scope.scheduledStart,
           scope.scheduledEnd,
           b.assignedPhotographerId,
-          resources.map((item) => item.resourceId),
+          resources,
         ]);
       }
     }
@@ -933,6 +959,15 @@ export async function workspace(tx: Transaction, id: string, userId: string) {
   ]);
   return {
     booking: b,
+    studioName: b.studioId
+      ? (await tx.one<{ name: string }>('select name from studios where id=$1', [b.studioId])).name
+      : null,
+    photographers: await tx.rows(
+      `select p.id,p.display_name from photographers p where p.id=$2 or exists
+       (select 1 from booking_team t where t.booking_id=$1 and t.photographer_id=p.id)
+       order by p.display_name,p.id`,
+      [id, b.photographerId],
+    ),
     project: p,
     room: room ?? null,
     isProvider: isProvider.value,
@@ -990,7 +1025,7 @@ export async function workspace(tx: Transaction, id: string, userId: string) {
       : [],
     driveSources: gallery
       ? await tx.rows(
-          'select round,url,selected_names from gallery_drive_sources where gallery_id=$1 order by round',
+          'select id,round,url,label,selected_names from gallery_drive_sources where gallery_id=$1 order by round,id',
           [gallery.id],
         )
       : [],

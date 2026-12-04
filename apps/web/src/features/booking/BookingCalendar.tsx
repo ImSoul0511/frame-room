@@ -21,7 +21,7 @@ type Block = {
 };
 type CalendarBooking = Pick<
   Booking,
-  'id' | 'status' | 'serviceName' | 'clientName' | 'scheduledStart' | 'scheduledEnd'
+  'id' | 'status' | 'serviceName' | 'clientName' | 'scheduledStart' | 'scheduledEnd' | 'studioName'
 >;
 type CalendarProps =
   | { bookings: CalendarBooking[]; studioId?: never; readOnly?: never }
@@ -239,6 +239,7 @@ export function BookingCalendar({ bookings, studioId, readOnly = false }: Calend
                       tabIndex={isOptimisticId(booking.id) ? -1 : undefined}
                     >
                       <strong>{label}</strong>
+                      {!studioId && <span>{booking.studioName ?? t.messaging.personal}</span>}
                       <span>
                         {booking.clientName ? `${t.client}: ${booking.clientName}` : t.client}
                       </span>
