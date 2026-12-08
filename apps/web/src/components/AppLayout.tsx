@@ -3,6 +3,7 @@ import { Suspense, useEffect } from 'react';
 import { useAuth } from '../lib/auth';
 import { useStrings } from '../lib/i18n';
 import { LanguageSwitcher } from './LanguageSwitcher';
+import { ThemeSwitcher } from './ThemeSwitcher';
 import { UserSearch } from './UserSearch';
 import { NotificationBell } from './NotificationBell';
 import { AccountMenu } from './AccountMenu';
@@ -52,6 +53,7 @@ export function AppLayout() {
               </span>
             </Link>
             <div className="topbar-actions">
+              <ThemeSwitcher />
               <LanguageSwitcher compact />
               <UserSearch />
               <NotificationBell />

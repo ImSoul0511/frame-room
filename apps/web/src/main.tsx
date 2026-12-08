@@ -7,6 +7,7 @@ import './profiles.css';
 import './design.css';
 import './curation.css';
 import './site.css';
+import './theme.css';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

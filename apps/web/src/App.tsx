@@ -8,6 +8,7 @@ import { InternationalizationProvider } from '@astryxdesign/core/i18n';
 import vietnameseCatalog from '@astryxdesign/core/locales/vi-VN.generated.js';
 import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useLanguage, useStrings } from './lib/i18n';
+import { useTheme } from './lib/theme-store';
 import { AuthProvider, RequireAuth } from './lib/auth';
 import { AppLayout } from './components/AppLayout';
 import { ProfileLayout } from './components/ProfileLayout';
@@ -112,13 +113,14 @@ const BookingCompletionsPage = lazy(() =>
 export function App() {
   const t = useStrings();
   const { language } = useLanguage();
+  const { theme } = useTheme();
   return (
     <QueryClientProvider client={queryClient}>
       <InternationalizationProvider
         locale={language === 'vi' ? 'vi-VN' : 'en'}
         messages={{ 'vi-VN': vietnameseCatalog }}
       >
-        <Theme theme={neutralTheme} mode="light">
+        <Theme theme={neutralTheme} mode={theme}>
           <BrowserRouter>
             <AuthProvider>
               <Routes>
