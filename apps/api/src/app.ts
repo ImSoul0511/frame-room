@@ -8,6 +8,7 @@ import { registerErrorHandling } from './plugins/error-handler.js';
 import { OpenApiRegistry } from './plugins/openapi.js';
 import type { ApiDependencies, ApiModule } from './plugins/route.js';
 import { PgDatabase, type Database } from './repositories/database.js';
+import { assistantModule } from './routes/assistant.js';
 import { catalogModule } from './routes/catalog.js';
 import { businessModule } from './routes/business.js';
 import { profileModule } from './routes/profile.js';
@@ -81,6 +82,7 @@ export function buildApp(env: ApiEnv, options: BuildAppOptions = {}) {
   };
   for (const module of [
     systemModule,
+    assistantModule,
     profileModule,
     catalogModule,
     projectsModule,

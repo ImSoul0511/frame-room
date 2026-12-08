@@ -39,6 +39,8 @@ export const envSchema = z.object({
   AI_TEXT_MODEL: z.string().min(1).default('google/gemini-3.8-flash'),
   AI_IMAGE_MODEL: z.string().min(1).default('google/gemini-3.1-flash-image'),
   AI_MONTHLY_BUDGET_USD: z.coerce.number().positive().max(30).default(30),
+  GROQ_API_KEY: optionalString,
+  GROQ_MODEL: z.string().min(1).default('openai/gpt-oss-20b'),
 });
 export type ApiEnv = z.infer<typeof envSchema>;
 
