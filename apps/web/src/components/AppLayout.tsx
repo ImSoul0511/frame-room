@@ -10,6 +10,7 @@ import { AccountMenu } from './AccountMenu';
 import { PrimaryNavigation } from './PrimaryNavigation';
 import { ScrollHeader } from './ScrollHeader';
 import { ChatLauncher } from '../features/messaging/ChatLauncher';
+import { AssistantBubble } from '../features/assistant/AssistantBubble';
 import { DetailBack, PageFooter, ScrollToTop } from './PageNavigation';
 
 export function AppLayout() {
@@ -90,6 +91,7 @@ export function AppLayout() {
         {pathname !== '/messages' && (
           <>
             <ScrollToTop />
+            <AssistantBubble />
             <ChatLauncher key={session?.user.id ?? 'guest'} />
             <PageFooter />
           </>

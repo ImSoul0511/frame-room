@@ -16,6 +16,24 @@ export const vietnamese = {
     switchToLight: 'Chuyển sang chế độ sáng',
   },
   site: siteVietnamese,
+  helpAssistant: {
+    title: 'Trợ lý FrameRoom',
+    subtitle: 'Hỏi đáp về tính năng, đặt lịch và quy trình',
+    openLabel: 'Mở trợ lý FrameRoom',
+    closeLabel: 'Đóng trợ lý',
+    clearLabel: 'Cuộc trò chuyện mới',
+    placeholder: 'Hỏi về cách dùng FrameRoom…',
+    send: 'Gửi',
+    thinking: 'Đang tra cứu tài liệu…',
+    greeting:
+      'Xin chào! Mình có thể giải thích cách sử dụng FrameRoom dựa trên tài liệu hệ thống. Bạn hãy đặt câu hỏi hoặc chọn một chủ đề bên dưới nhé.',
+    sourcesLabel: 'Mở nhanh',
+    prompts: [
+      'Quy trình đặt lịch chụp trên FrameRoom thế nào?',
+      'Làm sao để tạo và quản lý Studio?',
+      'Hệ thống có những vai trò và phân quyền nào?',
+    ],
+  },
   curation: curationVietnamese,
   design: designVietnamese,
   workspaceUi: workspaceVietnamese,
@@ -633,6 +651,11 @@ export const vietnamese = {
     ai_budget_exhausted: 'Đã đạt giới hạn sử dụng AI trong tháng.',
     ai_daily_limit: 'Đã đạt giới hạn AI trong ngày.',
     ai_not_configured: 'AI tạm thời chưa sẵn sàng.',
+    assistant_not_configured:
+      'Trợ lý chưa được cấu hình. Hãy thêm GROQ_API_KEY vào file .env ở server API để bật.',
+    assistant_rate_limited: 'Trợ lý đang bận. Vui lòng thử lại sau vài giây.',
+    assistant_upstream_failed: 'Không thể kết nối tới dịch vụ trợ lý. Vui lòng thử lại.',
+    assistant_empty_response: 'Trợ lý chưa trả về nội dung. Vui lòng thử lại.',
     ai_generation_failed: 'AI chưa thể hoàn tất yêu cầu. Bạn có thể thử lại.',
     image_generation_uncertain:
       'Chưa xác định được kết quả tạo ảnh. Kiểm tra tiến trình trước khi thử lại.',

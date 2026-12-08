@@ -122,11 +122,11 @@
 .chat-window {
   position: fixed;
   z-index: 65;
-  inset: auto max(1rem, env(safe-area-inset-right)) max(5.6rem, env(safe-area-inset-bottom)) auto;
+  inset: auto max(1rem, env(safe-area-inset-right)) max(10rem, env(safe-area-inset-bottom)) auto;
   display: flex;
   flex-direction: column;
   width: min(24rem, calc(100vw - 2rem));
-  height: min(35rem, calc(100dvh - 7rem));
+  height: min(33rem, calc(100dvh - 11.5rem));
   overflow: hidden;
   border: 1px solid var(--fr-line);
   border-radius: 1rem;
@@ -231,5 +231,11 @@
   .app-layout-messages .messenger-layout {
     grid-template-columns: minmax(0, 1fr);
     border-radius: 0;
+  }
+  .chat-window {
+    inset: auto max(0.75rem, env(safe-area-inset-right)) max(8.5rem, env(safe-area-inset-bottom))
+      auto;
+    width: min(24rem, calc(100vw - 1.5rem));
+    height: min(31rem, calc(100dvh - 10rem));
   }
 }
