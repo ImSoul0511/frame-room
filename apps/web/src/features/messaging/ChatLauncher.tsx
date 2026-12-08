@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '../../lib/auth';
 import { useStrings } from '../../lib/i18n';
 import { Inbox } from './Inbox';
+import { AssistantThread } from '../assistant/AssistantThread';
 import { inboxUrl, useInbox, type InboxSelection } from './inbox-data';
 import { useMessageReadState } from './readState';
 
@@ -25,18 +26,12 @@ export function ChatLauncher() {
   };
   useEffect(() => {
     const start = (event: Event) => {
-      window.dispatchEvent(new CustomEvent('frameroom:close-assistant'));
       setSelection((event as CustomEvent<InboxSelection>).detail);
       setOpen(true);
       panel.current?.focus();
     };
-    const onClose = () => setOpen(false);
     window.addEventListener('frameroom:open-chat', start);
-    window.addEventListener('frameroom:close-chat', onClose);
-    return () => {
-      window.removeEventListener('frameroom:open-chat', start);
-      window.removeEventListener('frameroom:close-chat', onClose);
-    };
+    return () => window.removeEventListener('frameroom:open-chat', start);
   }, []);
   useEffect(() => {
     if (!open) return;
@@ -110,12 +105,15 @@ export function ChatLauncher() {
               onOpenProject={close}
             />
           ) : (
-            <div className="chat-signin">
-              <p>{t.messaging.signIn}</p>
-              <Link className="button-link dark" to="/auth?next=%2Fmessages" onClick={close}>
-                {t.login}
-              </Link>
-            </div>
+            <>
+              <div className="chat-guest-signin-bar">
+                <span>{t.messaging.signIn}</span>
+                <Link className="button-link dark" to="/auth?next=%2Fmessages" onClick={close}>
+                  {t.login}
+                </Link>
+              </div>
+              <AssistantThread onNavigate={close} />
+            </>
           )}
         </section>
       )}
@@ -126,11 +124,7 @@ export function ChatLauncher() {
         aria-expanded={open}
         aria-controls={open ? 'quick-chat' : undefined}
         aria-label={t.workspaceUi.messages}
-        onClick={() => {
-          const next = !open;
-          if (next) window.dispatchEvent(new CustomEvent('frameroom:close-assistant'));
-          setOpen(next);
-        }}
+        onClick={() => setOpen(!open)}
       >
         <svg
           width="24"
