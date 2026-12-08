@@ -316,6 +316,31 @@
   border-top-color: var(--fr-line);
 }
 
+/* Public profile tabs, tags, and default cover */
+:root[data-theme='dark'] .profile-tabs button {
+  color: #b8c3dc;
+}
+
+:root[data-theme='dark'] .profile-tabs button:hover,
+:root[data-theme='dark'] .profile-tabs button.active {
+  color: #ffffff;
+  border-bottom-color: var(--fr-accent);
+}
+
+:root[data-theme='dark'] .profile-tags > * {
+  background: var(--fr-lavender);
+  color: var(--fr-ink);
+  border-color: var(--fr-line);
+}
+
+:root[data-theme='dark'] .profile-cover-empty {
+  background: radial-gradient(ellipse at 30% 80%, #24364a, transparent 60%), #1f2538;
+}
+
+:root[data-theme='dark'] .profile-cover-empty > span[aria-hidden='true'] {
+  color: #9ba8c840;
+}
+
 :root[data-theme='dark'] .notice.error,
 :root[data-theme='dark'] .status-failed {
   background: #3a1f24;
