@@ -25,12 +25,18 @@ export function ChatLauncher() {
   };
   useEffect(() => {
     const start = (event: Event) => {
+      window.dispatchEvent(new CustomEvent('frameroom:close-assistant'));
       setSelection((event as CustomEvent<InboxSelection>).detail);
       setOpen(true);
       panel.current?.focus();
     };
+    const onClose = () => setOpen(false);
     window.addEventListener('frameroom:open-chat', start);
-    return () => window.removeEventListener('frameroom:open-chat', start);
+    window.addEventListener('frameroom:close-chat', onClose);
+    return () => {
+      window.removeEventListener('frameroom:open-chat', start);
+      window.removeEventListener('frameroom:close-chat', onClose);
+    };
   }, []);
   useEffect(() => {
     if (!open) return;
@@ -120,7 +126,11 @@ export function ChatLauncher() {
         aria-expanded={open}
         aria-controls={open ? 'quick-chat' : undefined}
         aria-label={t.workspaceUi.messages}
-        onClick={() => setOpen(!open)}
+        onClick={() => {
+          const next = !open;
+          if (next) window.dispatchEvent(new CustomEvent('frameroom:close-assistant'));
+          setOpen(next);
+        }}
       >
         <svg
           width="24"

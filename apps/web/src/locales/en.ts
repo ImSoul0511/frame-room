@@ -10,6 +10,24 @@ export const english = {
     dismiss: 'Dismiss',
   },
   site: siteEnglish,
+  helpAssistant: {
+    title: 'FrameRoom Assistant',
+    subtitle: 'Ask about features, booking, or workflows',
+    openLabel: 'Open FrameRoom Assistant',
+    closeLabel: 'Close assistant',
+    clearLabel: 'New conversation',
+    placeholder: 'Ask how FrameRoom works…',
+    send: 'Send',
+    thinking: 'Searching documentation…',
+    greeting:
+      'Hi! I can explain how FrameRoom works based on the system documentation. Ask me anything or pick a topic below.',
+    sourcesLabel: 'Quick links',
+    prompts: [
+      'How does the booking workflow work?',
+      'How do I create and manage a studio?',
+      'What roles and permissions exist?',
+    ],
+  },
   curation: curationEnglish,
   design: designEnglish,
   workspaceUi: workspaceEnglish,
@@ -635,6 +653,11 @@ export const english = {
     ai_budget_exhausted: 'The monthly AI usage limit has been reached.',
     ai_daily_limit: 'The daily AI usage limit has been reached.',
     ai_not_configured: 'AI is temporarily unavailable.',
+    assistant_not_configured:
+      'The help assistant is not configured yet. Add GROQ_API_KEY on the API server to enable it.',
+    assistant_rate_limited: 'The assistant is busy right now. Please try again in a few seconds.',
+    assistant_upstream_failed: 'Could not reach the assistant service. Please try again.',
+    assistant_empty_response: 'The assistant did not return a reply. Please try again.',
     ai_generation_failed: 'AI could not complete this request. You can try again.',
     image_generation_uncertain:
       'The image-generation outcome is unknown. Check progress before trying again.',
