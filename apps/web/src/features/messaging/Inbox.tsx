@@ -16,6 +16,7 @@ import {
   type InboxSelection,
   type useInbox,
 } from './inbox-data';
+import { AssistantAvatar, AssistantThread } from '../assistant/AssistantThread';
 import './messaging.css';
 
 const Thread = lazy(() =>
@@ -49,6 +50,8 @@ export function Inbox({
       : (selection.tab ?? 'personal');
   const work = tab === 'work';
   const [studioFilter, setStudioFilter] = useState('');
+  const [assistantOpen, setAssistantOpen] = useState(false);
+  const showingAssistant = assistantOpen && !active;
   const studios = useApi<Studio[]>('/v1/me/studios', Boolean(session && tab === 'studio'));
   const managed = (studios.data ?? []).filter((s) => s.role === 'manager');
   const scoped = useApi<Conversation[]>(
@@ -104,7 +107,7 @@ export function Inbox({
   if (!session) return null;
   return (
     <div
-      className={`messenger-layout ${active ? 'has-active-conversation' : ''} ${compact ? 'inbox-compact' : ''}`}
+      className={`messenger-layout ${active || showingAssistant ? 'has-active-conversation' : ''} ${compact ? 'inbox-compact' : ''}`}
     >
       <aside className="messenger-sidebar">
         {!compact && (
@@ -120,7 +123,10 @@ export function Inbox({
                 key={option}
                 type="button"
                 aria-pressed={tab === option}
-                onClick={() => onSelect({ tab: option })}
+                onClick={() => {
+                  setAssistantOpen(false);
+                  onSelect({ tab: option });
+                }}
               >
                 {tabs[option]}
               </button>
@@ -144,6 +150,23 @@ export function Inbox({
           </Select>
         )}
         {tab === 'studio' && studioFilter && <QueryState query={scoped} />}
+        <div className="assistant-pinned-section">
+          <button
+            type="button"
+            className={`messenger-conversation assistant-pinned-row ${showingAssistant ? 'is-selected' : ''}`}
+            aria-current={showingAssistant ? 'page' : undefined}
+            onClick={() => {
+              setAssistantOpen(true);
+              onSelect({ tab });
+            }}
+          >
+            <AssistantAvatar />
+            <span className="messenger-conversation-name">
+              {t.helpAssistant.title}
+              <small>{t.helpAssistant.subtitle}</small>
+            </span>
+          </button>
+        </div>
         <nav className="messenger-conversations" aria-label={t.messaging.conversations}>
           {list.isPending || list.error ? <QueryState query={list} /> : null}
           {work && (projects.isPending || projects.error) ? <QueryState query={projects} /> : null}
@@ -174,9 +197,10 @@ export function Inbox({
                         if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
                           return;
                         event.preventDefault();
+                        setAssistantOpen(false);
                         onSelect(next);
                       }
-                    : undefined
+                    : () => setAssistantOpen(false)
                 }
               >
                 <UserAvatar
@@ -226,7 +250,12 @@ export function Inbox({
             ))}
         </nav>
       </aside>
-      {active ? (
+      {showingAssistant ? (
+        <AssistantThread
+          onBack={compact ? () => setAssistantOpen(false) : undefined}
+          onNavigate={onOpenProject}
+        />
+      ) : active ? (
         <Suspense fallback={<p role="status">{t.pending}</p>}>
           <Thread
             key={active.id}
