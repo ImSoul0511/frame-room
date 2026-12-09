@@ -356,15 +356,34 @@
 
 /* Messaging inbox and quick-chat window */
 :root[data-theme='dark']
-  :is(.chat-window, .messenger-sidebar, .messenger-thread-header, .messenger-composer) {
+  :is(
+    .chat-window,
+    .messenger-layout,
+    .messenger-sidebar,
+    .messenger-thread-header,
+    .messenger-composer
+  ) {
   background: var(--fr-paper);
   color: var(--fr-ink);
   border-color: var(--fr-line);
 }
 
-:root[data-theme='dark'] :is(.messenger-home, .messenger-thread) {
+:root[data-theme='dark'] :is(.messenger-home, .messenger-thread, .messenger-empty-selection) {
   background: var(--fr-soft);
   color: var(--fr-ink);
+}
+
+:root[data-theme='dark'] .messenger-empty-selection p {
+  color: var(--fr-muted);
+}
+
+:root[data-theme='dark'] .inbox-filters button {
+  color: #b8c3dc;
+}
+
+:root[data-theme='dark'] .inbox-filters button[aria-pressed='true'] {
+  background: #2f3b57;
+  color: #ffffff;
 }
 
 :root[data-theme='dark']
