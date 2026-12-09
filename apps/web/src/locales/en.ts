@@ -9,6 +9,12 @@ export const english = {
     failed: 'Could not save. The unsaved change was rolled back.',
     dismiss: 'Dismiss',
   },
+  theme: {
+    light: 'Light mode',
+    dark: 'Dark mode',
+    switchToDark: 'Switch to dark mode',
+    switchToLight: 'Switch to light mode',
+  },
   site: siteEnglish,
   helpAssistant: {
     title: 'FrameRoom Assistant',
