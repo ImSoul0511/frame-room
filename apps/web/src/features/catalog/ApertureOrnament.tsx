@@ -26,13 +26,13 @@ export function ApertureOrnament() {
       <g filter={`url(#${id}-wash)`} opacity=".32">
         <path
           d="M657 74Q718 87 753 155T806 275Q849 336 810 410Q840 449 805 506L748 537L661 120Z"
-          fill="#beb4d5"
+          fill="var(--lens-violet)"
         />
         <path
           d="M711 582Q789 595 764 665Q748 706 698 732Q681 780 614 768Q557 829 492 797L507 744L711 582Z"
-          fill="#bdced3"
+          fill="var(--lens-sage)"
         />
-        <path d="M487 21Q528-12 570 22Q625 6 649 54L608 98L487 21Z" fill="#d2c7e1" />
+        <path d="M487 21Q528-12 570 22Q625 6 649 54L608 98L487 21Z" fill="var(--lens-blue)" />
       </g>
       <g transform="translate(580 -72) rotate(15 82 160) scale(.95)">
         <BotanicalSpray />
@@ -42,7 +42,7 @@ export function ApertureOrnament() {
       </g>
       <g
         className="aperture-turn-arrows"
-        stroke="#667462"
+        stroke="var(--lens-edge)"
         strokeWidth="1.8"
         strokeLinecap="round"
         strokeLinejoin="round"
@@ -53,14 +53,9 @@ export function ApertureOrnament() {
       <path
         d="m782 390 3 7 8 1-6 5 2 8-7-4-7 4 2-8-6-5 8-1Z"
         fill="#d4b573"
-        stroke="#fdfaf3"
+        stroke="var(--lens-glint)"
         strokeWidth="1"
       />
-      <g fill="#b5adca" opacity=".55">
-        <path d="M577 4Q594-7 599 10Q593 23 580 16Z" />
-        <path d="M764 166Q779 158 780 173Q772 186 765 177Z" />
-        <path d="M777 194Q784 190 787 200Q781 208 777 202Z" />
-      </g>
     </svg>
   );
 }

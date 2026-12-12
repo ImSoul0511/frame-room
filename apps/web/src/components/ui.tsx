@@ -14,7 +14,9 @@ import { TextArea } from '@astryxdesign/core/TextArea';
 import { Selector } from '@astryxdesign/core/Selector';
 import { genres } from '@frameroom/shared';
 import { useStrings } from '../lib/i18n';
+import { isUnauthorized } from '../lib/api';
 import { Botanical } from './Botanical';
+import { SessionExpired } from './SessionExpired';
 import { ModalSubmissionContext } from '../lib/modal-submission';
 
 export function PageHeading({
@@ -139,6 +141,7 @@ export function Area({
 }
 export function Select({
   label,
+  hideLabel = false,
   value,
   onChange,
   children,
@@ -146,6 +149,7 @@ export function Select({
   error,
 }: {
   label: string;
+  hideLabel?: boolean;
   value: string;
   onChange: (v: string) => void;
   children: ReactNode;
@@ -180,6 +184,7 @@ export function Select({
       <Selector
         ref={trigger}
         label={label}
+        isLabelHidden={hideLabel}
         placement="below"
         options={options}
         value={value}
@@ -328,6 +333,7 @@ export function GenreSelect({
 }
 export function Feedback({ error, success }: { error?: Error | null; success?: string | null }) {
   const t = useStrings();
+  if (isUnauthorized(error)) return <SessionExpired />;
   if (error)
     return (
       <div role="alert" className="notice error">
@@ -352,6 +358,7 @@ export function QueryState({
   emptyMessage?: string;
 }) {
   const t = useStrings();
+  if (isUnauthorized(query.error)) return <SessionExpired />;
   if (query.isPending)
     return (
       <div className="loading" role="status">

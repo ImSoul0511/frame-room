@@ -2,59 +2,18 @@ import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 
 import { Link } from 'react-router-dom';
 import { api, RequestError } from '../../lib/api';
 import { useLanguage, useStrings } from '../../lib/i18n';
+import { isTextComposition } from '../../lib/text-composition';
+import {
+  updateAssistantHistory,
+  useAssistantHistory,
+  type AssistantSource,
+} from './assistant-history';
 import './assistant.css';
-
-interface AssistantSource {
-  title: string;
-  source: string;
-  routes: string[];
-}
 
 interface AssistantChatResponse {
   reply: string;
   sources: AssistantSource[];
   model: string;
-}
-
-interface BubbleMessage {
-  id: string;
-  role: 'user' | 'assistant' | 'error';
-  content: string;
-  sources?: AssistantSource[];
-}
-
-const ASSISTANT_STORAGE_KEY = 'frameroom.assistant.messages';
-
-function loadSavedMessages(): BubbleMessage[] {
-  try {
-    const raw = window.sessionStorage.getItem(ASSISTANT_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
-      (item): item is BubbleMessage =>
-        Boolean(item) &&
-        typeof item === 'object' &&
-        typeof (item as BubbleMessage).id === 'string' &&
-        ((item as BubbleMessage).role === 'user' || (item as BubbleMessage).role === 'assistant') &&
-        typeof (item as BubbleMessage).content === 'string',
-    );
-  } catch {
-    return [];
-  }
-}
-
-function saveMessages(messages: BubbleMessage[]) {
-  try {
-    const persistable = messages.filter((item) => item.role !== 'error').slice(-40);
-    if (persistable.length === 0) {
-      window.sessionStorage.removeItem(ASSISTANT_STORAGE_KEY);
-    } else {
-      window.sessionStorage.setItem(ASSISTANT_STORAGE_KEY, JSON.stringify(persistable));
-    }
-  } catch {
-    /* Session storage may be unavailable. */
-  }
 }
 
 const ROUTE_LABELS: Record<string, { en: string; vi: string }> = {
@@ -132,22 +91,10 @@ function cleanReplyText(text: string, language: 'en' | 'vi'): string {
   return cleaned.trim();
 }
 
-export function AssistantAvatar({ className = '' }: { className?: string }) {
+export function AssistantAvatar() {
   return (
-    <span className={`assistant-avatar-badge ${className}`} aria-hidden="true">
-      <svg
-        width="18"
-        height="18"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      >
-        <path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9L12 3Z" />
-        <path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15Z" />
-      </svg>
+    <span className="assistant-avatar-badge" aria-hidden="true">
+      F
     </span>
   );
 }
@@ -162,20 +109,9 @@ export function AssistantThread({
   const t = useStrings();
   const { language } = useLanguage();
   const [input, setInput] = useState('');
-  const [pending, setPending] = useState(false);
-  const [messages, setMessages] = useState<BubbleMessage[]>(() => loadSavedMessages());
+  const { messages, pending } = useAssistantHistory();
 
   const scrollEndRef = useRef<HTMLDivElement>(null);
-  const nextIdRef = useRef(messages.length);
-  const nextId = (prefix: string) => {
-    nextIdRef.current += 1;
-    return `${prefix}-${nextIdRef.current}`;
-  };
-
-  useEffect(() => {
-    saveMessages(messages);
-  }, [messages]);
-
   useEffect(() => {
     scrollEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [messages, pending]);
@@ -185,21 +121,16 @@ export function AssistantThread({
     if (!text || pending) return;
 
     const history = messages
-      .filter(
-        (item): item is BubbleMessage & { role: 'user' | 'assistant' } => item.role !== 'error',
-      )
+      .filter((item) => item.role !== 'error')
       .slice(-6)
       .map((item) => ({ role: item.role, content: item.content }));
 
-    const userMsg: BubbleMessage = {
-      id: nextId('user'),
-      role: 'user',
-      content: text,
-    };
-
-    setMessages((prev) => [...prev, userMsg]);
+    const id = crypto.randomUUID();
+    updateAssistantHistory((current) => ({
+      messages: [...current.messages, { id, role: 'user', content: text, sentAt: Date.now() }],
+      pending: true,
+    }));
     setInput('');
-    setPending(true);
 
     try {
       const result = await api<AssistantChatResponse>('/v1/assistant/chat', {
@@ -210,27 +141,29 @@ export function AssistantThread({
           history,
         }),
       });
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: nextId('bot'),
-          role: 'assistant',
-          content: result.reply,
-          sources: result.sources,
-        },
-      ]);
+      updateAssistantHistory((current) => ({
+        pending: false,
+        messages: current.messages.some((item) => item.id === id)
+          ? [
+              ...current.messages,
+              {
+                id: crypto.randomUUID(),
+                role: 'assistant',
+                content: result.reply,
+                sources: result.sources,
+                sentAt: Date.now(),
+              },
+            ]
+          : current.messages,
+      }));
     } catch (error) {
       const message = error instanceof RequestError ? error.message : t.errors.generic;
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: nextId('err'),
-          role: 'error',
-          content: message,
-        },
-      ]);
-    } finally {
-      setPending(false);
+      updateAssistantHistory((current) => ({
+        pending: false,
+        messages: current.messages.some((item) => item.id === id)
+          ? [...current.messages, { id: crypto.randomUUID(), role: 'error', content: message }]
+          : current.messages,
+      }));
     }
   };
 
@@ -240,7 +173,7 @@ export function AssistantThread({
   };
 
   const handleTextareaKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key === 'Enter' && !event.shiftKey) {
+    if (event.key === 'Enter' && !event.shiftKey && !isTextComposition(event.nativeEvent)) {
       event.preventDefault();
       void sendQuestion(input);
     }
@@ -281,7 +214,7 @@ export function AssistantThread({
           <button
             type="button"
             className="assistant-reset-btn"
-            onClick={() => setMessages([])}
+            onClick={() => updateAssistantHistory((current) => ({ ...current, messages: [] }))}
             aria-label={t.helpAssistant.clearLabel}
             title={t.helpAssistant.clearLabel}
           >

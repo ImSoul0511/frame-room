@@ -1,4 +1,8 @@
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import {
+  createClient,
+  isAuthRetryableFetchError,
+  type SupabaseClient,
+} from '@supabase/supabase-js';
 
 import type { ApiEnv } from '../config/env.js';
 import { ApiError, requireCondition } from './errors.js';
@@ -33,6 +37,8 @@ export function createAuthenticator(env: ApiEnv): Authenticate {
     if (!client) throw new ApiError(503, 'SERVICE_UNAVAILABLE', 'auth_not_configured');
     const token = authorization.slice(BEARER_PREFIX.length).trim();
     const { data, error } = await client.auth.getUser(token);
+    if (isAuthRetryableFetchError(error) || error?.status === 429 || (error?.status ?? 0) >= 500)
+      throw new ApiError(503, 'SERVICE_UNAVAILABLE', 'auth_service_unavailable');
     if (error || !data.user) throw new ApiError(401, 'UNAUTHORIZED', 'invalid_session');
     return { id: data.user.id, isVerified: Boolean(data.user.email_confirmed_at) };
   };

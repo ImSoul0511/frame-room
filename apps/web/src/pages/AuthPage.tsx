@@ -6,7 +6,7 @@ import {
   photographerInputSchema,
   type OwnPhotographer,
 } from '@frameroom/shared';
-import { supabase, post, api, RequestError } from '../lib/api';
+import { supabase, post, api, isUnauthorized, RequestError } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { useTask } from '../lib/hooks';
 import { Action, Area, Field, Feedback, Form, Select } from '../components/ui';
@@ -26,6 +26,7 @@ export function AuthPage({
   const [params, setParams] = useSearchParams();
   const mode =
     params.get('mode') === 'signup' ? 'signup' : params.get('mode') === 'reset' ? 'reset' : 'login';
+  const reauth = !recovery && !callback && mode === 'login' && params.get('reauth') === '1';
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
@@ -60,6 +61,13 @@ export function AuthPage({
       const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
       if (error) throw new RequestError(400, authErrorReason(error.code));
       setPassword('');
+      if (reauth) {
+        await queryClient.invalidateQueries({
+          predicate: (query) =>
+            query.queryKey[0] === 'profile' || isUnauthorized(query.state.error),
+        });
+        navigate(next, { replace: true });
+      }
     } else if (mode === 'signup') {
       const profile = profileInputSchema.safeParse({ displayName: name, userName: username });
       if (!profile.success) throw new RequestError(400, 'invalid_input');
@@ -117,7 +125,7 @@ export function AuthPage({
     setConfirmation('');
   };
   const profileMissing = auth.onboardingRequired;
-  if (!recovery && auth.session && !auth.loading && !auth.profileLoading) {
+  if (!reauth && !recovery && auth.session && !auth.loading && !auth.profileLoading) {
     if (profileMissing) return <Navigate to={onboarding} replace />;
     if (auth.profile && mode !== 'reset') return <Navigate to={next} replace />;
   }
@@ -127,7 +135,7 @@ export function AuthPage({
         {t.pending}
       </p>
     );
-  if (!recovery && auth.session && auth.profileError && !profileMissing)
+  if (!reauth && !recovery && auth.session && auth.profileError && !profileMissing)
     return (
       <section className="narrow-page">
         <h1>{t.discovery.welcome}</h1>

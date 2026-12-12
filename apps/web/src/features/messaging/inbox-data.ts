@@ -1,3 +1,4 @@
+import type { QueryClient } from '@tanstack/react-query';
 import { useApi } from '../../lib/hooks';
 import type { Conversation } from './types';
 
@@ -28,6 +29,18 @@ export const projectMessagesUrl = (projectId: string) => `/messages?project=${pr
 
 export function useTeamConversations(enabled = true) {
   return useApi<Conversation[]>('/v1/team-conversations', enabled, 15000);
+}
+
+export function refreshInbox(client: QueryClient, userId: string) {
+  return client.invalidateQueries({
+    predicate: ({ queryKey: [kind, user, path] }) =>
+      kind === 'api' &&
+      user === userId &&
+      typeof path === 'string' &&
+      ['/v1/conversations', '/v1/project-conversations', '/v1/team-conversations'].includes(
+        path.split('?')[0],
+      ),
+  });
 }
 
 export function useInbox(enabled: boolean, selection: InboxSelection = {}) {

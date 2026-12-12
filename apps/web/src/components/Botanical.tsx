@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import { FLOWER_PETALS as PETALS, PIGMENT_PATCHES } from './botanical-art';
+import { FLOWER_PETALS as PETALS } from './botanical-art';
 export { LeafBranch } from './LeafBranch';
 
 function FlowerHead({ paint, texture, leaf }: { paint: string; texture: string; leaf: string }) {
@@ -16,10 +16,11 @@ function FlowerHead({ paint, texture, leaf }: { paint: string; texture: string; 
           style={{ animationDelay: `${index * -0.32}s` }}
           key={petal.layer}
         >
-          <g filter={`url(#${texture})`}>
-            <path d={petal.shape} fill={`url(#${paint}-${petal.layer})`} fillOpacity=".98" />
-            <path d={petal.shape} fill={`url(#${paint}-pigment)`} />
-          </g>
+          <path
+            d={petal.shape}
+            fill={`url(#${paint}-${petal.layer})`}
+            filter={`url(#${texture})`}
+          />
           <path
             d={'outline' in petal ? petal.outline : petal.shape}
             transform={`rotate(${petal.offset})`}
@@ -97,41 +98,20 @@ export function Botanical({
               x2="85%"
               y2="100%"
             >
-              <stop stopColor={petal[palette].color} stopOpacity={petal[palette].opacity} />
+              <stop stopColor={palette === 'blue' ? '#d3d9e7' : '#ded1e1'} stopOpacity=".68" />
+              <stop
+                offset=".52"
+                stopColor={petal[palette].color}
+                stopOpacity={petal[palette].opacity}
+              />
               <stop
                 offset="1"
-                stopColor={petal[palette].color}
-                stopOpacity={petal[palette].opacity - 0.04}
+                stopColor={palette === 'blue' ? '#586785' : '#7b7398'}
+                stopOpacity=".86"
               />
             </linearGradient>
           )),
         )}
-        {(['blue', 'violet'] as const).map((palette) => (
-          <pattern
-            key={palette}
-            id={`${palette === 'blue' ? blue : violet}-pigment`}
-            width="96"
-            height="84"
-            patternUnits="userSpaceOnUse"
-          >
-            {PIGMENT_PATCHES.map((patch) => (
-              <path
-                key={patch.shape}
-                d={patch.shape}
-                opacity={patch.opacity}
-                fill={
-                  patch.ink === 'paper'
-                    ? '#fcf9f2'
-                    : patch.ink === 'sage'
-                      ? '#b4c8c5'
-                      : palette === 'blue'
-                        ? '#54658c'
-                        : '#8d83aa'
-                }
-              />
-            ))}
-          </pattern>
-        ))}
         <linearGradient id={leaf} x1="0%" y1="0%" x2="100%" y2="100%">
           <stop stopColor="#b4c8c5" stopOpacity=".35" />
           <stop offset=".45" stopColor="#b4c8c5" stopOpacity=".85" />
@@ -243,14 +223,6 @@ export function WatercolorWash() {
           fill="#a9a0c8"
           opacity=".34"
         />
-        <g fill="#a9a0c8" opacity=".28">
-          <circle cx="878" cy="68" r="7" />
-          <circle cx="915" cy="104" r="4" />
-          <circle cx="842" cy="122" r="3" />
-          <circle cx="934" cy="64" r="3" />
-          <circle cx="225" cy="185" r="4" />
-          <circle cx="249" cy="221" r="3" />
-        </g>
       </g>
     </svg>
   );

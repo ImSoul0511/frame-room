@@ -313,7 +313,11 @@ function DiscoverySearch() {
           {mode === 'photographers' ? (
             <div className="directory-grid">
               {people.map((provider) => (
-                <ProviderCard key={`${provider.type}:${provider.id}`} provider={provider} />
+                <ProviderCard
+                  key={`${provider.type}:${provider.id}`}
+                  provider={provider}
+                  inlineProfile
+                />
               ))}
             </div>
           ) : (

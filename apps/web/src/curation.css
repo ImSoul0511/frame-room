@@ -420,6 +420,14 @@
   align-items: center;
 }
 .aperture-clip {
+  --lens-blue: #95a9c0;
+  --lens-sage: #bfd3cc;
+  --lens-violet: #b6a9c9;
+  --lens-rim-light: #e0dbea;
+  --lens-rim-shadow: #b6b0c6;
+  --lens-edge: #62627a;
+  --lens-glint: #f3edf4;
+  --lens-label: #30374e;
   --aperture-diameter: clamp(460px, 44vw, 680px);
   position: absolute;
   width: var(--aperture-diameter);
@@ -427,6 +435,16 @@
   left: calc(var(--aperture-diameter) * -0.5 - 48px);
   top: 50%;
   transform: translateY(-50%);
+}
+:root[data-theme='dark'] .aperture-clip {
+  --lens-blue: #37495e;
+  --lens-sage: #405854;
+  --lens-violet: #4a405b;
+  --lens-rim-light: #505568;
+  --lens-rim-shadow: #303548;
+  --lens-edge: #71788d;
+  --lens-glint: #747b90;
+  --lens-label: #e0e4ed;
 }
 .aperture-ornament {
   position: absolute;
@@ -1192,6 +1210,19 @@
 .directory-card-footer strong {
   font-weight: 500;
   color: var(--fr-ink);
+}
+.directory-card-footer-inline {
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0;
+}
+.directory-card-footer-inline > * {
+  white-space: nowrap;
+}
+.directory-card-footer-inline > a {
+  margin-inline-start: auto;
+  font-size: inherit;
 }
 .directory-studios .directory-grid {
   grid-template-columns: minmax(0, 1fr);

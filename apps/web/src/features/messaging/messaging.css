@@ -25,10 +25,66 @@
   font-weight: 600;
   overflow-wrap: anywhere;
 }
+.messenger-image {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  width: 17rem;
+  max-width: 100%;
+  aspect-ratio: 4 / 3;
+  place-items: center;
+  margin-top: 0.25rem;
+  border-radius: 0.5rem;
+  background: rgb(0 0 0 / 5%);
+}
+.messenger-image:has(> button:not([hidden])) {
+  aspect-ratio: auto;
+}
+.messenger-image > button {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  cursor: zoom-in;
+}
+.messenger-image > button[hidden] {
+  display: none;
+}
+.messenger-image > [role='status'],
+.messenger-image-feedback {
+  padding: 0.5rem;
+  text-align: center;
+  font-size: 0.8rem;
+}
+.messenger-image-feedback .text-button {
+  color: inherit;
+  text-decoration: underline;
+}
+.messenger-image > button > img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 17rem;
+  border-radius: inherit;
+  object-fit: contain;
+}
+.modal:has(> .messenger-image-full) {
+  max-width: 920px;
+}
+.modal > .messenger-image-full {
+  display: block;
+  width: 100%;
+  height: min(70dvh, 700px);
+  object-fit: contain;
+}
 .inbox-filters {
   display: flex;
   gap: 0.25rem;
   padding: 0.5rem;
+}
+.inbox-studio-filter {
+  padding-inline: 0.5rem;
 }
 .inbox-filters button {
   flex: 1;

@@ -69,32 +69,3 @@ export const FLOWER_PETALS = [
     violet: { color: '#8d83aa', opacity: 0.86 },
   },
 ] as const;
-
-export const PIGMENT_PATCHES = [
-  {
-    shape: 'M-4 6Q6 7 12 0Q18 3 24 8L22 18Q32 18 34 23Q30 29 27 35L13 30Q4 32 3 37Q-3 28-6 22Z',
-    ink: 'dark',
-    opacity: 0.07,
-  },
-  {
-    shape: 'M37 2Q45 1 52-5Q64-1 66 5L59 14Q67 16 70 24Q63 25 57 32L43 25Q33 24 32 14Z',
-    ink: 'paper',
-    opacity: 0.08,
-  },
-  {
-    shape: 'M74 13Q83 13 91 5Q103 8 103 18Q99 25 97 35L83 32Q79 34 75 43Q64 39 66 30Z',
-    ink: 'sage',
-    opacity: 0.075,
-  },
-  {
-    shape: 'M19 43Q25 41 32 36Q45 39 44 47Q39 54 41 63L29 70Q23 62 15 61Q6 57 7 49Z',
-    ink: 'paper',
-    opacity: 0.08,
-  },
-  {
-    shape: 'M50 43Q59 47 68 39Q79 41 78 51L69 64Q80 65 82 73Q71 78 65 87L48 75Q41 70 40 59Z',
-    ink: 'dark',
-    opacity: 0.065,
-  },
-  { shape: 'M-5 70Q2 72 9 65Q24 65 22 78L17 91Q8 88 1 95Q-9 93-9 83Z', ink: 'sage', opacity: 0.06 },
-] as const;

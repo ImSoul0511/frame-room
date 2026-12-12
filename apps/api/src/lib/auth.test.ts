@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { envSchema } from '../config/env.js';
 import { authenticateVerified, createAuthenticator } from './auth.js';
@@ -19,6 +19,27 @@ describe('createAuthenticator', () => {
       status: 503,
       reason: 'auth_not_configured',
     });
+  });
+
+  it.each([429, 503])('reports an upstream Auth %i as service unavailable', async (status) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => Response.json({ message: 'Unavailable' }, { status })),
+    );
+    try {
+      const authenticate = createAuthenticator(
+        envSchema.parse({
+          SUPABASE_URL: 'https://auth.example.test',
+          SUPABASE_ANON_KEY: 'fixture',
+        }),
+      );
+      await expect(authenticate('Bearer token')).rejects.toMatchObject({
+        status: 503,
+        reason: 'auth_service_unavailable',
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

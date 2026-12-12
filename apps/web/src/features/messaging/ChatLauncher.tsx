@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
+import { SessionExpired } from '../../components/SessionExpired';
+import { isUnauthorized } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { useStrings } from '../../lib/i18n';
+import { isTextComposition } from '../../lib/text-composition';
 import { Inbox } from './Inbox';
 import { AssistantThread } from '../assistant/AssistantThread';
 import { inboxUrl, useInbox, type InboxSelection } from './inbox-data';
@@ -9,6 +12,8 @@ import { useMessageReadState } from './readState';
 
 export function ChatLauncher() {
   const t = useStrings();
+  const { pathname, search } = useLocation();
+  const signingInAgain = pathname === '/auth' && new URLSearchParams(search).get('reauth') === '1';
   const { session, profile, profileError, onboardingRequired } = useAuth();
   const ready = Boolean(session && profile && !profileError && !onboardingRequired);
   const seen = useMessageReadState(session?.user.id);
@@ -34,14 +39,20 @@ export function ChatLauncher() {
     return () => window.removeEventListener('frameroom:open-chat', start);
   }, []);
   useEffect(() => {
-    if (!open) return;
+    if (!open || signingInAgain) return;
     panel.current?.focus();
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !panel.current?.querySelector('dialog:modal')) close();
+      if (
+        event.key === 'Escape' &&
+        !isTextComposition(event) &&
+        !panel.current?.querySelector('dialog:modal')
+      )
+        close();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open]);
+  }, [open, signingInAgain]);
+  if (signingInAgain) return null;
   return (
     <>
       {open && (
@@ -104,6 +115,8 @@ export function ChatLauncher() {
               onSelect={setSelection}
               onOpenProject={close}
             />
+          ) : isUnauthorized(profileError) ? (
+            <SessionExpired />
           ) : (
             <>
               <div className="chat-guest-signin-bar">

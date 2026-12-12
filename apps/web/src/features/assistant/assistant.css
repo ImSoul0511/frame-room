@@ -4,10 +4,11 @@
   width: 2.35rem;
   height: 2.35rem;
   flex-shrink: 0;
-  border-radius: 50%;
-  background: linear-gradient(135deg, #455675 0%, #7f6fb5 100%);
-  color: #fff;
-  box-shadow: 0 3px 10px #5c519438;
+  border-radius: 0.7rem;
+  background: var(--fr-lavender);
+  color: var(--fr-ink);
+  font-size: 1.1rem;
+  font-weight: 750;
 }
 
 .chat-window .assistant-avatar-badge {
@@ -15,44 +16,47 @@
   height: 2rem;
 }
 
-.assistant-pinned-section {
-  flex-shrink: 0;
-  padding: 0.45rem 0.55rem 0.55rem;
-  border-bottom: 1px solid var(--fr-line, #dcd6ca);
-}
-
-.assistant-pinned-row {
+.assistant-list-row {
   width: 100%;
-  border: 1px solid #d4cbe8;
-  border-radius: 0.75rem;
-  background: linear-gradient(90deg, #e7def9 0%, #dde6f8 100%);
+  border: 0;
+  background: linear-gradient(
+    105deg,
+    color-mix(in srgb, var(--fr-lavender) 45%, transparent),
+    transparent
+  );
   text-align: left;
   cursor: pointer;
 }
 
-.assistant-pinned-row:hover {
-  background: linear-gradient(90deg, #dcd0f7 0%, #d0ddf6 100%);
+.messenger-conversation.assistant-list-row:is(:hover, .is-selected),
+:root[data-theme='dark'] .messenger-conversation.assistant-list-row:is(:hover, .is-selected) {
+  background: linear-gradient(
+    105deg,
+    color-mix(in srgb, var(--fr-lavender) 75%, transparent),
+    transparent
+  );
 }
 
-.assistant-thread {
+.messenger-thread.assistant-thread {
   display: flex;
   flex-direction: column;
   flex: 1;
   min-height: 0;
   min-width: 0;
-  background:
-    radial-gradient(circle at 86% 12%, #d5c7f7 0%, transparent 50%),
-    radial-gradient(circle at 12% 84%, #cadcf8 0%, transparent 52%),
-    linear-gradient(180deg, #ece6fa 0%, #e4ecfa 100%);
+  background: linear-gradient(
+    165deg,
+    color-mix(in srgb, var(--fr-lavender) 20%, var(--fr-paper)),
+    var(--fr-paper)
+  );
 }
 
-.assistant-thread-header {
+.messenger-thread-header.assistant-thread-header {
   display: flex;
   align-items: center;
   gap: 0.6rem;
   padding: 0.6rem 0.85rem;
-  border-bottom: 1px solid #d2c9e6;
-  background: linear-gradient(90deg, #e8e0f8 0%, #dfe8f9 100%);
+  border-bottom: 1px solid var(--fr-line);
+  background: color-mix(in srgb, var(--fr-lavender) 25%, var(--fr-paper));
 }
 
 .assistant-thread-heading {

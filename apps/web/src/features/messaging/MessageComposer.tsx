@@ -1,7 +1,9 @@
 import { TextArea } from '@astryxdesign/core/TextArea';
 import type { ReactNode } from 'react';
 import { Action, Feedback, FilePicker } from '../../components/ui';
+import { isUnauthorized } from '../../lib/api';
 import { useStrings } from '../../lib/i18n';
+import { isTextComposition } from '../../lib/text-composition';
 
 export function MessageComposer({
   senderLabel,
@@ -10,6 +12,7 @@ export function MessageComposer({
   isSending,
   isUploading,
   error,
+  uploadError,
   quickAction,
   onTextChange,
   onRemoveAttachment,
@@ -22,6 +25,7 @@ export function MessageComposer({
   isSending: boolean;
   isUploading: boolean;
   error: Error | null;
+  uploadError: Error | null;
   quickAction?: ReactNode;
   onTextChange: (value: string) => void;
   onRemoveAttachment: () => void;
@@ -41,7 +45,7 @@ export function MessageComposer({
           event.target instanceof HTMLTextAreaElement &&
           event.key === 'Enter' &&
           !event.shiftKey &&
-          !event.nativeEvent.isComposing
+          !isTextComposition(event.nativeEvent)
         ) {
           event.preventDefault();
           onSubmit();
@@ -61,9 +65,13 @@ export function MessageComposer({
         controlClassName="messenger-composer-control"
       />
       <small className="messenger-composer-hint">{t.messaging.enterToSend}</small>
-      {attachment ? (
+      {isUploading ? (
+        <p className="messenger-attachment-ready" role="status">
+          {t.messaging.imageUploading}
+        </p>
+      ) : attachment ? (
         <div className="messenger-attachment-ready">
-          <span>{t.explore.referenceReady}</span>
+          <span role="status">{t.explore.referenceReady}</span>
           <button
             className="messenger-remove-attachment"
             type="button"
@@ -76,6 +84,7 @@ export function MessageComposer({
       <div className="messenger-composer-actions">
         <FilePicker
           label={t.project.addReference}
+          accept="image/jpeg,image/png,image/webp"
           onFile={onFile}
           disabled={isUploading || isSending}
         />
@@ -90,6 +99,15 @@ export function MessageComposer({
           </Action>
         </div>
       </div>
+      {uploadError && (
+        <Feedback
+          error={
+            isUnauthorized(uploadError)
+              ? uploadError
+              : new Error(`${t.messaging.imageUploadFailed} ${uploadError.message}`)
+          }
+        />
+      )}
       <Feedback error={error} />
     </form>
   );

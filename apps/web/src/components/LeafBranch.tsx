@@ -1,5 +1,4 @@
 import { useId } from 'react';
-import { PIGMENT_PATCHES } from './botanical-art';
 
 const LEAVES = [
   {
@@ -43,7 +42,7 @@ export function LeafBranch({ className = '' }: { className?: string }) {
   const paint = `${id}-leaf-paint`;
   const edge = `${id}-leaf-edge`;
   const gold = `${id}-leaf-gold`;
-  const patches = `${id}-leaf-patches`;
+  const wash = `${id}-leaf-wash`;
   return (
     <svg
       className={`leaf-branch ${className}`}
@@ -105,24 +104,11 @@ export function LeafBranch({ className = '' }: { className?: string }) {
           <stop offset=".48" stopColor="#e4c499" />
           <stop offset="1" stopColor="#d6b79c" />
         </linearGradient>
-        <pattern
-          id={patches}
-          width="96"
-          height="84"
-          patternUnits="userSpaceOnUse"
-          patternTransform="rotate(-13) scale(1.2)"
-        >
-          {PIGMENT_PATCHES.map((patch) => (
-            <path
-              key={patch.shape}
-              d={patch.shape}
-              fill={
-                patch.ink === 'paper' ? '#fdfaf3' : patch.ink === 'sage' ? '#cdded8' : '#9fbdb6'
-              }
-              opacity={patch.opacity * 2.4}
-            />
-          ))}
-        </pattern>
+        <linearGradient id={wash} x1="0%" y1="100%" x2="85%" y2="0%">
+          <stop stopColor="#9fbdb6" />
+          <stop offset=".55" stopColor="#c5d7d1" />
+          <stop offset="1" stopColor="#e4e8da" />
+        </linearGradient>
         {LEAVES.map((leaf, index) => (
           <clipPath key={leaf.shape} id={`${id}-leaf-${index}`}>
             <path d={leaf.shape} />
@@ -134,10 +120,7 @@ export function LeafBranch({ className = '' }: { className?: string }) {
           <g clipPath={`url(#${id}-leaf-${index})`}>
             <path d={leaf.shape} fill="#cdded8" opacity=".3" />
             <g filter={`url(#${paint})`}>
-              <path d={leaf.pigment} fill="#cdded8" opacity=".9" />
-              <path d={leaf.pigment} fill="#b9ceca" opacity=".26" transform="translate(-6 10)" />
-              <path d={leaf.pigment} fill="#fdfaf3" opacity=".2" transform="translate(12 -10)" />
-              <path d={leaf.pigment} fill={`url(#${patches})`} />
+              <path d={leaf.pigment} fill={`url(#${wash})`} />
             </g>
           </g>
           <path
@@ -158,12 +141,6 @@ export function LeafBranch({ className = '' }: { className?: string }) {
           />
         </g>
       ))}
-      <g fill="#aab4cf" opacity=".36">
-        <path d="M359 52Q361 45 369 50T376 60Q371 67 363 61Z" />
-        <path d="M371 112Q381 105 391 114L397 126Q392 137 381 133Q367 131 371 112Z" />
-        <path d="M695 115Q702 109 709 117Q711 128 703 130Q695 129 695 115Z" />
-        <path d="M715 358Q725 347 733 358Q738 368 728 380Q717 385 711 375Z" />
-      </g>
     </svg>
   );
 }

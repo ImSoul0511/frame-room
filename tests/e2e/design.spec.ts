@@ -117,6 +117,32 @@ for (const width of [1280, 375]) {
   });
 }
 
+test('the Home lens switches to darker watercolor washes with the theme', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/home');
+  const rotor = page.locator('.aperture-rotor');
+  const stops = rotor.locator('linearGradient stop');
+  const brightness = () =>
+    stops.evaluateAll((elements) =>
+      elements.map((stop) => {
+        const [r, g, b] = getComputedStyle(stop)
+          .stopColor.match(/[\d.]+/g)!
+          .map(Number);
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      }),
+    );
+  await expect(rotor).toBeVisible();
+  const light = await brightness();
+  expect(light.length).toBeGreaterThan(0);
+  const toggle = page.locator('.theme-switcher:visible').first();
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  const dark = await brightness();
+  expect(dark.every((value, index) => value < light[index] * 0.65)).toBe(true);
+  await toggle.click();
+  expect(await brightness()).toEqual(light);
+});
+
 test('the Home lens keeps turning slowly while the page scrolls in either direction', async ({
   page,
 }) => {

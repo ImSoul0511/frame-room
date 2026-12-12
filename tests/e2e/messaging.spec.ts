@@ -43,6 +43,14 @@ async function prepare(
   };
   const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
   const token = `${encode({ alg: 'HS256', typ: 'JWT' })}.${encode({ sub: id, aud: 'authenticated', exp: now + 3600, iat: now })}.test-signature`;
+  const session = {
+    access_token: token,
+    refresh_token: 'fixture',
+    expires_at: now + 3600,
+    expires_in: 3600,
+    token_type: 'bearer',
+    user,
+  };
   await page.addInitScript(
     ({ key, session }) => {
       localStorage.setItem('frameroom.language', 'en');
@@ -50,14 +58,7 @@ async function prepare(
     },
     {
       key: `sb-${new URL(projectUrl!).hostname.split('.')[0]}-auth-token`,
-      session: {
-        access_token: token,
-        refresh_token: 'fixture',
-        expires_at: now + 3600,
-        expires_in: 3600,
-        token_type: 'bearer',
-        user,
-      },
+      session,
     },
   );
   await page.route(`${new URL(projectUrl!).origin}/**`, (route) => route.abort());
@@ -233,7 +234,7 @@ async function prepare(
     }
     await route.fulfill({ json: { data } });
   });
-  return { sentMessages, quotes, bookingRequests };
+  return { sentMessages, quotes, bookingRequests, session };
 }
 
 test('a manager replies as the studio in the shared customer inbox', async ({ page }) => {
@@ -491,6 +492,305 @@ test('quick chat expands into the same direct conversation and keeps its draft',
   await page.locator('.messenger-back').click();
   await expect(page.getByRole('link', { name: 'Alex', exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+});
+
+test('chat preserves Vietnamese input replacements and waits for IME confirmation', async ({
+  page,
+}) => {
+  const { sentMessages } = await prepare(page);
+  await page.goto('/messages?conversation=direct-thread');
+  const input = page.locator('.messenger-composer textarea');
+  await input.fill('noi bạn');
+
+  const replacement = await input.evaluate((textarea: HTMLTextAreaElement) => {
+    textarea.setRangeText('ói', 1, 3, 'end');
+    textarea.dispatchEvent(
+      new InputEvent('input', { bubbles: true, inputType: 'insertReplacementText', data: 'ói' }),
+    );
+    return { value: textarea.value, caret: textarea.selectionStart };
+  });
+  expect(replacement).toEqual({ value: 'nói bạn', caret: 3 });
+
+  const message = 'nói bị lỗi vậy nè';
+  await input.fill(message);
+  for (const keyboardEvent of [{ isComposing: true }, { keyCode: 229 }]) {
+    const allowed = await input.evaluate((textarea, init) => {
+      return textarea.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, ...init }),
+      );
+    }, keyboardEvent);
+    expect(allowed).toBe(true);
+  }
+  await expect(input).toHaveValue(message);
+  expect(sentMessages).toHaveLength(0);
+  await input.press('Shift+Enter');
+  await page.keyboard.insertText('Dòng thứ hai');
+  await input.press('Enter');
+  await expect
+    .poll(() => sentMessages.map(({ text }) => text))
+    .toEqual([`${message}\nDòng thứ hai`]);
+  await expect(input).toHaveValue('');
+});
+
+test('quick chat reports image loading and errors and opens the image on retry', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  await prepare(page);
+  const storagePath = `${providerUserId}/direct-thread/reference.png`;
+  await page.route('**/v1/conversations/direct-thread/messages?*', (route) =>
+    route.fulfill({
+      json: {
+        data: {
+          items: [
+            {
+              id: 'chat-image',
+              text: 'Lighting reference',
+              type: 'image',
+              senderId: providerUserId,
+              senderName: 'Alex',
+              createdAt: new Date().toISOString(),
+              storagePath,
+            },
+          ],
+          before: null,
+        },
+      },
+    }),
+  );
+  await page.route('**/v1/conversation-messages/chat-image/file', (route) =>
+    route.fulfill({ json: { data: { bucket: 'conversation-files', storagePath } } }),
+  );
+  let releaseImage!: () => void;
+  const imageGate = new Promise<void>((resolve) => {
+    releaseImage = resolve;
+  });
+  let attempts = 0;
+  await page.route(`**/storage/v1/object/**/conversation-files/${storagePath}`, async (route) => {
+    if (++attempts === 1) {
+      await imageGate;
+      return route.fulfill({ status: 403, json: { error: 'Access denied' } });
+    }
+    return route.fulfill({
+      contentType: 'image/png',
+      headers: { 'content-disposition': 'attachment; filename="reference.png"' },
+      body: Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jVp0AAAAASUVORK5CYII=',
+        'base64',
+      ),
+    });
+  });
+  const downloads: string[] = [];
+  page.on('download', (download) => downloads.push(download.suggestedFilename()));
+
+  await page.goto('/about');
+  await page.locator('button.floating-chat').click();
+  const chat = page.locator('#quick-chat');
+  await chat.getByRole('link', { name: 'Alex', exact: true }).click();
+  const message = chat.locator('.messenger-message').filter({ hasText: 'Lighting reference' });
+  try {
+    await expect(message.getByRole('status')).toHaveText('Loading image…');
+  } finally {
+    releaseImage();
+  }
+  await expect(message.getByRole('alert')).toContainText('Could not display the image.');
+  await expect(message.getByRole('alert')).toContainText('You do not have permission');
+  await message.getByRole('button', { name: 'Try again' }).click();
+  const thumbnail = message.getByRole('img', { name: 'Image attached' });
+  await expect(thumbnail).toBeVisible();
+  await expect(thumbnail).toHaveJSProperty('naturalWidth', 1);
+  const bounds = await thumbnail.evaluate((img) => {
+    const image = img.getBoundingClientRect();
+    const bubble = img.closest('.messenger-bubble')!.getBoundingClientRect();
+    return {
+      insideBubble:
+        image.left >= bubble.left &&
+        image.right <= bubble.right &&
+        image.top >= bubble.top &&
+        image.bottom <= bubble.bottom,
+      square: Math.abs(image.width - image.height) < 1,
+    };
+  });
+  expect(bounds).toEqual({ insideBubble: true, square: true });
+  const openImage = message.getByRole('button', { name: 'View larger image' });
+  await openImage.click();
+  const dialog = page.getByRole('dialog', { name: 'Image attached', exact: true });
+  await expect(dialog.getByRole('img')).toHaveJSProperty('naturalWidth', 1);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(chat).toBeVisible();
+  await expect(openImage).toBeFocused();
+  expect(downloads).toEqual([]);
+});
+
+test('the composer shows upload progress, a failure, and confirmation after retrying', async ({
+  page,
+}) => {
+  await prepare(page);
+  let releaseUpload!: () => void;
+  const uploadGate = new Promise<void>((resolve) => {
+    releaseUpload = resolve;
+  });
+  let attempts = 0;
+  await page.route('**/v1/uploads?*', async (route) => {
+    if (++attempts === 1) {
+      await uploadGate;
+      return route.fulfill({ status: 503, json: {} });
+    }
+    return route.fulfill({ json: { data: { storagePath: 'fixture/reference.webp' } } });
+  });
+  await page.goto('/messages?conversation=direct-thread');
+  const composer = page.locator('.messenger-composer');
+  const input = composer.locator('input[type=file]');
+  const image = { name: 'reference.png', mimeType: 'image/png', buffer: Buffer.from('fixture') };
+  await input.setInputFiles(image);
+  try {
+    await expect(
+      composer.getByRole('status').filter({ hasText: 'Uploading image…' }),
+    ).toBeVisible();
+    await expect(composer.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
+  } finally {
+    releaseUpload();
+  }
+  await expect(composer.getByRole('alert')).toContainText('Could not upload the image.');
+  await input.setInputFiles(image);
+  await expect(
+    composer.getByRole('status').filter({ hasText: 'Reference image added' }),
+  ).toBeVisible();
+  await expect(composer.getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
+});
+
+for (const view of ['inbox', 'quick chat'] as const) {
+  test(`an expired session in ${view} offers sign-in and restores chat access`, async ({
+    page,
+  }) => {
+    const { session } = await prepare(page);
+    let expired = true;
+    await page.route('**/v1/conversations?scope=direct', (route) =>
+      expired
+        ? route.fulfill({
+            status: 401,
+            json: {
+              error: {
+                code: 'UNAUTHORIZED',
+                message: 'invalid_session',
+                details: [{ reason: 'invalid_session' }],
+              },
+            },
+          })
+        : route.fallback(),
+    );
+    await page.route('**/auth/v1/token?grant_type=password', (route) => {
+      expired = false;
+      return route.fulfill({ json: session });
+    });
+    const compact = view === 'quick chat';
+    if (compact) await page.setViewportSize({ width: 375, height: 800 });
+    const returnPath = compact ? '/about' : '/messages?conversation=direct-thread';
+    await page.goto(returnPath);
+    if (compact) await page.locator('button.floating-chat').click();
+    const signIn = page.getByRole('link', { name: 'Sign in again', exact: true });
+    await expect(signIn).toBeVisible();
+    await expect(page.getByText('Your session has expired.')).toHaveCount(0);
+    await signIn.click();
+    await expect(page).toHaveURL(/\/auth\?reauth=1/);
+    await expect(page.locator('#quick-chat')).toBeHidden();
+    await page.getByLabel(/^Email/).fill('chat@example.test');
+    await page.getByLabel(/^Password/).fill('fixture-password');
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expect(page).toHaveURL(returnPath);
+    if (compact) await page.locator('#quick-chat').getByRole('link', { name: 'Alex' }).click();
+    await expect(page.getByRole('heading', { name: 'Alex', exact: true })).toBeVisible();
+  });
+}
+
+test('chat quietly renews a rejected session before showing the inbox', async ({ page }) => {
+  const { session } = await prepare(page);
+  const refreshedToken = session.access_token.replace(/\.test-signature$/, '.refreshed-signature');
+  await page.route('**/auth/v1/token?grant_type=refresh_token', (route) =>
+    route.fulfill({ json: { ...session, access_token: refreshedToken } }),
+  );
+  await page.route('**/v1/conversations?scope=direct', (route) =>
+    route.request().headers().authorization === `Bearer ${refreshedToken}`
+      ? route.fallback()
+      : route.fulfill({
+          status: 401,
+          json: {
+            error: {
+              code: 'UNAUTHORIZED',
+              message: 'invalid_session',
+              details: [{ reason: 'invalid_session' }],
+            },
+          },
+        }),
+  );
+  await page.goto('/messages?conversation=direct-thread');
+  await expect(page.getByRole('heading', { name: 'Alex', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Sign in again' })).toHaveCount(0);
+});
+
+test('Froom appears in the personal inbox with its own avatar and conversation', async ({
+  page,
+}) => {
+  await prepare(page, 'provider', false, true);
+  await page.goto('/messages?tab=studio');
+  const froom = page.getByRole('button', { name: /^Froom/ });
+  await expect(froom).toHaveCount(0);
+  await page.getByRole('button', { name: 'Work groups', exact: true }).click();
+  await expect(froom).toHaveCount(0);
+  await page.getByRole('button', { name: 'Personal', exact: true }).click();
+  await expect(froom.locator('.assistant-avatar-badge')).toHaveText('F');
+  await froom.click();
+  const thread = page.getByRole('region', { name: 'Froom' });
+  await expect(thread.getByRole('heading', { name: 'Froom', exact: true })).toBeVisible();
+  await expect(thread).toContainText('Hi, I’m Froom!');
+});
+
+test('the personal inbox reorders Froom by message time and keeps that order after reload', async ({
+  page,
+}) => {
+  await prepare(page);
+  await page.route('**/v1/conversations?scope=direct', (route) =>
+    route.fulfill({
+      json: {
+        data: [
+          {
+            id: 'older-peer',
+            clientId,
+            providerName: 'Alex',
+            latestMessageAt: '2025-01-01T00:00:00Z',
+          },
+          {
+            id: 'newer-peer',
+            clientId,
+            providerName: 'Taylor',
+            latestMessageAt: '2026-01-01T00:00:00Z',
+          },
+        ],
+      },
+    }),
+  );
+  await page.route('**/v1/assistant/chat', (route) =>
+    route.fulfill({ json: { data: { reply: 'I can help.', sources: [], model: 'fixture' } } }),
+  );
+
+  await page.goto('/messages');
+  const rows = page.locator('.messenger-conversations .messenger-conversation-name');
+  await expect(rows).toHaveText(['Taylor', 'Alex', /^Froom/]);
+  const froom = page.getByRole('button', { name: /^Froom/ });
+  await expect(froom).toHaveCSS('border-top-width', '0px');
+  await expect(froom).toHaveCSS('background-image', /^linear-gradient/);
+  await froom.click();
+  const thread = page.getByRole('region', { name: 'Froom' });
+  await thread.getByRole('textbox').fill('How do I book?');
+  await thread.getByRole('button', { name: 'Send' }).click();
+  await expect(thread).toContainText('I can help.');
+  await expect(rows).toHaveText([/^Froom/, 'Taylor', 'Alex']);
+  await page.reload();
+  await expect(rows).toHaveText([/^Froom/, 'Taylor', 'Alex']);
+  await froom.click();
+  await thread.getByRole('button', { name: 'New conversation' }).click();
+  await expect(rows).toHaveText(['Taylor', 'Alex', /^Froom/]);
 });
 
 test('project messages use the shared quick chat and Messages inbox with the same draft', async ({

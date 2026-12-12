@@ -65,7 +65,7 @@ function buildSystemPrompt(chunks: RetrievedChunk[], preferredLanguage: 'en' | '
       : 'No matching documentation sections were found for this query.';
 
   return [
-    'You are the FrameRoom Help Assistant, a friendly support guide inside a compact chat bubble.',
+    'You are Froom, the FrameRoom help assistant and a friendly support guide.',
     languageInstruction,
     'Rules:',
     '- Base your answer strictly on the Documentation Context below. Do not invent features, button names, prices, or policies that are not documented.',

@@ -13,6 +13,7 @@ export function MediaCard({
   onOpen,
   onImageError,
   photoId,
+  destination,
   edit = false,
 }: {
   portfolio: Pick<Portfolio, 'id' | 'title'>;
@@ -22,6 +23,7 @@ export function MediaCard({
   onOpen?: () => void;
   onImageError?: (url: string) => void;
   photoId?: string;
+  destination?: string;
   edit?: boolean;
 }) {
   const t = useStrings();
@@ -69,7 +71,7 @@ export function MediaCard({
       ) : (
         <Link
           className="media-card-image collection-image"
-          to={albumUrl}
+          to={destination ?? albumUrl}
           aria-disabled={isOptimisticId(portfolio.id)}
           tabIndex={isOptimisticId(portfolio.id) ? -1 : undefined}
           aria-label={imageLabel}

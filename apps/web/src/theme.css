@@ -420,33 +420,21 @@
   box-shadow: 0 6px 24px #00000066;
 }
 
-:root[data-theme='dark'] .assistant-pinned-section {
-  border-bottom-color: var(--fr-line);
-}
-
-:root[data-theme='dark'] .assistant-pinned-row {
-  border-color: #3f486b;
-  background: linear-gradient(90deg, #272546 0%, #222d4a 100%);
+:root[data-theme='dark'] .assistant-list-row {
   color: var(--fr-ink);
 }
 
-:root[data-theme='dark'] .assistant-pinned-row:hover,
-:root[data-theme='dark'] .assistant-pinned-row.is-selected {
-  background: linear-gradient(90deg, #322f59 0%, #2a375c 100%);
-  color: #ffffff;
-}
-
 :root[data-theme='dark'] .assistant-thread {
-  background:
-    radial-gradient(circle at 86% 12%, #312654 0%, transparent 50%),
-    radial-gradient(circle at 12% 84%, #1f3052 0%, transparent 52%),
-    linear-gradient(180deg, #1a1b2e 0%, #171e30 100%);
+  background: linear-gradient(
+    165deg,
+    color-mix(in srgb, var(--fr-lavender) 20%, var(--fr-paper)),
+    var(--fr-paper)
+  );
   color: var(--fr-ink);
 }
 
 :root[data-theme='dark'] .assistant-thread-header {
-  border-bottom-color: #323b57;
-  background: linear-gradient(90deg, #22203a 0%, #1d263d 100%);
+  background: color-mix(in srgb, var(--fr-lavender) 25%, var(--fr-paper));
 }
 
 :root[data-theme='dark'] .assistant-thread-heading h3 {

@@ -25,6 +25,18 @@ export class RequestError extends Error {
     return strings.errors[this.reason as keyof typeof strings.errors] ?? strings.errors.generic;
   }
 }
+export function isUnauthorized(error: unknown) {
+  return error instanceof RequestError && error.status === 401;
+}
+
+async function readRequestError(response: Response) {
+  const error = errorSchema.safeParse(await response.json().catch(() => null));
+  return new RequestError(
+    response.status,
+    error.success ? (error.data.error.details[0]?.reason ?? 'generic') : 'generic',
+  );
+}
+
 export async function request<T>(
   path: string,
   options: RequestInit = {},
@@ -37,24 +49,36 @@ export async function request<T>(
   if (data.session) headers.set('authorization', `Bearer ${data.session.access_token}`);
   if (options.body && !(options.body instanceof FormData))
     headers.set('content-type', 'application/json');
-  let response: Response;
-  try {
-    response = await fetch(`${env.VITE_API_URL}${path}`, {
-      ...options,
-      headers,
-      signal: options.signal ?? AbortSignal.timeout(120000),
-    });
-  } catch (error) {
-    if (error instanceof DOMException && error.name === 'AbortError') throw error;
-    throw new RequestError(503, 'network_unavailable');
+  const signal = options.signal ?? AbortSignal.timeout(120000);
+  const send = async () => {
+    try {
+      return await fetch(`${env.VITE_API_URL}${path}`, { ...options, headers, signal });
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') throw error;
+      throw new RequestError(503, 'network_unavailable');
+    }
+  };
+  let response = await send();
+  if (response.status === 401 && supabase && data.session) {
+    const rejection = await readRequestError(response);
+    if (rejection.reason !== 'invalid_session' || options.body instanceof ReadableStream)
+      throw rejection;
+    signal.throwIfAborted();
+    const { data: current } = await supabase.auth.getSession();
+    if (current.session?.user.id !== data.session.user.id) throw rejection;
+    const session =
+      current.session.access_token === data.session.access_token
+        ? (await supabase.auth.refreshSession(current.session)).data.session
+        : current.session;
+    if (
+      session?.user.id !== data.session.user.id ||
+      session.access_token === data.session.access_token
+    )
+      throw rejection;
+    headers.set('authorization', `Bearer ${session.access_token}`);
+    response = await send();
   }
-  if (!response.ok) {
-    const error = errorSchema.safeParse(await response.json().catch(() => null));
-    throw new RequestError(
-      response.status,
-      error.success ? (error.data.error.details[0]?.reason ?? 'generic') : 'generic',
-    );
-  }
+  if (!response.ok) throw await readRequestError(response);
   if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
 }

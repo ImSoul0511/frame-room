@@ -99,13 +99,16 @@ export function listConversations(
       id: string;
       canReplyAsStudio: boolean;
       latestIncomingMessageId: string | null;
+      latestMessageAt: string | null;
     }
   >(
     `select c.*, p.display_name as client_name, p.avatar_path as client_avatar_path,
        coalesce(s.name, ph.display_name) as provider_name,
        coalesce(to_jsonb(s)->>'avatar_path', pp.avatar_path) as provider_avatar_path,
        (c.studio_id is not null and c.client_id <> auth.uid()) as can_reply_as_studio,
-       latest_incoming.id as latest_incoming_message_id
+       latest_incoming.id as latest_incoming_message_id,
+       (select max(m.created_at) from room_messages m where m.conversation_id=c.id ${scope})
+         as latest_message_at
      from conversations c join profiles p on p.id=c.client_id
      left join studios s on s.id=c.studio_id left join photographers ph on ph.id=c.photographer_id
      left join profiles pp on pp.id=ph.user_id
@@ -119,8 +122,7 @@ export function listConversations(
      ) latest_incoming on true
      where c.kind='client' and private.can_read_conversation(c.id)
        and ($1::uuid is null or (c.studio_id=$1 and c.client_id<>auth.uid())) and ($2::uuid is null or c.id=$2)
-     order by coalesce((select max(m.created_at) from room_messages m where m.conversation_id=c.id ${scope}),
-       c.created_at) desc, c.id desc limit 100`,
+     order by latest_message_at desc nulls last, c.created_at desc, c.id desc limit 100`,
     [studioId, id],
   );
 }
@@ -129,7 +131,8 @@ export function listTeamConversations(tx: Transaction) {
   return tx.rows(
     `select c.*, coalesce(p.title,s.name) as title, coalesce(p.title,s.name) as provider_name, s.name as studio_name, '' as client_name,
       to_jsonb(s)->>'avatar_path' as provider_avatar_path,
-      latest.id as latest_incoming_message_id
+      latest.id as latest_incoming_message_id,
+      (select max(m.created_at) from room_messages m where m.conversation_id=c.id) as latest_message_at
      from conversations c left join creative_projects p on p.id=c.project_id
      left join studios s on s.id=coalesce(c.studio_id,p.studio_id)
      left join lateral (
@@ -138,8 +141,7 @@ export function listTeamConversations(tx: Transaction) {
        order by m.created_at desc,m.id desc limit 1
      ) latest on true
      where c.kind in ('studio_team','project_group') and private.can_read_conversation(c.id)
-     order by coalesce((select max(m.created_at) from room_messages m where m.conversation_id=c.id),
-       c.created_at) desc,c.id desc`,
+     order by latest_message_at desc nulls last,c.created_at desc,c.id desc`,
   );
 }
 
@@ -166,7 +168,8 @@ export function listProjectThreads(
        b.client_id, b.photographer_id, b.studio_id, p.display_name as client_name,
        p.avatar_path as client_avatar_path, coalesce(s.name, ph.display_name) as provider_name,
        coalesce(to_jsonb(s)->>'avatar_path', pp.avatar_path) as provider_avatar_path,
-       latest.id as latest_incoming_message_id
+       latest.id as latest_incoming_message_id,
+       (select max(m.created_at) from room_messages m where m.room_id=r.id) as latest_message_at
      from shoot_rooms r join bookings b on b.id=r.booking_id
      join creative_projects cp on cp.id=b.project_id join profiles p on p.id=b.client_id
      left join studios s on s.id=b.studio_id left join photographers ph on ph.id=b.photographer_id
@@ -177,8 +180,7 @@ export function listProjectThreads(
        order by m.created_at desc, m.id desc limit 1
      ) latest on true
      where ${readableRoom} and ($1::uuid is null or cp.id=$1) and ($2::uuid is null or r.id=$2)
-     order by coalesce((select max(m.created_at) from room_messages m where m.room_id=r.id),
-       r.created_at) desc, r.id desc limit 100`,
+     order by latest_message_at desc nulls last,r.created_at desc,r.id desc limit 100`,
     [projectId, roomId],
   );
 }

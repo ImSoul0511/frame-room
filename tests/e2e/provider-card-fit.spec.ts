@@ -15,9 +15,9 @@ const providers = [...covers, { id: 'empty' }, { id: 'broken' }].map(({ id }, in
   district: '',
   genres: ['portrait'],
   styles: [],
-  priceFrom: null,
-  ratingAvg: null,
-  reviewCount: 0,
+  priceFrom: id === 'square' || id === 'landscape' ? 1500000 : null,
+  ratingAvg: id === 'square' || id === 'landscape' ? 5 : null,
+  reviewCount: id === 'square' || id === 'landscape' ? 1 : 0,
 }));
 
 test.beforeEach(async ({ page }) => {
@@ -60,6 +60,69 @@ test.beforeEach(async ({ page }) => {
         })
       : route.fulfill({ status: 404, body: '' });
   });
+});
+
+test('Explore aligns the price, rating and profile link on photographer and studio cards', async ({
+  page,
+}) => {
+  await page.addInitScript(() => localStorage.setItem('frameroom.language', 'vi'));
+  await page.setViewportSize({ width: 375, height: 900 });
+  await page.goto('/explore');
+  for (const [name, price] of [
+    ['square', /Từ\s+1\.500\.000\s+₫\s*☆ 5\.0/],
+    ['landscape', /Từ\s+1\.500\.000\s+₫\s*☆ 5\.0/],
+    ['tall', 'Liên hệ báo giá'],
+    ['portrait', 'Liên hệ báo giá'],
+  ] as const) {
+    const footer = page
+      .locator('.directory-card')
+      .filter({ hasText: `Provider ${name}` })
+      .locator('.directory-card-footer');
+    await expect(footer).toContainText(price);
+    await expect(footer).not.toContainText('đánh giá');
+    await expect(footer.getByRole('link', { name: 'Xem hồ sơ' })).toBeVisible();
+    const centerSpread = await footer.evaluate((element) => {
+      const centers = Array.from(element.children, (child) => {
+        const { top, height } = child.getBoundingClientRect();
+        return top + height / 2;
+      });
+      return Math.max(...centers) - Math.min(...centers);
+    });
+    expect(centerSpread).toBeLessThan(1);
+  }
+});
+
+test('Explore prefers the profile cover and opens the provider profile', async ({ page }) => {
+  test.skip(!process.env.VITE_SUPABASE_URL, 'Requires the configured image storage client.');
+  const coverPath = 'fixture/profile-cover.webp';
+  await page.route('**/storage/v1/object/public/profile-covers/**', (route) =>
+    route.fulfill({
+      contentType: 'image/svg+xml',
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="400"><rect width="600" height="400" fill="green"/></svg>',
+    }),
+  );
+  await page.route('**/v1/photographers/tall', (route) =>
+    route.fulfill({
+      json: {
+        data: {
+          provider: providers[0],
+          coverPath,
+          services: [],
+          reviews: [],
+          portfolios: [{ id: 'album-tall', coverUrl: '/__card-fit__/tall.svg' }],
+        },
+      },
+    }),
+  );
+  await page.goto('/explore');
+  const imageLink = page
+    .locator('.directory-card-photographer')
+    .first()
+    .locator('.media-card-image');
+  await expect(imageLink.locator('img')).toHaveAttribute('src', new RegExp(coverPath));
+  await expect(imageLink.locator('img')).toHaveJSProperty('naturalWidth', 600);
+  await imageLink.click();
+  await expect(page).toHaveURL('/providers/photographer/tall');
 });
 
 test('Explore crops covers to a consistent size aligned with provider details', async ({
@@ -111,7 +174,7 @@ test('Explore crops covers to a consistent size aligned with provider details', 
         });
       await expect(card.locator('.media-card-image')).toHaveAttribute(
         'href',
-        `/portfolios/album-${cover.id}?project=fit-preview`,
+        `/providers/${providers[index].type}/${cover.id}?project=fit-preview`,
       );
       await card.locator('.media-card-image').focus();
       await expect(card.locator('.media-card-caption')).toHaveCSS('opacity', '1');

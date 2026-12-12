@@ -48,10 +48,11 @@ export function loadEnv() {
   config({ path: fileURLToPath(new URL('../../../../.env', import.meta.url)) });
   const result = envSchema.safeParse({
     ...process.env,
+    HOST: process.env.HOST ?? (process.env.RENDER === 'true' ? '0.0.0.0' : undefined),
     API_PUBLIC_ORIGIN:
       process.env.API_PUBLIC_ORIGIN ||
-      process.env.VITE_API_URL ||
       process.env.RENDER_EXTERNAL_URL ||
+      process.env.VITE_API_URL ||
       `http://localhost:${process.env.PORT || '4000'}`,
     SUPABASE_ANON_KEY: process.env.SUPABASE_ANON_KEY || process.env.SUPABASE_PUBLIC_KEY,
     SUPABASE_SERVICE_ROLE_KEY:

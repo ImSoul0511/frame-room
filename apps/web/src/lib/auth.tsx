@@ -3,8 +3,9 @@ import type { Session } from '@supabase/supabase-js';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Profile } from '@frameroom/shared';
 import { Navigate, useLocation } from 'react-router-dom';
-import { api, RequestError, supabase } from './api';
+import { api, isUnauthorized, RequestError, supabase } from './api';
 import { useStrings } from '../lib/i18n';
+import { SessionExpired } from '../components/SessionExpired';
 import { hotSingleton } from './hot-singleton';
 import { optimisticCache } from './query-client';
 
@@ -103,6 +104,7 @@ export function RequireAuth({
         replace
       />
     );
+  if (isUnauthorized(auth.profileError)) return <SessionExpired />;
   if (auth.profileError)
     return (
       <div role="alert">

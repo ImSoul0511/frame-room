@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import type { PrivateQuote } from '@frameroom/shared';
 import { UserAvatar } from '../../components/UserAvatar';
-import { api, post, RequestError, supabase, upload } from '../../lib/api';
+import { api, isUnauthorized, post, RequestError, supabase, upload } from '../../lib/api';
 import { useApi, useTask } from '../../lib/hooks';
 import { useStrings } from '../../lib/i18n';
 import { isOptimisticId } from '../../lib/optimistic-cache';
@@ -11,6 +11,7 @@ import { ConversationActions } from './ConversationActions';
 import { ConversationHistory } from './ConversationHistory';
 import { MessageComposer } from './MessageComposer';
 import { markConversationSeen } from './readState';
+import { refreshInbox } from './inbox-data';
 import type { Conversation, Message, Messages } from './types';
 
 export function ConversationThread({
@@ -36,19 +37,36 @@ export function ConversationThread({
   const quotePath = `/v1/conversations/${id}/quotes`;
   const quotes = useApi<PrivateQuote[]>(quotePath, !isRoom && !isTeam, 10000);
   const queryKey = ['conversation', userId, isRoom ? 'room' : 'direct', id];
-  const draftKey = ['message-draft', userId, id];
+  const draftKey = useMemo(() => ['message-draft', userId, id], [userId, id]);
   const [connected, setConnected] = useState(false);
   const emptyDraft = () => ({
     submissionId: crypto.randomUUID(),
     text: '',
     storagePath: null as string | null,
   });
-  const { data: draft } = useQuery({
+  const { data: initialDraft } = useQuery({
     queryKey: draftKey,
     queryFn: emptyDraft,
     initialData: emptyDraft,
     enabled: false,
+    notifyOnChangeProps: [],
   });
+  // Keep the draft cached between chat views, but update the controlled input
+  // synchronously so React doesn't restore its previous value during IME edits.
+  const subscribeToDraft = useCallback(
+    (onChange: () => void) => {
+      const cache = client.getQueryCache();
+      const query = cache.find({ queryKey: draftKey, exact: true });
+      return cache.subscribe((event) => {
+        if (event.type === 'updated' && event.query === query) onChange();
+      });
+    },
+    [client, draftKey],
+  );
+  const draft = useSyncExternalStore(
+    subscribeToDraft,
+    () => client.getQueryData<typeof initialDraft>(draftKey) ?? initialDraft,
+  );
   const { text, storagePath: attachment, submissionId } = draft;
   const updateDraft = (change: Partial<typeof draft>) => {
     client.setQueryData(draftKey, (previous: typeof draft | undefined) => ({
@@ -70,6 +88,7 @@ export function ConversationThread({
     getNextPageParam: (page) => page.before ?? undefined,
     refetchInterval: (query) =>
       connected ||
+      isUnauthorized(query.state.error) ||
       (query.state.error instanceof RequestError &&
         query.state.error.reason === 'network_unavailable')
         ? false
@@ -78,10 +97,12 @@ export function ConversationThread({
 
   useEffect(() => {
     if (!supabase) return;
-    const refresh = () =>
+    const refresh = () => {
+      void refreshInbox(client, userId);
       void client.invalidateQueries({
         queryKey: ['conversation', userId, isRoom ? 'room' : 'direct', id],
       });
+    };
     const channel = supabase
       .channel(`inbox:${id}`)
       .on(
@@ -107,6 +128,7 @@ export function ConversationThread({
     async (draft: { submissionId: string; text: string; storagePath: string | null }) => {
       const payload = isRoom ? { text: draft.text, storagePath: draft.storagePath } : draft;
       await post(path, payload, draft.submissionId);
+      void refreshInbox(client, userId);
       client.setQueryData(draftKey, (current: typeof draft | undefined) =>
         current?.submissionId === draft.submissionId ? emptyDraft() : current,
       );
@@ -258,7 +280,8 @@ export function ConversationThread({
           attachment={attachment}
           isSending={send.isPending}
           isUploading={file.isPending}
-          error={(confirmed ? null : send.error) ?? file.error}
+          error={confirmed ? null : send.error}
+          uploadError={file.error}
           quickAction={
             !isRoom &&
             !isTeam && (
@@ -296,6 +319,7 @@ export function ConversationThread({
           }}
           onRecommend={async (text, submissionId) => {
             await post(path, { text, storagePath: null, submissionId }, submissionId);
+            void refreshInbox(client, userId);
             await client.invalidateQueries({ queryKey });
           }}
         />

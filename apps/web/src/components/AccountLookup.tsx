@@ -4,6 +4,7 @@ import { lookupEmailSchema, maxEmailLength } from '@frameroom/shared';
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../lib/auth';
 import { useStrings } from '../lib/i18n';
+import { isTextComposition } from '../lib/text-composition';
 import { UserAvatar } from './UserAvatar';
 import './account-lookup.css';
 
@@ -99,7 +100,7 @@ export function AccountLookup<T extends AccountSuggestion>({
     },
     onFocus: () => setOpen(true),
     onKeyDown: (event) => {
-      if (!enabled || event.nativeEvent.isComposing) return;
+      if (!enabled || isTextComposition(event.nativeEvent)) return;
       if (event.key === 'Escape' && open) {
         event.preventDefault();
         close();

@@ -1,6 +1,8 @@
 import { UserAvatar } from '../../components/UserAvatar';
 import { useVisible } from './use-visible';
-import { PortfolioCard } from './PortfolioCard';
+import { useState } from 'react';
+import { MediaCard } from './MediaCard';
+import { supabase } from '../../lib/api';
 import { Link, useSearchParams } from 'react-router-dom';
 import type { Provider } from '@frameroom/shared';
 import { useApi } from '../../lib/hooks';
@@ -11,8 +13,10 @@ import { QueryState } from '../../components/ui';
 
 export function ProviderCard({
   provider,
+  inlineProfile = false,
 }: {
   provider: Provider & { avatarPath?: string | null; userName?: string | null };
+  inlineProfile?: boolean;
 }) {
   const t = useStrings();
   const [params] = useSearchParams();
@@ -21,17 +25,34 @@ export function ProviderCard({
   const detail = useApi<ProviderDetail>(`/v1/${plural}/${provider.id}`, visible, undefined, 60_000);
   const portfolios = detail.data?.portfolios ?? [];
   const featured = portfolios.find((portfolio) => portfolio.coverUrl) ?? portfolios[0];
+  const [failedCover, setFailedCover] = useState<string>();
+  const coverPath = detail.data?.coverPath;
+  const coverUrl = coverPath?.startsWith('blob:')
+    ? coverPath
+    : coverPath && supabase?.storage.from('profile-covers').getPublicUrl(coverPath).data.publicUrl;
+  const profileCover = coverUrl && coverUrl !== failedCover ? coverUrl : undefined;
   const project = params.get('project');
   const destination = `/providers/${provider.type}/${encodeURIComponent(provider.type === 'photographer' ? (provider.userName ?? detail.data?.userName ?? provider.id) : provider.id)}${project ? `?project=${encodeURIComponent(project)}` : ''}`;
+  const profileLink = (
+    <Link className="text-button emphasis-link" to={destination}>
+      {t.discovery.viewProfile}
+    </Link>
+  );
   return (
     <article className={`directory-card directory-card-${provider.type}`} ref={ref}>
       <div className="directory-featured" aria-label={t.curation.recentWork}>
-        {featured ? (
-          <PortfolioCard portfolio={{ ...featured, ownerName: provider.displayName }} />
+        {profileCover || featured ? (
+          <MediaCard
+            portfolio={{ id: provider.id, title: provider.displayName }}
+            image={profileCover ?? featured?.coverUrl}
+            description={profileCover ? undefined : featured?.description}
+            destination={destination}
+            onImageError={profileCover ? setFailedCover : undefined}
+          />
         ) : (
-          <div className="directory-no-photo">
+          <Link to={destination} className="directory-no-photo" aria-label={provider.displayName}>
             <p>{detail.isPending ? t.pending : t.curation.noWork}</p>
-          </div>
+          </Link>
         )}
       </div>
       <div className="directory-card-copy">
@@ -83,7 +104,9 @@ export function ProviderCard({
             </span>
           ))}
         </div>
-        <div className="directory-card-footer">
+        <div
+          className={`directory-card-footer${inlineProfile ? ' directory-card-footer-inline' : ''}`}
+        >
           {provider.priceFrom !== null ? (
             <span>
               {t.curation.from} <strong>{currency(provider.priceFrom)}</strong>
@@ -93,14 +116,14 @@ export function ProviderCard({
           )}
           {provider.ratingAvg !== null && provider.reviewCount > 0 ? (
             <span>
-              ☆ {provider.ratingAvg.toFixed(1)} · {provider.reviewCount} {t.curation.reviews}
+              ☆ {provider.ratingAvg.toFixed(1)}
+              {!inlineProfile && ` · ${provider.reviewCount} ${t.curation.reviews}`}
             </span>
           ) : null}
+          {inlineProfile && profileLink}
         </div>
         {detail.isError ? <QueryState query={detail} /> : null}
-        <Link className="text-button emphasis-link" to={destination}>
-          {t.discovery.viewProfile}
-        </Link>
+        {!inlineProfile && profileLink}
       </div>
     </article>
   );

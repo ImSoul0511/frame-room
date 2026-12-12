@@ -8,6 +8,7 @@ export type Conversation = {
   providerName: string;
   providerAvatarPath?: string | null;
   latestIncomingMessageId?: string | null;
+  latestMessageAt?: string | null;
   photographerId: string | null;
   studioId: string | null;
   studioName?: string | null;

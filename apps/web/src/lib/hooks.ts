@@ -1,7 +1,7 @@
 import { useQuery, useMutation } from '@tanstack/react-query';
 import { useContext } from 'react';
 import { ModalSubmissionContext } from './modal-submission';
-import { api, RequestError } from './api';
+import { api, isUnauthorized, RequestError } from './api';
 import { useAuth } from './auth';
 import type { CacheUpdate } from './optimistic-cache';
 import { optimisticCache } from './query-client';
@@ -28,8 +28,9 @@ export function useApi<T>(
     queryFn: ({ signal }) => api<T>(path, { signal }),
     enabled,
     refetchInterval: (query) =>
-      query.state.error instanceof RequestError &&
-      query.state.error.reason === 'network_unavailable'
+      isUnauthorized(query.state.error) ||
+      (query.state.error instanceof RequestError &&
+        query.state.error.reason === 'network_unavailable')
         ? false
         : typeof poll === 'function'
           ? poll(query.state.data)

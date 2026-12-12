@@ -17,6 +17,7 @@ import {
   type useInbox,
 } from './inbox-data';
 import { AssistantAvatar, AssistantThread } from '../assistant/AssistantThread';
+import { useAssistantHistory } from '../assistant/assistant-history';
 import './messaging.css';
 
 const Thread = lazy(() =>
@@ -51,7 +52,8 @@ export function Inbox({
   const work = tab === 'work';
   const [studioFilter, setStudioFilter] = useState('');
   const [assistantOpen, setAssistantOpen] = useState(false);
-  const showingAssistant = assistantOpen && !active;
+  const { messages: assistantMessages } = useAssistantHistory();
+  const showingAssistant = tab === 'personal' && assistantOpen && !active;
   const studios = useApi<Studio[]>('/v1/me/studios', Boolean(session && tab === 'studio'));
   const managed = (studios.data ?? []).filter((s) => s.role === 'manager');
   const scoped = useApi<Conversation[]>(
@@ -64,6 +66,15 @@ export function Inbox({
       conversationTab(item) === tab &&
       (tab !== 'studio' || !studioFilter || item.studioId === studioFilter),
   );
+  const rows: { conversation: Conversation | null; messageAt: number }[] = entries.map((item) => ({
+    conversation: item,
+    messageAt: Date.parse(item.latestMessageAt ?? '') || 0,
+  }));
+  if (tab === 'personal') {
+    const latest = assistantMessages.filter((message) => message.role !== 'error').at(-1);
+    rows.push({ conversation: null, messageAt: latest?.sentAt ?? 0 });
+  }
+  rows.sort((a, b) => b.messageAt - a.messageAt);
   const tabs = {
     personal: t.messaging.personal,
     studio: t.messaging.studioInbox,
@@ -133,47 +144,53 @@ export function Inbox({
             ))}
         </div>
         {tab === 'studio' && (managed.length > 1 || studioFilter) && (
-          <Select
-            label={t.nav.studio}
-            value={studioFilter}
-            onChange={(id) => {
-              setStudioFilter(id);
-              onSelect({ tab: 'studio' });
-            }}
-          >
-            <option value="">{t.workspaceUi.allStudios}</option>
-            {managed.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
-          </Select>
+          <div className="inbox-studio-filter">
+            <Select
+              label={t.nav.studio}
+              hideLabel
+              value={studioFilter}
+              onChange={(id) => {
+                setStudioFilter(id);
+                onSelect({ tab: 'studio' });
+              }}
+            >
+              <option value="">{t.workspaceUi.allStudios}</option>
+              {managed.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </Select>
+          </div>
         )}
         {tab === 'studio' && studioFilter && <QueryState query={scoped} />}
-        <div className="assistant-pinned-section">
-          <button
-            type="button"
-            className={`messenger-conversation assistant-pinned-row ${showingAssistant ? 'is-selected' : ''}`}
-            aria-current={showingAssistant ? 'page' : undefined}
-            onClick={() => {
-              setAssistantOpen(true);
-              onSelect({ tab });
-            }}
-          >
-            <AssistantAvatar />
-            <span className="messenger-conversation-name">
-              {t.helpAssistant.title}
-              <small>{t.helpAssistant.subtitle}</small>
-            </span>
-          </button>
-        </div>
         <nav className="messenger-conversations" aria-label={t.messaging.conversations}>
           {list.isPending || list.error ? <QueryState query={list} /> : null}
           {work && (projects.isPending || projects.error) ? <QueryState query={projects} /> : null}
           {!isPending && !hasError && entries.length === 0 && workspaceLinks.length === 0 && (
             <p className="inbox-list-empty">{emptyMessages[tab]}</p>
           )}
-          {entries.map((entry) => {
+          {rows.map(({ conversation: entry }) => {
+            if (!entry) {
+              return (
+                <button
+                  key="assistant"
+                  type="button"
+                  className={`messenger-conversation assistant-list-row ${showingAssistant ? 'is-selected' : ''}`}
+                  aria-current={showingAssistant ? 'page' : undefined}
+                  onClick={() => {
+                    setAssistantOpen(true);
+                    onSelect({ tab });
+                  }}
+                >
+                  <AssistantAvatar />
+                  <span className="messenger-conversation-name">
+                    {t.helpAssistant.title}
+                    <small>{t.helpAssistant.subtitle}</small>
+                  </span>
+                </button>
+              );
+            }
             const isClient = entry.clientId === session.user.id;
             const peer =
               entry.kind === 'studio_team' || entry.kind === 'project_group'
