@@ -36,7 +36,8 @@ function GenreCollection({ genre }: { genre?: Genre }) {
       : sortChoice || (keyword ? 'relevance' : 'newest');
   const collection = useInfiniteQuery({
     queryKey: ['api', 'discovery-photos', keyword, genre, selectedTags, sort],
-    staleTime: 30_000,
+    staleTime: 60_000,
+    gcTime: 15 * 60_000,
     initialPageParam: 1,
     queryFn: ({ pageParam, signal }) => {
       const query = new URLSearchParams({

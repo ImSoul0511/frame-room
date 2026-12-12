@@ -34,6 +34,7 @@ export function uploadInputLimit(bucket: UploadBucket) {
 }
 
 const publicBuckets = new Set(['avatars', 'profile-covers']);
+const chatImageBuckets = new Set(['room-files', 'conversation-files']);
 export const thumbnailPath = (path: string) => path.replace(/\.webp$/, '_thumb.webp');
 export const webpFileName = (name: string) =>
   `${name.replace(/\.[^.]+$/, '').slice(0, 195) || 'photo'}.webp`;
@@ -279,6 +280,16 @@ export class MediaService {
         .toBuffer({ resolveWithObject: true });
     }
     requireCondition(main.data.length <= 2097152, 400, 'image_too_large');
+    const result = {
+      storagePath: path,
+      mimeType: 'image/webp',
+      width: main.info.width,
+      height: main.info.height,
+    };
+    if (chatImageBuckets.has(bucket)) {
+      await this.put(bucket, path, main.data, result.mimeType);
+      return result;
+    }
     const thumbnail = await sharp(main.data)
       .resize(320, 320, { fit: 'inside', withoutEnlargement: true })
       .webp({ quality: 75 })
@@ -293,12 +304,7 @@ export class MediaService {
       if (cleanupError) throw new ApiError(503, 'SERVICE_UNAVAILABLE', 'upload_cleanup_required');
       throw error;
     }
-    return {
-      storagePath: path,
-      mimeType: 'image/webp',
-      width: main.info.width,
-      height: main.info.height,
-    };
+    return result;
   }
   private async inspectUpload(bucket: string, path: string, maxSide?: number) {
     const bytes = await this.download(bucket, path);
@@ -332,7 +338,7 @@ export class MediaService {
       'invalid_storage_path',
     );
     const result = await this.inspectUpload(bucket, path, 1280);
-    await this.inspectUpload(bucket, thumbnailPath(path), 320);
+    if (!chatImageBuckets.has(bucket)) await this.inspectUpload(bucket, thumbnailPath(path), 320);
     return result;
   }
 }

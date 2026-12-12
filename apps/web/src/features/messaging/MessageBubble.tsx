@@ -19,6 +19,7 @@ export function MessageBubble({
   avatarPath?: string | null;
 }) {
   const t = useStrings();
+  const bookingInvitation = message.type === 'system' && message.text === 'booking_requested';
   const serviceLink =
     message.type === 'text'
       ? message.text.match(/\n(\/services\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i)
@@ -42,8 +43,15 @@ export function MessageBubble({
           <time dateTime={message.createdAt}>{dateTime(message.createdAt)}</time>
         </div>
         <div className="messenger-bubble">
-          {message.type === 'system' ? <small>{t.messaging.bookingUpdate}</small> : null}
-          {text ? (
+          {bookingInvitation ? (
+            <>
+              <strong>{t.messaging.bookingInvitation}</strong>
+              {message.bookingServiceName && <p>{message.bookingServiceName}</p>}
+            </>
+          ) : message.type === 'system' ? (
+            <small>{t.messaging.bookingUpdate}</small>
+          ) : null}
+          {text && !bookingInvitation ? (
             <p>
               {message.type === 'system'
                 ? (t.statuses[text as keyof typeof t.statuses] ?? text)
@@ -54,7 +62,9 @@ export function MessageBubble({
             <Link to={serviceLink[1]}>{t.messaging.viewService}</Link>
           ) : null}
           {message.bookingId ? (
-            <Link to={`/bookings/${message.bookingId}`}>{t.booking.title}</Link>
+            <Link to={`/bookings/${message.bookingId}`}>
+              {bookingInvitation ? t.messaging.viewBooking : t.booking.title}
+            </Link>
           ) : null}
           {message.storagePath ? (
             pendingStatus ? (

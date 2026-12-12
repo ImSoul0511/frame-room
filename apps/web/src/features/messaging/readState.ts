@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react';
 
 let revision = 0;
 const listeners = new Set<() => void>();
+const memory = new Map<string, Record<string, string>>();
 const keyFor = (userId: string) => `frameroom:messages-read:${userId}`;
 const emit = () => {
   revision += 1;
@@ -21,24 +22,26 @@ const subscribe = (listener: () => void) => {
 function read(userId: string): Record<string, string> {
   try {
     const value: unknown = JSON.parse(localStorage.getItem(keyFor(userId)) ?? '{}');
-    if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
-    return Object.fromEntries(Object.entries(value).filter(([, id]) => typeof id === 'string'));
+    if (!value || typeof value !== 'object' || Array.isArray(value))
+      return memory.get(userId) ?? {};
+    return {
+      ...Object.fromEntries(Object.entries(value).filter(([, id]) => typeof id === 'string')),
+      ...memory.get(userId),
+    };
   } catch {
-    return {};
+    return memory.get(userId) ?? {};
   }
 }
-export function markConversationSeen(userId: string, conversationId: string, messageId: string) {
+export function markInboxItemSeen(userId: string, itemKey: string, version: string) {
   const current = read(userId);
-  if (current[conversationId] === messageId) return;
+  if (current[itemKey] === version) return;
   try {
-    localStorage.setItem(
-      keyFor(userId),
-      JSON.stringify({ ...current, [conversationId]: messageId }),
-    );
-    emit();
+    localStorage.setItem(keyFor(userId), JSON.stringify({ ...current, [itemKey]: version }));
+    memory.delete(userId);
   } catch {
-    // A browser may block local storage; leave the unread marker visible.
+    memory.set(userId, { ...memory.get(userId), [itemKey]: version });
   }
+  emit();
 }
 export function useMessageReadState(userId: string | undefined) {
   useSyncExternalStore(

@@ -79,6 +79,8 @@ async function prepare(
     senderName: string;
     createdAt: string;
     submissionId?: string;
+    bookingId?: string;
+    bookingServiceName?: string;
   };
   const directMessages: FixtureMessage[] = withQuote
     ? [
@@ -220,7 +222,7 @@ async function prepare(
         const input = route.request().postDataJSON();
         const studioReply = messages === directMessages && studioDirect && side === 'provider';
         if (messages === directMessages) sentMessages.push(input);
-        messages.push({
+        const message = {
           id: String(messages.length + 1),
           text: input.text,
           type: 'text',
@@ -229,13 +231,15 @@ async function prepare(
           senderName: studioReply ? 'Daylight Studio' : displayName,
           createdAt: new Date().toISOString(),
           submissionId: route.request().headers()['idempotency-key'],
-        });
+        };
+        messages.push(message);
+        return route.fulfill({ json: { data: message } });
       }
-      data = { items: messages, before: null };
+      data = { items: messages.toReversed(), before: null };
     }
     await route.fulfill({ json: { data } });
   });
-  return { sentMessages, quotes, bookingRequests, session };
+  return { sentMessages, quotes, bookingRequests, session, directMessages };
 }
 
 test('a manager replies as the studio in the shared customer inbox', async ({ page }) => {
@@ -664,18 +668,29 @@ test('the composer shows upload progress, a failure, and confirmation after retr
   await page.goto('/messages?conversation=direct-thread');
   const composer = page.locator('.messenger-composer');
   const input = composer.locator('input[type=file]');
-  const image = { name: 'reference.png', mimeType: 'image/png', buffer: Buffer.from('fixture') };
+  const image = {
+    name: 'reference.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jVp0AAAAASUVORK5CYII=',
+      'base64',
+    ),
+  };
   await input.setInputFiles(image);
   try {
     await expect(
       composer.getByRole('status').filter({ hasText: 'Uploading image…' }),
     ).toBeVisible();
+    await expect(composer.getByRole('img', { name: 'Image attached' })).toHaveJSProperty(
+      'naturalWidth',
+      1,
+    );
     await expect(composer.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
   } finally {
     releaseUpload();
   }
   await expect(composer.getByRole('alert')).toContainText('Could not upload the image.');
-  await input.setInputFiles(image);
+  await composer.getByRole('button', { name: 'Try again' }).click();
   await expect(
     composer.getByRole('status').filter({ hasText: 'Reference image added' }),
   ).toBeVisible();
@@ -815,6 +830,58 @@ test('the personal inbox reorders Froom by message time and keeps that order aft
   await expect(rows).toHaveText(['Taylor', 'Alex', /^Froom/]);
 });
 
+test('quick chat and the full inbox reuse recently loaded message history', async ({ page }) => {
+  const { directMessages } = await prepare(page, 'client', true);
+  const earlierMessage = { ...directMessages[0], id: 'earlier', text: 'An earlier message' };
+  const now = Date.now();
+  await page.clock.setFixedTime(now);
+  await page.routeWebSocket('**/realtime/v1/websocket*', (socket) => {
+    void socket.close();
+  });
+  await page.route('**/v1/conversations/direct-thread/messages?*', (route) => {
+    const before = new URL(route.request().url()).searchParams.get('before');
+    return route.fulfill({
+      json: {
+        data: before
+          ? { items: [earlierMessage], before: null }
+          : { items: directMessages, before: earlierMessage.id },
+      },
+    });
+  });
+  const requests: string[] = [];
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith('/v1/conversations')) requests.push(path);
+  });
+
+  await page.goto('/home');
+  const launcher = page.locator('.floating-chat');
+  const quickChat = page.locator('#quick-chat');
+  await launcher.click();
+  await quickChat.getByRole('link', { name: 'Alex' }).click();
+  const history = page.getByRole('log');
+  await expect(history).toContainText(service.name);
+  await history.getByRole('button', { name: 'Load earlier messages' }).click();
+  await expect(history).toContainText(earlierMessage.text);
+  await expect(
+    quickChat.getByRole('button', { name: 'View private quote or book a shoot' }),
+  ).toBeVisible();
+
+  await quickChat.getByRole('button', { name: 'Close', exact: true }).click();
+  await launcher.click();
+  await expect(history).toContainText(earlierMessage.text);
+  await quickChat.getByRole('link', { name: 'Open full inbox' }).click();
+  await expect(page).toHaveURL(/\/messages\?conversation=direct-thread$/);
+  await expect(history).toContainText(earlierMessage.text);
+  await expect(history.locator('.loading')).toHaveCount(0);
+  expect(requests.toSorted()).toEqual([
+    '/v1/conversations',
+    '/v1/conversations/direct-thread/messages',
+    '/v1/conversations/direct-thread/messages',
+    '/v1/conversations/direct-thread/quotes',
+  ]);
+});
+
 test('project messages use the shared quick chat and Messages inbox with the same draft', async ({
   page,
 }) => {
@@ -859,6 +926,14 @@ test('the provider sends an existing package and creates a quote from the compos
   page,
 }) => {
   const { sentMessages, quotes } = await prepare(page, 'provider');
+  let finishSend!: () => void;
+  const pendingSend = new Promise<void>((resolve) => {
+    finishSend = resolve;
+  });
+  await page.route('**/v1/conversations/direct-thread/messages*', async (route) => {
+    if (route.request().method() === 'POST') await pendingSend;
+    await route.fallback();
+  });
   await page.goto('/messages?conversation=direct-thread');
   const input = page.locator('.messenger-composer textarea');
   await input.fill('Draft advice');
@@ -871,6 +946,12 @@ test('the provider sends an existing package and creates a quote from the compos
   await quickAction.click();
   const options = page.getByRole('dialog', { name: 'Packages and quotes' });
   await options.getByRole('button', { name: 'Send package' }).click();
+  try {
+    await expect(options.getByRole('status').filter({ hasText: 'Sending…' })).toBeVisible();
+    await expect(options.getByRole('button', { name: 'Send package' })).toBeDisabled();
+  } finally {
+    finishSend();
+  }
   await expect(options).toBeHidden();
   const history = page.getByRole('log');
   await expect(history).toContainText(service.name);
@@ -938,6 +1019,7 @@ test('the customer can book from a received quote in compact chat without provid
   await input.fill('My draft');
   await expect(chat.getByRole('log').getByRole('link', { name: 'View package' })).toBeVisible();
   const quickAction = composer.getByRole('button', { name: 'View private quote or book a shoot' });
+  await expect(quickAction.locator('.messenger-quote-dot')).toBeVisible();
   await quickAction.click();
   const options = page.getByRole('dialog', { name: 'Book a shoot' });
   await expect(options.getByRole('button', { name: 'Create private quote' })).toHaveCount(0);
@@ -964,6 +1046,50 @@ test('the customer can book from a received quote in compact chat without provid
   await expect(booking).toBeHidden();
   await expect(chat).toBeVisible();
   await expect(quickAction).toBeFocused();
+  await expect(quickAction.locator('.messenger-quote-dot')).toHaveCount(0);
   await expect(input).toHaveValue('My draft');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+});
+
+test('a confirmed booking request appears in chat with a link even when Realtime is unavailable', async ({
+  page,
+}) => {
+  const { directMessages } = await prepare(page, 'client');
+  await page.routeWebSocket('**/realtime/v1/websocket*', (socket) => {
+    void socket.close();
+  });
+  await page.route('**/v1/creative-projects', (route) =>
+    route.fulfill({ status: 503, contentType: 'text/plain', body: 'unavailable' }),
+  );
+  await page.route('**/v1/booking-requests', async (route) => {
+    directMessages.push({
+      id: 'booking-invitation',
+      type: 'system',
+      senderId: clientId,
+      senderName: 'Client',
+      text: 'booking_requested',
+      createdAt: new Date().toISOString(),
+      bookingId,
+      bookingServiceName: service.name,
+    });
+    await route.fulfill({ json: { data: { id: bookingId, projectId } } });
+  });
+  await page.goto('/messages?conversation=direct-thread');
+  await page.locator('.messenger-quick-action').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Book a shoot' }).click();
+  const booking = page.getByRole('dialog', { name: 'Create brief and book' });
+  await expect(booking.getByText(/Could not load existing projects/)).toBeVisible();
+  await booking.getByLabel(/^Project name/).fill('Portrait shoot');
+  await booking.getByLabel(/^Concept/).fill('Natural light');
+  await booking.getByLabel('Starts', { exact: true }).fill('2040-01-01T10:00');
+  await booking.getByRole('button', { name: 'Send booking invitation' }).click();
+  await expect(booking).toBeHidden();
+  await expect(page).toHaveURL(/\/messages\?conversation=direct-thread$/);
+  await expect(page.getByText('Booking invitation sent.')).toBeVisible();
+  const history = page.getByRole('log');
+  await expect(history.getByText('Booking invitation', { exact: true })).toBeVisible();
+  await expect(history.getByRole('link', { name: 'View booking' })).toHaveAttribute(
+    'href',
+    `/bookings/${bookingId}`,
+  );
 });

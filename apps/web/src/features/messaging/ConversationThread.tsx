@@ -1,18 +1,34 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
+import {
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+  type InfiniteData,
+} from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import type { PrivateQuote } from '@frameroom/shared';
 import { UserAvatar } from '../../components/UserAvatar';
-import { api, isUnauthorized, post, RequestError, supabase, upload } from '../../lib/api';
+import { api, isUnauthorized, post, upload } from '../../lib/api';
 import { useApi, useTask } from '../../lib/hooks';
 import { useStrings } from '../../lib/i18n';
 import { isOptimisticId } from '../../lib/optimistic-cache';
 import { ConversationActions } from './ConversationActions';
 import { ConversationHistory } from './ConversationHistory';
 import { MessageComposer } from './MessageComposer';
-import { markConversationSeen } from './readState';
+import { markInboxItemSeen, useMessageReadState } from './readState';
 import { refreshInbox } from './inbox-data';
+import { MessagingConnection } from './MessagingRealtime';
 import type { Conversation, Message, Messages } from './types';
+
+type Draft = { submissionId: string; text: string; storagePath: string | null };
 
 export function ConversationThread({
   conversation,
@@ -33,16 +49,24 @@ export function ConversationThread({
   const isRoom = Boolean(conversation.bookingId);
   const isTeam = conversation.kind === 'studio_team' || conversation.kind === 'project_group';
   const [showActions, setShowActions] = useState(false);
+  const [sentBookingId, setSentBookingId] = useState<string>();
   const actionsButton = useRef<HTMLButtonElement>(null);
   const quotePath = `/v1/conversations/${id}/quotes`;
-  const quotes = useApi<PrivateQuote[]>(quotePath, !isRoom && !isTeam, 10000);
+  const quoteRefreshInterval = 10_000;
+  const quotes = useApi<PrivateQuote[]>(
+    quotePath,
+    !isRoom && !isTeam,
+    quoteRefreshInterval,
+    quoteRefreshInterval,
+  );
   const queryKey = ['conversation', userId, isRoom ? 'room' : 'direct', id];
   const draftKey = useMemo(() => ['message-draft', userId, id], [userId, id]);
-  const [connected, setConnected] = useState(false);
-  const emptyDraft = () => ({
+  const connected = useContext(MessagingConnection);
+  const seen = useMessageReadState(userId);
+  const emptyDraft = (): Draft => ({
     submissionId: crypto.randomUUID(),
     text: '',
-    storagePath: null as string | null,
+    storagePath: null,
   });
   const { data: initialDraft } = useQuery({
     queryKey: draftKey,
@@ -76,8 +100,11 @@ export function ConversationThread({
     }));
   };
   const path = `/v1/${isRoom ? 'shoot-rooms' : 'conversations'}/${id}/messages`;
+  const messageRefreshInterval = connected ? 30_000 : 5_000;
   const messages = useInfiniteQuery({
     queryKey,
+    staleTime: messageRefreshInterval,
+    gcTime: 15 * 60_000,
     initialPageParam: '',
     queryFn: ({ pageParam, signal }) => {
       const params = new URLSearchParams();
@@ -87,54 +114,48 @@ export function ConversationThread({
     },
     getNextPageParam: (page) => page.before ?? undefined,
     refetchInterval: (query) =>
-      connected ||
-      isUnauthorized(query.state.error) ||
-      (query.state.error instanceof RequestError &&
-        query.state.error.reason === 'network_unavailable')
-        ? false
-        : 5000,
+      isUnauthorized(query.state.error) ? false : messageRefreshInterval,
   });
 
-  useEffect(() => {
-    if (!supabase) return;
-    const refresh = () => {
-      void refreshInbox(client, userId);
-      void client.invalidateQueries({
-        queryKey: ['conversation', userId, isRoom ? 'room' : 'direct', id],
+  const refresh = () => {
+    void refreshInbox(client, userId);
+    void client.invalidateQueries({ queryKey });
+  };
+  const sendMessage = async (input: typeof draft) => {
+    const payload = isRoom ? { text: input.text, storagePath: input.storagePath } : input;
+    const saved = await post<Message>(path, payload, input.submissionId);
+    const message = conversation.canReplyAsStudio
+      ? {
+          ...saved,
+          senderStudioId: conversation.studioId,
+          senderName: conversation.providerName,
+          senderAvatarPath: conversation.providerAvatarPath,
+        }
+      : saved;
+    if (message.id) {
+      await client.cancelQueries({ queryKey, exact: true });
+      client.setQueryData<InfiniteData<Messages, string>>(queryKey, (history) => {
+        if (
+          !history ||
+          history.pages.some((page) => page.items.some((item) => item.id === message.id))
+        )
+          return history;
+        const [latest, ...earlier] = history.pages;
+        return {
+          ...history,
+          pages: [{ ...latest, items: [message, ...latest.items] }, ...earlier],
+        };
       });
-    };
-    const channel = supabase
-      .channel(`inbox:${id}`)
-      .on(
-        'postgres_changes',
-        {
-          schema: 'public',
-          table: 'room_messages',
-          event: 'INSERT',
-          filter: `${isRoom ? 'room_id' : 'conversation_id'}=eq.${id}`,
-        },
-        refresh,
-      )
-      .subscribe((status) => {
-        setConnected(status === 'SUBSCRIBED');
-        if (status === 'SUBSCRIBED') refresh();
-      });
-    return () => {
-      void supabase?.removeChannel(channel);
-    };
-  }, [client, id, isRoom, userId]);
+    }
+    refresh();
+  };
 
-  const send = useTask(
-    async (draft: { submissionId: string; text: string; storagePath: string | null }) => {
-      const payload = isRoom ? { text: draft.text, storagePath: draft.storagePath } : draft;
-      await post(path, payload, draft.submissionId);
-      void refreshInbox(client, userId);
-      client.setQueryData(draftKey, (current: typeof draft | undefined) =>
-        current?.submissionId === draft.submissionId ? emptyDraft() : current,
-      );
-      await client.invalidateQueries({ queryKey });
-    },
-  );
+  const send = useTask(async (input: typeof draft) => {
+    await sendMessage(input);
+    client.setQueryData(draftKey, (current: typeof draft | undefined) =>
+      current?.submissionId === input.submissionId ? emptyDraft() : current,
+    );
+  });
   const file = useTask(async (image: File) => {
     const result = await upload(image, isRoom ? 'room-files' : 'conversation-files', id);
     updateDraft({ storagePath: result.storagePath });
@@ -143,6 +164,11 @@ export function ConversationThread({
   const latestQuote = quotes.data?.[0];
   const hasQuote =
     isClient && latestQuote && !latestQuote.bookingId && !isOptimisticId(latestQuote.id);
+  const quoteKey = `quote:${id}`;
+  const markQuoteSeen = useCallback(
+    (quoteId: string) => markInboxItemSeen(userId, quoteKey, quoteId),
+    [userId, quoteKey],
+  );
   const actionsLabel = hasQuote
     ? t.messaging.quoteAvailable
     : isClient
@@ -171,7 +197,7 @@ export function ConversationThread({
   useEffect(() => {
     const mark = () => {
       if (document.visibilityState === 'visible' && latestIncoming && latestIsLoaded)
-        markConversationSeen(userId, id, latestIncoming);
+        markInboxItemSeen(userId, id, latestIncoming);
     };
     mark();
     document.addEventListener('visibilitychange', mark);
@@ -267,6 +293,12 @@ export function ConversationThread({
         onLoadEarlier={() => void messages.fetchNextPage()}
       />
 
+      {sentBookingId && (
+        <p className="messenger-booking-confirmation" role="status">
+          {t.messaging.bookingSent}{' '}
+          <Link to={`/bookings/${sentBookingId}`}>{t.messaging.viewBooking}</Link>
+        </p>
+      )}
       {conversation.roomStatus === 'closed' ? (
         <p className="inbox-room-closed">{t.booking.closed}</p>
       ) : (
@@ -278,6 +310,7 @@ export function ConversationThread({
           }
           text={text}
           attachment={attachment}
+          image={file.isPending || file.isError || attachment ? file.variables : undefined}
           isSending={send.isPending}
           isUploading={file.isPending}
           error={confirmed ? null : send.error}
@@ -295,15 +328,26 @@ export function ConversationThread({
                 onClick={() => setShowActions(true)}
               >
                 <span aria-hidden="true">+</span>
-                {hasQuote && <span className="messenger-quote-dot" aria-hidden="true" />}
+                {hasQuote && seen[quoteKey] !== latestQuote.id && (
+                  <span className="messenger-quote-dot" aria-hidden="true" />
+                )}
               </button>
             )
           }
           onTextChange={(value) => updateDraft({ text: value })}
-          onRemoveAttachment={() => updateDraft({ storagePath: null })}
-          onFile={(image) => file.mutate(image)}
+          onRemoveAttachment={() => {
+            file.reset();
+            updateDraft({ storagePath: null });
+          }}
+          onFile={(image) => {
+            updateDraft({ storagePath: null });
+            file.mutate(image);
+          }}
+          onRetryUpload={() => {
+            if (file.variables) file.mutate(file.variables);
+          }}
           onSubmit={() => {
-            if (!send.isPending && !file.isPending && (text.trim() || attachment))
+            if (!send.isPending && !file.isPending && !file.isError && (text.trim() || attachment))
               send.mutate({ submissionId, text, storagePath: attachment });
           }}
         />
@@ -317,10 +361,16 @@ export function ConversationThread({
             setShowActions(false);
             requestAnimationFrame(() => actionsButton.current?.focus());
           }}
-          onRecommend={async (text, submissionId) => {
-            await post(path, { text, storagePath: null, submissionId }, submissionId);
-            void refreshInbox(client, userId);
-            await client.invalidateQueries({ queryKey });
+          onRecommend={(text, submissionId) =>
+            sendMessage({ text, storagePath: null, submissionId })
+          }
+          onViewQuote={markQuoteSeen}
+          onBooked={(booking) => {
+            setSentBookingId(booking.id);
+            setShowActions(false);
+            requestAnimationFrame(() => actionsButton.current?.focus());
+            void quotes.refetch();
+            refresh();
           }}
         />
       )}

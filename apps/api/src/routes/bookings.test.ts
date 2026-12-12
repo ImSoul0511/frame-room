@@ -211,6 +211,14 @@ describe('booking routes (105a)', () => {
       'update creative_projects set version=version+1 where id=$1',
       [PROJECT_ID],
     );
+    expect(tx.execute).toHaveBeenCalledWith(
+      expect.stringContaining('insert into conversations(client_id,photographer_id,studio_id)'),
+      [BOOKING_ID],
+    );
+    expect(tx.execute).toHaveBeenCalledWith(
+      expect.stringContaining('insert into room_messages(conversation_id,sender_id,submission_id'),
+      [BOOKING_ID],
+    );
     await app.close();
   });
 

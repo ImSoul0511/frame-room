@@ -1,5 +1,5 @@
 import { TextArea } from '@astryxdesign/core/TextArea';
-import type { ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { Action, Feedback, FilePicker } from '../../components/ui';
 import { isUnauthorized } from '../../lib/api';
 import { useStrings } from '../../lib/i18n';
@@ -9,6 +9,7 @@ export function MessageComposer({
   senderLabel,
   text,
   attachment,
+  image,
   isSending,
   isUploading,
   error,
@@ -17,11 +18,13 @@ export function MessageComposer({
   onTextChange,
   onRemoveAttachment,
   onFile,
+  onRetryUpload,
   onSubmit,
 }: {
   senderLabel?: string;
   text: string;
   attachment: string | null;
+  image?: File;
   isSending: boolean;
   isUploading: boolean;
   error: Error | null;
@@ -30,9 +33,19 @@ export function MessageComposer({
   onTextChange: (value: string) => void;
   onRemoveAttachment: () => void;
   onFile: (image: File) => void;
+  onRetryUpload: () => void;
   onSubmit: () => void;
 }) {
   const t = useStrings();
+  const preview = useRef<HTMLImageElement>(null);
+  useEffect(() => {
+    const element = preview.current;
+    if (!image || !element) return;
+    const url = URL.createObjectURL(image);
+    element.hidden = false;
+    element.src = url;
+    return () => URL.revokeObjectURL(url);
+  }, [image]);
   return (
     <form
       className="messenger-composer"
@@ -65,16 +78,25 @@ export function MessageComposer({
         controlClassName="messenger-composer-control"
       />
       <small className="messenger-composer-hint">{t.messaging.enterToSend}</small>
-      {isUploading ? (
-        <p className="messenger-attachment-ready" role="status">
-          {t.messaging.imageUploading}
-        </p>
-      ) : attachment ? (
+      {image || attachment ? (
         <div className="messenger-attachment-ready">
-          <span role="status">{t.explore.referenceReady}</span>
+          {image && (
+            <img
+              ref={preview}
+              className="messenger-draft-preview"
+              alt={t.messaging.imageAttached}
+              onError={(event) => (event.currentTarget.hidden = true)}
+            />
+          )}
+          {isUploading || attachment ? (
+            <span role="status">
+              {isUploading ? t.messaging.imageUploading : t.explore.referenceReady}
+            </span>
+          ) : null}
           <button
             className="messenger-remove-attachment"
             type="button"
+            disabled={isUploading || isSending}
             onClick={onRemoveAttachment}
           >
             {t.delete}
@@ -93,20 +115,27 @@ export function MessageComposer({
           <Action
             type="submit"
             pending={isSending}
-            disabled={isUploading || (!text.trim() && !attachment)}
+            disabled={isUploading || Boolean(uploadError) || (!text.trim() && !attachment)}
           >
             {t.booking.send}
           </Action>
         </div>
       </div>
       {uploadError && (
-        <Feedback
-          error={
-            isUnauthorized(uploadError)
-              ? uploadError
-              : new Error(`${t.messaging.imageUploadFailed} ${uploadError.message}`)
-          }
-        />
+        <>
+          <Feedback
+            error={
+              isUnauthorized(uploadError)
+                ? uploadError
+                : new Error(`${t.messaging.imageUploadFailed} ${uploadError.message}`)
+            }
+          />
+          {!isUnauthorized(uploadError) && (
+            <Action secondary onClick={onRetryUpload} disabled={isSending}>
+              {t.retry}
+            </Action>
+          )}
+        </>
       )}
       <Feedback error={error} />
     </form>

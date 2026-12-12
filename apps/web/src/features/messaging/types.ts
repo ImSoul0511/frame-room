@@ -26,6 +26,7 @@ export type Message = {
   senderName: string | null;
   senderAvatarPath?: string | null;
   bookingId: string | null;
+  bookingServiceName?: string | null;
   text: string;
   type: 'text' | 'image' | 'system';
   createdAt: string;

@@ -22,6 +22,7 @@ import type { Transaction } from '../repositories/database.js';
 import { booking, manageProvider, project } from './access.js';
 import { requireCondition } from '../lib/errors.js';
 import { proofingTerms } from './collaboration.js';
+import { postBookingInvitation } from './conversations.js';
 
 type BookingScope = Pick<Service, 'genre' | 'photoCount' | 'retouchedCount' | 'revisionLimit'>;
 
@@ -147,6 +148,7 @@ export async function createBooking(
     );
   }
   await tx.execute('update creative_projects set version=version+1 where id=$1', [p.id]);
+  await postBookingInvitation(tx, result.id);
   return result;
 }
 

@@ -47,6 +47,26 @@ describe('media boundary', () => {
     expect(thumb.width).toBe(320);
     expect(thumb.height).toBe(160);
   });
+  it.each(['room-files', 'conversation-files'] as const)(
+    'uploads and verifies one WebP for %s',
+    async (bucket) => {
+      const input = await sharp({
+        create: { width: 1600, height: 800, channels: 3, background: 'white' },
+      })
+        .jpeg()
+        .toBuffer();
+      const put = vi.spyOn(media, 'put').mockResolvedValue();
+      const result = await media.upload(bucket, 'scope', input, 'image/jpeg');
+      expect(put).toHaveBeenCalledTimes(1);
+      const download = vi.spyOn(media, 'download').mockResolvedValue(put.mock.calls[0][2]);
+      await expect(media.verify(bucket, result.storagePath, 'scope')).resolves.toMatchObject({
+        width: 1280,
+        height: 640,
+        mimeType: 'image/webp',
+      });
+      expect(download).toHaveBeenCalledExactlyOnceWith(bucket, result.storagePath);
+    },
+  );
   it('reuses identical gallery bytes only within the same booking round', async () => {
     const input = await sharp({
       create: { width: 64, height: 64, channels: 3, background: 'white' },

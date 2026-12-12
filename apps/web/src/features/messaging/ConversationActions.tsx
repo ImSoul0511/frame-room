@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import type { PrivateQuote, Service } from '@frameroom/shared';
+import type { Booking, PrivateQuote, Service } from '@frameroom/shared';
 import { Action, Feedback, Modal, QueryState } from '../../components/ui';
 import { currency, post } from '../../lib/api';
 import { useApi, useTask } from '../../lib/hooks';
@@ -23,15 +23,32 @@ export function ConversationActions({
   quotes,
   onClose,
   onRecommend,
+  onViewQuote,
+  onBooked,
 }: {
   conversation: Conversation;
   isClient: boolean;
   quotes: ReturnType<typeof useApi<PrivateQuote[]>>;
   onClose: () => void;
   onRecommend: (text: string, submissionId: string) => Promise<void>;
+  onViewQuote: (id: string) => void;
+  onBooked: (booking: Booking) => void;
 }) {
   const t = useStrings();
   const [screen, setScreen] = useState<Screen>({ kind: 'options' });
+  const [bookingPending, setBookingPending] = useState(false);
+  const latestQuote = quotes.data?.[0];
+  const latestQuoteId =
+    isClient && latestQuote && !isOptimisticId(latestQuote.id) ? latestQuote.id : undefined;
+  useEffect(() => {
+    if (!latestQuoteId || screen.kind !== 'options') return;
+    const mark = () => {
+      if (document.visibilityState === 'visible') onViewQuote(latestQuoteId);
+    };
+    mark();
+    document.addEventListener('visibilitychange', mark);
+    return () => document.removeEventListener('visibilitychange', mark);
+  }, [latestQuoteId, onViewQuote, screen.kind]);
   const providerId = conversation.studioId ?? conversation.photographerId;
   const provider = useApi<ProviderDetail>(
     `/v1/${conversation.studioId ? 'studios' : 'photographers'}/${providerId}`,
@@ -78,18 +95,27 @@ export function ConversationActions({
   if (screen.kind === 'book' || screen.kind === 'bookQuote') {
     const quote = screen.kind === 'bookQuote' ? screen.quote : undefined;
     const service = screen.kind === 'book' ? screen.service : screen.quote.terms;
-    const latestQuote = quotes.data?.[0];
     return (
-      <Modal key="booking" title={t.workspaceUi.bookQuote} onClose={onClose}>
+      <Modal
+        key="booking"
+        title={t.workspaceUi.bookQuote}
+        onClose={onClose}
+        closeDisabled={bookingPending}
+      >
         <div className="messenger-action-content">
-          <Action secondary onClick={back}>
+          <Action secondary onClick={back} disabled={bookingPending}>
             {t.back}
           </Action>
           <strong>{service.name}</strong>
-          {quote && (latestQuote?.id !== quote.id || latestQuote.bookingId) ? (
+          {!bookingPending && quote && (latestQuote?.id !== quote.id || latestQuote.bookingId) ? (
             <p role="alert">{t.messaging.quoteUnavailable}</p>
           ) : (
-            <BookingForm service={service} quote={quote} onBooked={onClose} />
+            <BookingForm
+              service={service}
+              quote={quote}
+              onBooked={onBooked}
+              onPendingChange={setBookingPending}
+            />
           )}
         </div>
       </Modal>
@@ -100,7 +126,7 @@ export function ConversationActions({
     <Modal
       key="options"
       title={isClient ? t.booking.new : t.messaging.providerActions}
-      pending={recommendation.isPending}
+      closeDisabled={recommendation.isPending}
       onClose={onClose}
     >
       <div className="messenger-action-content">

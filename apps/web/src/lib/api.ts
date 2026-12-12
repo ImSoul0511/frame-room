@@ -7,6 +7,7 @@ import { getLanguage } from './locale-store';
 import { hotSingleton } from './hot-singleton';
 import { optimisticCache, queryClient } from './query-client';
 import { createOptimisticUpdate } from './optimistic-updates';
+import { prepareUploadImage } from './prepare-upload-image';
 export { currency, dateTime } from './format';
 
 export const supabase = hotSingleton(import.meta.hot?.data, 'supabase-client', () =>
@@ -33,7 +34,8 @@ async function readRequestError(response: Response) {
   const error = errorSchema.safeParse(await response.json().catch(() => null));
   return new RequestError(
     response.status,
-    error.success ? (error.data.error.details[0]?.reason ?? 'generic') : 'generic',
+    (error.success ? error.data.error.details[0]?.reason : undefined) ??
+      (response.status === 503 ? 'service_unavailable' : 'generic'),
   );
 }
 
@@ -142,7 +144,10 @@ export async function upload(file: File, bucket: string, scopeId?: string) {
   if (file.size > (largeImageBuckets.includes(bucket) ? 50 : 20) * 1024 * 1024)
     throw new RequestError(413, 'file_too_large');
   const form = new FormData();
-  form.append('file', file);
+  const isChatOrReference = ['brief-references', 'room-files', 'conversation-files'].includes(
+    bucket,
+  );
+  form.append('file', isChatOrReference ? await prepareUploadImage(file) : file);
   return api<{ storagePath: string; mimeType: string }>(
     `/v1/uploads?${new URLSearchParams({ bucket, ...(scopeId ? { scopeId } : {}) })}`,
     { method: 'POST', body: form },

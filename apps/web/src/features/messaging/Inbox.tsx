@@ -13,6 +13,7 @@ import {
   conversationKind,
   conversationTab,
   inboxUrl,
+  useInboxConversations,
   type InboxSelection,
   type useInbox,
 } from './inbox-data';
@@ -54,12 +55,16 @@ export function Inbox({
   const [assistantOpen, setAssistantOpen] = useState(false);
   const { messages: assistantMessages } = useAssistantHistory();
   const showingAssistant = tab === 'personal' && assistantOpen && !active;
-  const studios = useApi<Studio[]>('/v1/me/studios', Boolean(session && tab === 'studio'));
+  const studios = useApi<Studio[]>(
+    '/v1/me/studios',
+    Boolean(session && tab === 'studio'),
+    undefined,
+    30_000,
+  );
   const managed = (studios.data ?? []).filter((s) => s.role === 'manager');
-  const scoped = useApi<Conversation[]>(
+  const scoped = useInboxConversations(
     `/v1/conversations?scope=direct&studio=${studioFilter}`,
     Boolean(session && tab === 'studio' && studioFilter),
-    15000,
   );
   const entries = (tab === 'studio' && studioFilter ? (scoped.data ?? []) : list.data).filter(
     (item) =>
@@ -92,6 +97,8 @@ export function Inbox({
   const projects = useApi<Pick<CreativeProject, 'id' | 'title'>[]>(
     '/v1/creative-projects',
     Boolean(session && work),
+    undefined,
+    30_000,
   );
   const projectsWithRooms = new Set(entries.map((item) => item.projectId));
   const workspaceLinks = work

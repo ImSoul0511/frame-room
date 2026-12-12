@@ -95,27 +95,25 @@ export function ConversationHistory({
       {items.length === 0 && !query.isPending && !query.error && !pendingMessage ? (
         <p className="messenger-empty-history">{t.messaging.emptyConversation}</p>
       ) : null}
-      {items.map((message) => (
-        <MessageBubble
-          key={message.id}
-          message={message}
-          avatarPath={
-            message.type === 'system' && message.bookingId
-              ? providerAvatarPath
-              : message.senderAvatarPath
-          }
-          isOwn={
-            message.senderStudioId || (message.type === 'system' && message.bookingId)
-              ? !isClient
-              : message.senderId === userId
-          }
-          name={
-            message.type === 'system' && message.bookingId
-              ? providerName
-              : (message.senderName ?? (message.senderId === userId ? currentUserName : peerName))
-          }
-        />
-      ))}
+      {items.map((message) => {
+        const providerUpdate =
+          message.type === 'system' && message.bookingId && message.text !== 'booking_requested';
+        return (
+          <MessageBubble
+            key={message.id}
+            message={message}
+            avatarPath={providerUpdate ? providerAvatarPath : message.senderAvatarPath}
+            isOwn={
+              message.senderStudioId || providerUpdate ? !isClient : message.senderId === userId
+            }
+            name={
+              providerUpdate
+                ? providerName
+                : (message.senderName ?? (message.senderId === userId ? currentUserName : peerName))
+            }
+          />
+        );
+      })}
       {pendingMessage ? (
         <MessageBubble
           key={pendingMessage.id}

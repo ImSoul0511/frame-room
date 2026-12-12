@@ -14,6 +14,7 @@ import { useStrings } from '../lib/i18n';
 import '../discovery.css';
 
 const PAGE_SIZE = 12;
+const resultCache = { staleTime: 60_000, gcTime: 15 * 60_000 };
 
 export function DiscoverySearchPage() {
   const [params] = useSearchParams();
@@ -44,7 +45,7 @@ function DiscoverySearch() {
   const results = useInfiniteQuery({
     queryKey: ['api', 'discovery-search', mode, query, city, genre, activeTags, sort],
     enabled: mode === 'style',
-    staleTime: 30_000,
+    ...resultCache,
     initialPageParam: 1,
     queryFn: ({ pageParam, signal }) => {
       const queryParams = new URLSearchParams({
@@ -67,6 +68,7 @@ function DiscoverySearch() {
   const photographers = useInfiniteQuery({
     queryKey: ['api', 'discovery-providers', query, city, genre, priceMax, ratingMin, sort],
     enabled: mode === 'photographers',
+    ...resultCache,
     initialPageParam: 1,
     queryFn: ({ pageParam, signal }) => {
       const search = new URLSearchParams({ page: String(pageParam), pageSize: String(PAGE_SIZE) });
@@ -271,7 +273,10 @@ function DiscoverySearch() {
             </button>
           </form>
         </aside>
-        <div className="discovery-results" aria-busy={activeQuery.isFetching}>
+        <div
+          className="discovery-results"
+          aria-busy={activeQuery.isPending || activeQuery.isFetchingNextPage}
+        >
           {mode === 'style' && (
             <div className="discovery-sort">
               <Select

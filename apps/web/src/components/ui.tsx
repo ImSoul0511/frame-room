@@ -476,12 +476,14 @@ export function Modal({
   children,
   pending = false,
   open = true,
+  closeDisabled = false,
 }: {
   title: string;
   onClose: () => void;
   children: ReactNode;
   pending?: boolean;
   open?: boolean;
+  closeDisabled?: boolean;
 }) {
   const t = useStrings();
   const ref = useRef<HTMLDialogElement>(null);
@@ -497,14 +499,20 @@ export function Modal({
       onCancel={(event) => {
         event.stopPropagation();
         event.preventDefault();
-        onClose();
+        if (!closeDisabled) onClose();
       }}
       aria-labelledby={id}
       className="modal"
     >
       <div className="row between">
         <h2 id={id}>{title}</h2>
-        <button type="button" className="icon-button" onClick={onClose} aria-label={t.close} />
+        <button
+          type="button"
+          className="icon-button"
+          onClick={onClose}
+          aria-label={t.close}
+          disabled={closeDisabled}
+        />
       </div>
       <ModalSubmissionContext.Provider
         value={{ hide: () => setSubmitted(true), show: () => setSubmitted(false), close: onClose }}

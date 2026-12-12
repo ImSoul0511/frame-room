@@ -25,7 +25,17 @@ The command processes one object at a time, skips normalized WebP and prints fai
 net bytes saved. A rerun repairs delivery metadata after an interrupted conversion. Back up
 originals before applying if you need archival copies of the original pixels.
 
-The API validates uploaded bytes and creates normalized images and paired thumbnails. The initial SQL permits authenticated direct inserts only for owner-prefixed public/profile/reference/search paths; gallery, room, delivery and generated assets are API-only writes. `private.storage_read` controls private reads; API signs private URLs for five minutes. Published portfolio URLs are public even if later hidden through the API. Do not store sensitive or unlicensed content there. Reassignment can stop new reads but cannot revoke an already issued signed URL before expiry.
+The API validates uploaded bytes and normalizes images. Chat attachments in
+`room-files` and `conversation-files` use a single WebP of up to 1280 px on its
+longest side. The API validates the main image when it is attached to a message.
+Existing paired thumbnails stay in Storage. Other preview uploads still generate
+paired thumbnails. The initial SQL permits authenticated direct inserts only for
+owner-prefixed public/profile/reference/search paths. Gallery, room, delivery and
+generated assets are API-only writes. `private.storage_read` controls private
+reads and the API signs private URLs for five minutes. Published portfolio URLs are public
+even if later hidden through the API. Do not store sensitive or unlicensed content
+there. Reassignment can stop new reads but cannot revoke an already issued signed
+URL before expiry.
 
 Public portfolio grids use the 320 px WebP thumbnail through the media endpoint. The endpoint checks
 the source photo's publication status and serves the full-size source for older uploads without a

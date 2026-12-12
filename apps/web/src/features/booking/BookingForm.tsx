@@ -6,6 +6,7 @@ import {
   bookingDurationMinutes,
   initialBookingInputSchema,
   maxBookingDurationMinutes,
+  type Booking,
   type PrivateQuote,
   type CreativeProject,
   type Service,
@@ -33,6 +34,7 @@ export function BookingForm({
   quote,
   initialStart,
   onBooked,
+  onPendingChange,
 }: {
   service: Pick<
     Service,
@@ -53,7 +55,8 @@ export function BookingForm({
   project?: CreativeProject;
   quote?: PrivateQuote;
   initialStart?: string;
-  onBooked?: () => void;
+  onBooked?: (booking: Booking) => void;
+  onPendingChange?: (pending: boolean) => void;
 }) {
   const t = useStrings();
 
@@ -120,23 +123,24 @@ export function BookingForm({
   useEffect(() => {
     if (invalidFields.length) errorSummary.current?.focus();
   }, [invalidFields]);
-  const task = useTask(
-    async (input: z.output<typeof initialBookingInputSchema>) => {
+  const task = useTask(async (input: z.output<typeof initialBookingInputSchema>) => {
+    try {
       if (Date.parse(input.scheduledStart) <= Date.now())
         throw new RequestError(422, 'invalid_interval');
       const content = JSON.stringify(input);
       if (lastSubmission.current?.content !== content)
         lastSubmission.current = { key: crypto.randomUUID(), content };
-      const b = await post<{ projectId: string }>(
+      const booking = await post<Booking>(
         '/v1/booking-requests',
         input,
         lastSubmission.current.key,
       );
-      onBooked?.();
-      nav(`/projects/${b.projectId}?tab=booking`);
-    },
-    { dismissModal: true },
-  );
+      if (onBooked) onBooked(booking);
+      else nav(`/projects/${booking.projectId}?tab=booking`);
+    } finally {
+      onPendingChange?.(false);
+    }
+  });
   const startInvalid = !Number.isFinite(startsAt) || startsAt <= submittedAt;
   const durationInvalid = duration > maxBookingDurationMinutes;
   const submit = () => {
@@ -203,6 +207,7 @@ export function BookingForm({
       return;
     }
     setInvalidFields([]);
+    onPendingChange?.(true);
     task.mutate(parsed.data);
   };
   return (
@@ -266,6 +271,14 @@ export function BookingForm({
             </option>
           ))}
       </Select>
+      {projects.error && (
+        <div className="row wrap">
+          <small role="status">{t.booking.projectsUnavailable}</small>
+          <Action secondary onClick={() => void projects.refetch()} pending={projects.isFetching}>
+            {t.retry}
+          </Action>
+        </div>
+      )}
       <Field
         label={t.project.name}
         value={name}
@@ -327,6 +340,7 @@ export function BookingForm({
         onFile={(file) => reference.mutate(file)}
         disabled={reference.isPending || scope.referencePaths.length >= 12}
       />
+      {reference.isPending && <small role="status">{t.messaging.imageUploading}</small>}
       {scope.referencePaths.map((path, index) => (
         <div className="row between" key={path}>
           <span>
@@ -360,7 +374,8 @@ export function BookingForm({
         </label>
       ))}
       <Area label={t.workspaceUi.deliveryNote} value={note} onChange={setNote} />
-      <Feedback error={task.error ?? reference.error ?? projects.error ?? extras.error} />
+      <Feedback error={task.error ?? reference.error ?? extras.error} />
+      {task.isPending && <small role="status">{t.messaging.sending}</small>}
       <Action type="submit" pending={task.isPending} disabled={reference.isPending}>
         {t.booking.request}
       </Action>

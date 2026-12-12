@@ -38,3 +38,18 @@ Not run. Browser and automated checks were not requested for this UI change.
 - [x] Track unread customer messages per manager with the existing read state.
 - [x] Verify the manager at 375px and the customer at 1280px in Chrome. All 13 messaging specs passed.
 - [ ] Run `pnpm test:db` against a configured disposable test database to verify shared access for two managers and denial after membership removal.
+
+## Booking invitations and chat reliability
+
+- Booking creation writes a direct invitation in the booking transaction. The
+  [backfill](../../supabase/migrations/20261212000100_booking_invitations_in_chat.sql)
+  uses the original booking timestamps and can be replayed. Current chat access
+  limits invitations to the customer and provider side.
+- Sending a package or booking keeps the pending state visible. Viewing a quote
+  clears its marker in that browser. The composer previews selected images and
+  can retry an upload using the same file.
+- Verified new and historical invitations, repeat writes, inbox read markers and
+  outsider denial in isolated PostgreSQL. Browser checks cover the package send,
+  booking success and failure, quote marker, and image preview and retry.
+- Hosted Supabase replay and verification require a designated disposable Cloud
+  project. The backfill has not been applied to the hosted database.

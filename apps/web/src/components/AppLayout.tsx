@@ -10,6 +10,7 @@ import { AccountMenu } from './AccountMenu';
 import { PrimaryNavigation } from './PrimaryNavigation';
 import { ScrollHeader } from './ScrollHeader';
 import { ChatLauncher } from '../features/messaging/ChatLauncher';
+import { MessagingRealtime } from '../features/messaging/MessagingRealtime';
 import { DetailBack, PageFooter, ScrollToTop } from './PageNavigation';
 
 export function AppLayout() {
@@ -19,7 +20,7 @@ export function AppLayout() {
   useEffect(() => {
     if (!hash) window.scrollTo({ top: 0, behavior: 'instant' });
   }, [pathname, hash]);
-  return (
+  const content = (
     <div
       className={`app-layout ${pathname === '/messages' ? 'app-layout-messages' : ''}`}
       onClickCapture={(event) => {
@@ -96,5 +97,8 @@ export function AppLayout() {
         )}
       </div>
     </div>
+  );
+  return (
+    <MessagingRealtime userId={profile ? session?.user.id : undefined}>{content}</MessagingRealtime>
   );
 }

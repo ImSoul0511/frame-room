@@ -102,6 +102,68 @@ test('a stationary pagination sentinel continues loading and recovers from failu
   await expect(page.locator('.load-more')).toHaveCount(0);
 });
 
+test('Explore restores loaded pages when returning before the results expire', async ({ page }) => {
+  const requestedPages: number[] = [];
+  const now = Date.now();
+  let refreshing = false;
+  let resumeRefresh!: () => void;
+  const refreshGate = new Promise<void>((resolve) => {
+    resumeRefresh = resolve;
+  });
+  await page.addInitScript(() => localStorage.setItem('frameroom.language', 'en'));
+  await page.clock.setFixedTime(now);
+  await page.route('**/v1/explore?*', async (route) => {
+    const number = Number(new URL(route.request().url()).searchParams.get('page'));
+    requestedPages.push(number);
+    if (refreshing) await refreshGate;
+    return route.fulfill({
+      json: {
+        data: Array.from({ length: number === 1 ? 12 : 1 }, (_, index) => ({
+          ...photographer,
+          id: `${number}-${index}`,
+          displayName: `${refreshing ? 'Updated provider' : 'Provider'} ${number}-${index}`,
+        })),
+      },
+    });
+  });
+  await page.route(/\/v1\/(photographers|studios)\/[^/?]+$/, (route) =>
+    route.fulfill({ json: { data: { portfolios: [] } } }),
+  );
+  await page.route('**/v1/photos?*', (route) => route.fulfill({ json: { data: [] } }));
+
+  await page.goto('/explore');
+  await page.getByRole('button', { name: 'Show more photographers' }).scrollIntoViewIfNeeded();
+  const results = page.locator('.discovery-results');
+  const cards = results.locator('.directory-card');
+  await expect(cards).toHaveCount(13);
+
+  const navigation = page.locator('.primary-navigation');
+  await navigation.getByRole('link', { name: 'Home' }).click();
+  await expect(results).toHaveCount(0);
+  await navigation.getByRole('link', { name: 'Explore' }).click();
+  await expect(cards).toHaveCount(13);
+  await page.getByRole('button', { name: 'Styles', exact: true }).click();
+  await expect(results.locator('.empty-state')).toBeVisible();
+  await page.getByRole('button', { name: 'Photographers & Studios' }).click();
+  await expect(cards).toHaveCount(13);
+  await expect(results).toHaveAttribute('aria-busy', 'false');
+  expect(requestedPages).toEqual([1, 2]);
+
+  await navigation.getByRole('link', { name: 'Home' }).click();
+  await expect(results).toHaveCount(0);
+  await page.clock.setFixedTime(now + 61_000);
+  refreshing = true;
+  try {
+    await navigation.getByRole('link', { name: 'Explore' }).click();
+    await expect.poll(() => requestedPages).toEqual([1, 2, 1]);
+    await expect(results.getByRole('heading', { name: 'Provider 2-0', exact: true })).toBeVisible();
+    await expect(results.locator('.loading')).toHaveCount(0);
+  } finally {
+    resumeRefresh();
+  }
+  await expect(results.getByRole('heading', { name: 'Updated provider 2-0' })).toBeVisible();
+});
+
 test('search, genre filters, reset, and style mode use their own results', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const searches: URLSearchParams[] = [];
@@ -109,7 +171,11 @@ test('search, genre filters, reset, and style mode use their own results', async
   await page.route('**/v1/explore?*', (route) => {
     const params = new URL(route.request().url()).searchParams;
     searches.push(params);
-    return route.fulfill({ json: { data: params.get('q') === 'nobody' ? [] : [photographer] } });
+    const data =
+      params.get('q') === 'nobody'
+        ? []
+        : [{ ...photographer, displayName: params.has('genre') ? 'Portrait provider' : 'Linh' }];
+    return route.fulfill({ json: { data } });
   });
   await page.route('**/v1/tags', (route) =>
     route.fulfill({
@@ -140,8 +206,13 @@ test('search, genre filters, reset, and style mode use their own results', async
   await page.getByRole('option', { name: 'Chân dung', exact: true }).click();
   await page.getByRole('button', { name: 'Áp dụng bộ lọc' }).click();
   await expect.poll(() => searches.at(-1)?.get('genre')).toBe('portrait');
+  await expect(
+    page.locator('.discovery-results').getByRole('heading', { name: 'Portrait provider' }),
+  ).toBeVisible();
   await page.getByRole('button', { name: 'Xóa bộ lọc' }).click();
-  await expect.poll(() => searches.at(-1)?.has('genre')).toBe(false);
+  await expect(
+    page.locator('.discovery-results').getByRole('heading', { name: 'Linh' }),
+  ).toBeVisible();
   await expect(page).toHaveURL(/project=project-1/);
   await search.getByRole('combobox').fill('nobody');
   await search.getByRole('combobox').press('Enter');

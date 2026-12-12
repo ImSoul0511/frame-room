@@ -87,6 +87,22 @@ export async function readConversation(tx: Transaction, id: string) {
   requireCondition(allowed, 404, 'not_found');
 }
 
+export async function postBookingInvitation(tx: Transaction, bookingId: string) {
+  // The booking insert holds the pair lock. The conversation trigger links any missing booking IDs.
+  await tx.execute(
+    `insert into conversations(client_id,photographer_id,studio_id)
+     select client_id,photographer_id,studio_id from bookings where id=$1 and conversation_id is null
+     on conflict on constraint uq_conversation_pair do nothing`,
+    [bookingId],
+  );
+  await tx.execute(
+    `insert into room_messages(conversation_id,sender_id,submission_id,text,type,created_at)
+     select conversation_id,client_id,id,'booking_requested','system',created_at from bookings where id=$1
+     on conflict on constraint uq_message_submission do nothing`,
+    [bookingId],
+  );
+}
+
 export function listConversations(
   tx: Transaction,
   directOnly = false,
@@ -117,7 +133,8 @@ export function listConversations(
        where m.conversation_id=c.id ${scope} and m.sender_id <> auth.uid()
          and (c.studio_id is null or c.client_id=auth.uid() or m.sender_id=c.client_id
            or m.room_id is not null)
-         and m.type <> 'system' and private.can_read_conversation_message(m.id)
+         and (m.type <> 'system' or m.text = 'booking_requested')
+         and private.can_read_conversation_message(m.id)
        order by m.created_at desc, m.id desc limit 1
      ) latest_incoming on true
      where c.kind='client' and private.can_read_conversation(c.id)
@@ -219,10 +236,14 @@ export async function listMessages(
       senderAvatarPath: string | null;
     }
   >(
-    `select m.*, r.booking_id, s.id as sender_studio_id,
+    `select m.*, coalesce(invitation.id, r.booking_id) as booking_id,
+       invitation.service_name as booking_service_name, s.id as sender_studio_id,
        coalesce(s.name, p.display_name) as sender_name,
        case when s.id is null then p.avatar_path else to_jsonb(s)->>'avatar_path' end as sender_avatar_path
      from room_messages m left join shoot_rooms r on r.id=m.room_id
+     left join bookings invitation on m.room_id is null and m.type='system' and m.text='booking_requested'
+       and invitation.id=m.submission_id and invitation.conversation_id=m.conversation_id
+       and private.can_read_booking(invitation.id)
      left join profiles p on p.id=m.sender_id
      left join conversations c on c.id=m.conversation_id and c.kind='client'
        and m.room_id is null and m.type <> 'system' and m.sender_id <> c.client_id

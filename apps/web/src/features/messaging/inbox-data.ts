@@ -27,8 +27,13 @@ export const inboxUrl = ({ id, kind, tab, showWorkList }: InboxSelection = {}) =
 
 export const projectMessagesUrl = (projectId: string) => `/messages?project=${projectId}`;
 
+export function useInboxConversations(path: string, enabled = true) {
+  const refreshInterval = 15_000;
+  return useApi<Conversation[]>(path, enabled, refreshInterval, refreshInterval);
+}
+
 export function useTeamConversations(enabled = true) {
-  return useApi<Conversation[]>('/v1/team-conversations', enabled, 15000);
+  return useInboxConversations('/v1/team-conversations', enabled);
 }
 
 export function refreshInbox(client: QueryClient, userId: string) {
@@ -44,13 +49,12 @@ export function refreshInbox(client: QueryClient, userId: string) {
 }
 
 export function useInbox(enabled: boolean, selection: InboxSelection = {}) {
-  const direct = useApi<Conversation[]>('/v1/conversations?scope=direct', enabled, 15000);
-  const projects = useApi<Conversation[]>('/v1/project-conversations', enabled, 15000);
+  const direct = useInboxConversations('/v1/conversations?scope=direct', enabled);
+  const projects = useInboxConversations('/v1/project-conversations', enabled);
   const teams = useTeamConversations(enabled);
-  const selected = useApi<Conversation[]>(
+  const selected = useInboxConversations(
     `/v1/project-conversations?room=${selection.id}`,
     enabled && Boolean(selection.id && selection.kind === 'project'),
-    15000,
   );
   const lookupDirect = Boolean(
     selection.id &&
@@ -60,10 +64,9 @@ export function useInbox(enabled: boolean, selection: InboxSelection = {}) {
     teams.isSuccess &&
     !teams.data?.some((thread) => thread.id === selection.id),
   );
-  const selectedDirect = useApi<Conversation[]>(
+  const selectedDirect = useInboxConversations(
     `/v1/conversations?scope=direct&id=${selection.id}`,
     enabled && lookupDirect,
-    15000,
   );
   const queries = [
     ...(lookupDirect ? [selectedDirect] : []),

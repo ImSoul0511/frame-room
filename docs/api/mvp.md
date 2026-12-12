@@ -55,6 +55,13 @@ Direct replies from the provider side of a studio conversation have
 `senderStudioId` and use the studio name as `senderName` in message history.
 The underlying `senderId` continues to record the individual sender.
 
+Creating a booking adds a `booking_requested` system message to the customer and
+provider's direct conversation in the same transaction. The message records the
+client as sender. Message history includes the booking ID and service name for
+participants who can read the booking. A retried booking request keeps its
+original invitation. Migration `20261212000100` adds invitations to existing
+bookings using their original timestamps.
+
 Studio managers replace the shared avatar and cover through
 `PATCH /v1/studios/:id/profile-images` after uploading the image with the studio
 as upload scope. Public studio detail and studio chat use the studio image.
