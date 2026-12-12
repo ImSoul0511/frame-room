@@ -3,10 +3,11 @@ services:
     name: frameroom-api
     runtime: node
     plan: free
-    autoDeployTrigger: 'off'
+    branch: deploy
+    autoDeployTrigger: commit
     buildCommand: >-
       HUSKY=0 npx --yes pnpm@9.15.0 install --frozen-lockfile --prod=false
-      && npx --yes pnpm@9.15.0 --filter 'api...' build
+      && npx --yes pnpm@9.15.0 --filter api... --fail-if-no-match build
     startCommand: node scripts/start-hosted-api.mjs
     healthCheckPath: /health
     envVars:

@@ -17,7 +17,7 @@ This is an internal educational project for Introduction to Software Engineering
 - [Foundation task](plans/tasks/SETUP-001.md) and [verification](plans/tasks/SETUP-001-verification.md)
 - [API contract](docs/api/mvp.md), [database relationships](docs/database/erd.md), and [versioned migrations](supabase/migrations)
 - [Database setup and verification](docs/infrastructure/supabase-cloud-preview.md)
-- [Free deployment on Cloudflare and Render](docs/infrastructure/free-deployment.md)
+- [Deploy from GitHub](#deployment)
 
 Documentation outside `report/` should be English. Reports retain their existing language. The product supports English (default) and Vietnamese, with a persistent language selector and complete translation dictionaries.
 
@@ -31,7 +31,7 @@ Documentation outside `report/` should be English. Reports retain their existing
 | Database  | Local Supabase PostgreSQL, Auth, Storage, Realtime; SQL migrations and RLS                |
 | Workspace | pnpm 9.15.0                                                                               |
 | AI        | AI SDK 7, AI Gateway, hosted Gemini models, pgvector(768), pgmq, TypeScript worker, Sharp |
-| Deferred  | Tauri, hosting, CI/CD, payments, RAW workflows, custom training                           |
+| Deferred  | Tauri, payments, RAW workflows, custom training                                           |
 
 Business routes cover accounts, discovery, portfolios, projects, studios/resources, booking, briefs, rooms, proofing, delivery, reviews, moderation and confirmed AI actions. Ordered migrations implement schema, RLS, Storage, Realtime and queues. The optional Python scaffold remains unused.
 
@@ -114,6 +114,32 @@ require the project settings in `.env.example`.
 
 Process variables override the API's root .env. Vite loads root environment files with its normal mode precedence; restart it after changes. Only VITE_ variables are browser-visible: never use that prefix for secrets or service-role credentials. Match API URL/port and browser URL/WEB_ORIGIN. Vite uses a strict port rather than silently changing origins.
 
+## Deployment
+
+Production builds use the GitHub `deploy` branch. A local commit reaches the hosting providers after it is pushed to `origin/deploy`.
+
+### Render API
+
+For the existing `frameroom-api` service, open **Settings → Build → Source** and select `ImSoul0511/frame-room` under the connected GitHub account. A service using a public Git URL needs to switch to the GitHub integration to enable automatic deploys. Select branch `deploy` and set **Auto-Deploy** to **On Commit**. For a service managed by a Blueprint, sync [render.yaml](render.yaml) from `deploy` to apply those settings. [Render auto-deploy settings](https://render.com/docs/deploys#configuring-auto-deploys)
+
+Use the repository root and the build, start and health-check commands from [render.yaml](render.yaml). Keep the Supabase server variables on the Render service and set `WEB_ORIGIN` to the exact Cloudflare site origin. The hosted start command runs both the API and the background consumer.
+
+### Cloudflare Worker
+
+Connect the existing `frameroom-web` Worker under **Settings → Builds** to `ImSoul0511/frame-room`. Use these settings for [Workers Builds](https://developers.cloudflare.com/workers/ci-cd/builds/configuration/).
+
+| Setting                   | Value                               |
+| ------------------------- | ----------------------------------- |
+| Production branch         | `deploy`                            |
+| Root directory            | `/`                                 |
+| Build command             | `pnpm build:web:hosted`             |
+| Deploy command            | `npx --yes wrangler@4.173.1 deploy` |
+| Builds for other branches | Disabled                            |
+
+Under **Build variables and secrets**, set `HUSKY=0`, `VITE_API_URL` to the Render API origin, `VITE_SUPABASE_URL` to the Supabase project URL, and `VITE_SUPABASE_ANON_KEY` to the publishable or anon key from that project. Vite embeds these three public `VITE_` values in the web bundle. The build uses the repository's Node and pnpm pins and [wrangler.jsonc](wrangler.jsonc) serves the static SPA.
+
+After a push, compare both deployment dashboards with `git rev-parse HEAD`. Check `/health` on Render and refresh `/explore` on the Worker. For sign-in on the hosted site, configure the Worker origin and its `/auth/callback` and `/reset-password` paths in [Supabase Auth URL Configuration](https://supabase.com/docs/guides/auth/redirect-urls).
+
 ## Commands
 
 All workspace commands use the pnpm CLI installed with npm.
@@ -136,7 +162,7 @@ All workspace commands use the pnpm CLI installed with npm.
 | pnpm db:types                             | Generate DB types without overwriting them on command failure     |
 | pnpm --filter web astryx component Button | Inspect installed Astryx APIs                                     |
 
-There are no active GitHub Actions workflows or deployments. The disabled workflow is historical reference. Run local checks and include evidence in reviewed PRs.
+The disabled GitHub Actions workflow is historical reference. Run local checks and include evidence in reviewed PRs.
 
 Use `pnpm test:db` to verify real transactions and RLS on a disposable Cloud project.
 `pnpm test:e2e` runs browser smoke tests and enables the private workflow journey
