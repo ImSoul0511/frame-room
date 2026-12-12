@@ -17,6 +17,7 @@ This is an internal educational project for Introduction to Software Engineering
 - [Foundation task](plans/tasks/SETUP-001.md) and [verification](plans/tasks/SETUP-001-verification.md)
 - [API contract](docs/api/mvp.md), [database relationships](docs/database/erd.md), and [versioned migrations](supabase/migrations)
 - [Database setup and verification](docs/infrastructure/supabase-cloud-preview.md)
+- [Free deployment on Cloudflare and Render](docs/infrastructure/free-deployment.md)
 
 Documentation outside `report/` should be English. Reports retain their existing language. The product supports English (default) and Vietnamese, with a persistent language selector and complete translation dictionaries.
 
