@@ -298,6 +298,16 @@ test('recipient names, messages and composer actions stay readable in dark mode'
   await expectReadableText(page.locator('.messenger-quick-action'));
   await page.locator('.messenger-quick-action').hover();
   await expectReadableText(page.locator('.messenger-quick-action'));
+
+  await page.goto('/home');
+  await page.locator('.floating-chat').click();
+  const quickChat = page.locator('#quick-chat');
+  await expectReadableText(
+    quickChat
+      .getByRole('link', { name: 'Alex', exact: true })
+      .locator('.messenger-conversation-name'),
+  );
+  await expectReadableText(quickChat.locator('.assistant-list-row small'));
 });
 
 test('internal studio groups have a separate audience and no customer booking actions', async ({

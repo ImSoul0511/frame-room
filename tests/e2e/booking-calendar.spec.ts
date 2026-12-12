@@ -271,6 +271,18 @@ test('the month marks occupied dates in purple and opens a timeline only on sele
 test('booking statuses and calendar form fields are readable in both themes', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 900 });
   await prepare(page);
+  await page.route('**/v1/bookings/pending/workspace', (route) =>
+    route.fulfill({
+      json: {
+        data: {
+          booking: { ...pending, totalPrice: 600_000 },
+          project: { title: pending.serviceName },
+          isClient: true,
+          briefs: [],
+        },
+      },
+    }),
+  );
   const badges = page.locator('.booking-list .status');
   await expect(badges.filter({ hasText: 'Chờ xác nhận' })).toBeVisible();
 
@@ -288,6 +300,10 @@ test('booking statuses and calendar form fields are readable in both themes', as
     await expect(dialog).toBeHidden();
     await date.click();
   }
+
+  await page.locator('.booking-card[href="/bookings/pending"]').click();
+  await expect(page).toHaveURL(/\/bookings\/pending$/);
+  await expectReadableText(page.locator('.booking-section-heading .status-pending'));
 });
 
 test('cancelled and rejected bookings leave the list empty', async ({ page }) => {
