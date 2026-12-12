@@ -120,7 +120,7 @@ Production builds use the GitHub `deploy` branch. A local commit reaches the hos
 
 ### Render API
 
-For the existing `frameroom-api` service, open **Settings → Build → Source** and select `ImSoul0511/frame-room` under the connected GitHub account. A service using a public Git URL needs to switch to the GitHub integration to enable automatic deploys. Select branch `deploy` and set **Auto-Deploy** to **On Commit**. For a service managed by a Blueprint, sync [render.yaml](render.yaml) from `deploy` to apply those settings. [Render auto-deploy settings](https://render.com/docs/deploys#configuring-auto-deploys)
+The existing `frame-room` service is connected to `ImSoul0511/frame-room` on branch `deploy` with **Auto-Deploy → On Commit**. To restore this setup, use **Settings → Build → Source** and select the repository under the connected GitHub account. For a service managed by a Blueprint, sync [render.yaml](render.yaml) from `deploy` to apply those settings. [Render auto-deploy settings](https://render.com/docs/deploys#configuring-auto-deploys)
 
 Use the repository root and the build, start and health-check commands from [render.yaml](render.yaml). Keep the Supabase server variables on the Render service and set `WEB_ORIGIN` to the exact Cloudflare site origin. The hosted start command runs both the API and the background consumer.
 

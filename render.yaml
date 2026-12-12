@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: frameroom-api
+    name: frame-room
     runtime: node
     plan: free
     branch: deploy
