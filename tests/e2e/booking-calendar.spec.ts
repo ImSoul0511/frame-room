@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { expectReadableText } from './text-contrast';
 
 test.use({ timezoneId: 'America/New_York' });
 
@@ -265,6 +266,28 @@ test('the month marks occupied dates in purple and opens a timeline only on sele
     await page.screenshot({ path: `.artifacts/booking-timeline-${width}.png`, fullPage: true });
   }
   expect(errors).toEqual([]);
+});
+
+test('booking statuses and calendar form fields are readable in both themes', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 900 });
+  await prepare(page);
+  const badges = page.locator('.booking-list .status');
+  await expect(badges.filter({ hasText: 'Chờ xác nhận' })).toBeVisible();
+
+  for (const theme of ['light', 'dark']) {
+    if (theme === 'dark') await page.locator('.theme-switcher').click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+    for (const badge of await badges.all()) await expectReadableText(badge);
+    const date = page.locator('.calendar-day[aria-current="date"]');
+    await date.click();
+    await expectReadableText(date);
+    await page.getByRole('button', { name: 'Thêm khoảng bận' }).click();
+    const dialog = page.getByRole('dialog');
+    await expectReadableText(dialog.locator('input[type="datetime-local"]').first());
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await date.click();
+  }
 });
 
 test('cancelled and rejected bookings leave the list empty', async ({ page }) => {

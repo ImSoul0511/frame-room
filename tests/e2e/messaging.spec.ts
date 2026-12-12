@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { expectReadableText } from './text-contrast';
 
 const clientId = '11111111-1111-4111-8111-111111111111';
 const providerUserId = '22222222-2222-4222-8222-222222222222';
@@ -272,6 +273,27 @@ test('the customer sees the studio as the sender in their personal inbox', async
   await expect(incoming.getByText('Daylight Studio', { exact: true })).toBeVisible();
   await expect(incoming.getByText('We have an opening on Friday.')).toBeVisible();
   await expect(page.getByText('Replying as Daylight Studio')).toHaveCount(0);
+});
+
+test('recipient names, messages and composer actions stay readable in dark mode', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await prepare(page, 'client', true);
+  await page.goto('/messages');
+  await page.getByRole('button', { name: 'Switch to dark mode' }).click();
+  const recipient = page.getByRole('link', { name: 'Alex', exact: true });
+  await page.mouse.move(0, 0);
+  await expectReadableText(recipient.locator('.messenger-conversation-name'));
+  await expectReadableText(page.locator('.messenger-sidebar-header h2'));
+  await recipient.click();
+  await expectReadableText(recipient.locator('.messenger-conversation-name'));
+  await expectReadableText(page.getByRole('heading', { name: 'Alex' }));
+  await expectReadableText(page.locator('.messenger-message-meta strong').first());
+  await expectReadableText(page.getByRole('link', { name: 'View package' }));
+  await expectReadableText(page.locator('.messenger-quick-action'));
+  await page.locator('.messenger-quick-action').hover();
+  await expectReadableText(page.locator('.messenger-quick-action'));
 });
 
 test('internal studio groups have a separate audience and no customer booking actions', async ({

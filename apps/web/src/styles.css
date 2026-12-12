@@ -1556,7 +1556,7 @@ details summary {
   font-size: 1.125rem;
   margin-bottom: 10px;
 }
-.booking-card > div > span {
+.booking-card > div > span:not(.status) {
   font-size: 0.8125rem;
   color: var(--fr-muted);
 }
