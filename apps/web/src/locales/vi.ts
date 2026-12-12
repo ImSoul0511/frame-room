@@ -9,6 +9,12 @@ export const vietnamese = {
     failed: 'Không thể lưu. Thay đổi chưa lưu đã được hoàn tác.',
     dismiss: 'Đóng',
   },
+  theme: {
+    light: 'Chế độ sáng',
+    dark: 'Chế độ tối',
+    switchToDark: 'Chuyển sang chế độ tối',
+    switchToLight: 'Chuyển sang chế độ sáng',
+  },
   site: siteVietnamese,
   helpAssistant: {
     title: 'Trợ lý FrameRoom',

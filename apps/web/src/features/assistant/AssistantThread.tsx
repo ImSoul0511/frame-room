@@ -23,6 +23,40 @@ interface BubbleMessage {
   sources?: AssistantSource[];
 }
 
+const ASSISTANT_STORAGE_KEY = 'frameroom.assistant.messages';
+
+function loadSavedMessages(): BubbleMessage[] {
+  try {
+    const raw = window.sessionStorage.getItem(ASSISTANT_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is BubbleMessage =>
+        Boolean(item) &&
+        typeof item === 'object' &&
+        typeof (item as BubbleMessage).id === 'string' &&
+        ((item as BubbleMessage).role === 'user' || (item as BubbleMessage).role === 'assistant') &&
+        typeof (item as BubbleMessage).content === 'string',
+    );
+  } catch {
+    return [];
+  }
+}
+
+function saveMessages(messages: BubbleMessage[]) {
+  try {
+    const persistable = messages.filter((item) => item.role !== 'error').slice(-40);
+    if (persistable.length === 0) {
+      window.sessionStorage.removeItem(ASSISTANT_STORAGE_KEY);
+    } else {
+      window.sessionStorage.setItem(ASSISTANT_STORAGE_KEY, JSON.stringify(persistable));
+    }
+  } catch {
+    /* Session storage may be unavailable. */
+  }
+}
+
 const ROUTE_LABELS: Record<string, { en: string; vi: string }> = {
   '/home': { en: 'Home', vi: 'Trang chủ' },
   '/explore': { en: 'Explore', vi: 'Khám phá' },
@@ -129,14 +163,18 @@ export function AssistantThread({
   const { language } = useLanguage();
   const [input, setInput] = useState('');
   const [pending, setPending] = useState(false);
-  const [messages, setMessages] = useState<BubbleMessage[]>([]);
+  const [messages, setMessages] = useState<BubbleMessage[]>(() => loadSavedMessages());
 
   const scrollEndRef = useRef<HTMLDivElement>(null);
-  const nextIdRef = useRef(0);
+  const nextIdRef = useRef(messages.length);
   const nextId = (prefix: string) => {
     nextIdRef.current += 1;
     return `${prefix}-${nextIdRef.current}`;
   };
+
+  useEffect(() => {
+    saveMessages(messages);
+  }, [messages]);
 
   useEffect(() => {
     scrollEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
