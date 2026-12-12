@@ -4,7 +4,11 @@ import { Action, Feedback, PageHeading, QueryState } from '../components/ui';
 import { NotificationText, useNotificationTitle } from '../components/NotificationText';
 import { useApi } from '../lib/hooks';
 import { useStrings } from '../lib/i18n';
-import { useMarkNotificationRead, type NoticePage } from '../lib/notifications';
+import {
+  useMarkAllNotificationsRead,
+  useNotificationSummary,
+  type NoticePage,
+} from '../lib/notifications';
 
 const PAGE_SIZE = 10;
 const TITLE_LIMIT = 90;
@@ -21,39 +25,60 @@ export function NotificationsPage() {
     unread: String(unreadOnly),
   });
   const list = useApi<NoticePage>(`/v1/me/notifications/pages?${params}`, true, 30000);
-  const mark = useMarkNotificationRead();
+  const summary = useNotificationSummary();
+  const mark = useMarkAllNotificationsRead();
   const notices = list.data?.items.filter((notice) => !unreadOnly || !notice.readAt) ?? [];
+  const hasUnread = Boolean(summary.data?.unreadCount) || notices.some((notice) => !notice.readAt);
   return (
     <>
       <PageHeading
         title={t.workspaceUi.notifications}
         subtitle={t.design.notificationDescription}
       />
-      <div className="genre-chips">
-        <button
-          className={unreadOnly ? 'chip' : 'chip selected'}
-          aria-pressed={!unreadOnly}
-          disabled={mark.isPending}
-          onClick={() => {
-            setUnreadOnly(false);
-            setPage(1);
-            setExpandedId(null);
-          }}
+      <div className="notification-toolbar">
+        <div className="row wrap">
+          <button
+            type="button"
+            className={unreadOnly ? 'chip' : 'chip selected'}
+            aria-pressed={!unreadOnly}
+            disabled={mark.isPending}
+            onClick={() => {
+              setUnreadOnly(false);
+              setPage(1);
+              setExpandedId(null);
+            }}
+          >
+            {t.design.allNotices}
+          </button>
+          <button
+            type="button"
+            className={unreadOnly ? 'chip selected' : 'chip'}
+            aria-pressed={unreadOnly}
+            disabled={mark.isPending}
+            onClick={() => {
+              setUnreadOnly(true);
+              setPage(1);
+              setExpandedId(null);
+            }}
+          >
+            {t.design.unread}
+          </button>
+        </div>
+        <Action
+          secondary
+          disabled={!hasUnread}
+          pending={mark.isPending}
+          onClick={() =>
+            mark.mutate(undefined, {
+              onSuccess: () => {
+                if (unreadOnly) setPage(1);
+                setExpandedId(null);
+              },
+            })
+          }
         >
-          {t.design.allNotices}
-        </button>
-        <button
-          className={unreadOnly ? 'chip selected' : 'chip'}
-          aria-pressed={unreadOnly}
-          disabled={mark.isPending}
-          onClick={() => {
-            setUnreadOnly(true);
-            setPage(1);
-            setExpandedId(null);
-          }}
-        >
-          {t.design.unread}
-        </button>
+          {t.workspaceUi.markAllRead}
+        </Action>
       </div>
       <QueryState
         query={list}
@@ -81,44 +106,21 @@ export function NotificationsPage() {
               className={`notification-card ${notice.readAt ? 'is-read' : ''}`}
               key={notice.id}
             >
-              <div className="row between wrap">
-                <div className="notification-card-content">
-                  <NotificationText
-                    notice={notice}
-                    heading
-                    title={
-                      destination ? <Link to={destination}>{visibleTitle}</Link> : visibleTitle
-                    }
-                  />
-                  {isLong ? (
-                    <button
-                      type="button"
-                      className="text-button notification-expand"
-                      aria-expanded={expanded}
-                      onClick={() => setExpandedId(expanded ? null : notice.id)}
-                    >
-                      {expanded ? t.design.showLess : t.design.showMore}
-                    </button>
-                  ) : null}
-                </div>
-                {!notice.readAt ? (
-                  <Action
-                    secondary
-                    pending={mark.isPending && mark.variables === notice.id}
-                    disabled={mark.isPending}
-                    onClick={() =>
-                      mark.mutate(notice.id, {
-                        onSuccess: () => {
-                          if (unreadOnly && page > 1 && notices.length === 1 && !list.data?.hasMore)
-                            setPage((current) => Math.max(1, current - 1));
-                        },
-                      })
-                    }
-                  >
-                    {t.workspaceUi.markRead}
-                  </Action>
-                ) : null}
-              </div>
+              <NotificationText
+                notice={notice}
+                heading
+                title={destination ? <Link to={destination}>{visibleTitle}</Link> : visibleTitle}
+              />
+              {isLong ? (
+                <button
+                  type="button"
+                  className="text-button notification-expand"
+                  aria-expanded={expanded}
+                  onClick={() => setExpandedId(expanded ? null : notice.id)}
+                >
+                  {expanded ? t.design.showLess : t.design.showMore}
+                </button>
+              ) : null}
             </article>
           );
         })}

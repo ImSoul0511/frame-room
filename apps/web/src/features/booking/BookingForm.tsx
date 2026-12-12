@@ -13,6 +13,7 @@ import {
 } from '@frameroom/shared';
 import { useApi, useTask } from '../../lib/hooks';
 import { post, currency, dateTime, upload, RequestError } from '../../lib/api';
+import { InlineImage } from '../../components/InlineImage';
 import {
   Action,
   Area,
@@ -341,24 +342,35 @@ export function BookingForm({
         disabled={reference.isPending || scope.referencePaths.length >= 12}
       />
       {reference.isPending && <small role="status">{t.messaging.imageUploading}</small>}
-      {scope.referencePaths.map((path, index) => (
-        <div className="row between" key={path}>
-          <span>
-            {t.project.reference} {index + 1}
-          </span>
-          <Action
-            secondary
-            onClick={() =>
-              set(
-                'referencePaths',
-                scope.referencePaths.filter((item) => item !== path),
-              )
-            }
-          >
-            {t.delete}
-          </Action>
+      {(scope.referencePaths.length > 0 || reference.isPending) && (
+        <div className="reference-images">
+          {scope.referencePaths.map((path, index) => (
+            <div key={path} className="reference-image-field">
+              <InlineImage
+                source={{ kind: 'reference', value: path }}
+                alt={`${t.project.reference} ${index + 1}`}
+              />
+              <Action
+                secondary
+                onClick={() =>
+                  set(
+                    'referencePaths',
+                    scope.referencePaths.filter((item) => item !== path),
+                  )
+                }
+              >
+                {t.delete}
+              </Action>
+            </div>
+          ))}
+          {reference.isPending && reference.variables && (
+            <InlineImage
+              source={{ kind: 'local', value: reference.variables }}
+              alt={`${t.project.reference} ${scope.referencePaths.length + 1}`}
+            />
+          )}
         </div>
-      ))}
+      )}
       {extras.data?.map((extra) => (
         <label key={extra.id} className="checkbox-row">
           <input

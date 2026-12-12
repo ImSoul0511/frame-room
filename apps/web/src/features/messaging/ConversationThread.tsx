@@ -28,7 +28,7 @@ import { refreshInbox } from './inbox-data';
 import { MessagingConnection } from './MessagingRealtime';
 import type { Conversation, Message, Messages } from './types';
 
-type Draft = { submissionId: string; text: string; storagePath: string | null };
+type Draft = { submissionId: string; text: string; storagePath: string | null; image?: File };
 
 export function ConversationThread({
   conversation,
@@ -91,7 +91,7 @@ export function ConversationThread({
     subscribeToDraft,
     () => client.getQueryData<typeof initialDraft>(draftKey) ?? initialDraft,
   );
-  const { text, storagePath: attachment, submissionId } = draft;
+  const { text, storagePath: attachment, submissionId, image } = draft;
   const updateDraft = (change: Partial<typeof draft>) => {
     client.setQueryData(draftKey, (previous: typeof draft | undefined) => ({
       ...(previous ?? emptyDraft()),
@@ -121,7 +121,7 @@ export function ConversationThread({
     void refreshInbox(client, userId);
     void client.invalidateQueries({ queryKey });
   };
-  const sendMessage = async (input: typeof draft) => {
+  const sendMessage = async (input: Omit<Draft, 'image'>) => {
     const payload = isRoom ? { text: input.text, storagePath: input.storagePath } : input;
     const saved = await post<Message>(path, payload, input.submissionId);
     const message = conversation.canReplyAsStudio
@@ -150,15 +150,15 @@ export function ConversationThread({
     refresh();
   };
 
-  const send = useTask(async (input: typeof draft) => {
-    await sendMessage(input);
+  const send = useTask(async ({ submissionId, text, storagePath }: Draft) => {
+    await sendMessage({ submissionId, text, storagePath });
     client.setQueryData(draftKey, (current: typeof draft | undefined) =>
-      current?.submissionId === input.submissionId ? emptyDraft() : current,
+      current?.submissionId === submissionId ? emptyDraft() : current,
     );
   });
   const file = useTask(async (image: File) => {
     const result = await upload(image, isRoom ? 'room-files' : 'conversation-files', id);
-    updateDraft({ storagePath: result.storagePath });
+    updateDraft({ storagePath: result.storagePath, image });
   });
   const isClient = conversation.clientId === userId;
   const latestQuote = quotes.data?.[0];
@@ -283,6 +283,7 @@ export function ConversationThread({
         query={messages}
         items={items}
         pendingMessage={pendingMessage}
+        pendingImage={pendingDraft?.image}
         pendingStatus={send.isError ? t.messaging.sendFailed : t.messaging.sending}
         userId={userId}
         currentUserName={currentUserName}
@@ -310,7 +311,7 @@ export function ConversationThread({
           }
           text={text}
           attachment={attachment}
-          image={file.isPending || file.isError || attachment ? file.variables : undefined}
+          image={file.isPending || file.isError ? file.variables : image}
           isSending={send.isPending}
           isUploading={file.isPending}
           error={confirmed ? null : send.error}
@@ -337,10 +338,10 @@ export function ConversationThread({
           onTextChange={(value) => updateDraft({ text: value })}
           onRemoveAttachment={() => {
             file.reset();
-            updateDraft({ storagePath: null });
+            updateDraft({ storagePath: null, image: undefined });
           }}
           onFile={(image) => {
-            updateDraft({ storagePath: null });
+            updateDraft({ storagePath: null, image: undefined });
             file.mutate(image);
           }}
           onRetryUpload={() => {
@@ -348,7 +349,7 @@ export function ConversationThread({
           }}
           onSubmit={() => {
             if (!send.isPending && !file.isPending && !file.isError && (text.trim() || attachment))
-              send.mutate({ submissionId, text, storagePath: attachment });
+              send.mutate(draft);
           }}
         />
       )}

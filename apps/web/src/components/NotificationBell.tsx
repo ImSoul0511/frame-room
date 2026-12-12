@@ -1,10 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../lib/auth';
-import { useApi } from '../lib/hooks';
 import { useStrings } from '../lib/i18n';
-import { useMarkNotificationRead, type Notice } from '../lib/notifications';
-import { Feedback, QueryState } from './ui';
+import { useNotificationSummary } from '../lib/notifications';
+import { QueryState } from './ui';
 import { NotificationText, useNotificationTitle } from './NotificationText';
 
 export function NotificationBell() {
@@ -15,9 +14,9 @@ export function NotificationBell() {
   const [open, setOpen] = useState(false);
   const container = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  const notices = useApi<Notice[]>('/v1/me/notifications', Boolean(profile), 30000);
-  const mark = useMarkNotificationRead();
-  const count = notices.data?.filter((notice) => !notice.readAt).length ?? 0;
+  const summary = useNotificationSummary(Boolean(profile), 30_000);
+  const count = summary.data?.unreadCount ?? 0;
+  const items = summary.data?.items ?? [];
   useEffect(() => {
     if (!open) return;
     const closeOutside = (event: PointerEvent) => {
@@ -76,24 +75,18 @@ export function NotificationBell() {
             </Link>
           </div>
           <div className="notification-preview-list">
-            <QueryState query={notices} empty={notices.data?.length === 0} />
-            {notices.data?.slice(0, 5).map((notice) => (
-              <button
+            <QueryState query={summary} empty={summary.isSuccess && items.length === 0} />
+            {items.map((notice) => (
+              <Link
                 key={notice.id}
-                type="button"
+                to="/notifications"
                 className={`notification-preview-item ${notice.readAt ? '' : 'is-unread'}`}
-                disabled={mark.isPending}
-                onClick={() => {
-                  if (!notice.readAt) mark.mutate(notice.id);
-                  setOpen(false);
-                  navigate('/notifications');
-                }}
+                onClick={() => setOpen(false)}
               >
                 <NotificationText notice={notice} title={titleOf(notice)} />
-              </button>
+              </Link>
             ))}
           </div>
-          <Feedback error={mark.error} />
         </section>
       ) : null}
     </div>

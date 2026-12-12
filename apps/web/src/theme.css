@@ -171,12 +171,15 @@
   color: #8c98b5;
 }
 
+:root[data-theme='dark'] .user-search form {
+  background: var(--fr-surface);
+}
+
 /* Elevated cards, panels, and workspace sections */
 :root[data-theme='dark']
   :is(
     .directory-card,
     .collection-card,
-    .project-card,
     .booking-card,
     .notification-card,
     .service-card,
@@ -258,7 +261,6 @@
     .settings-language-panel .language-switcher select option,
     .fr-selector-control,
     .astryx-selector-popup,
-    .user-search input,
     .user-search-results,
     .discovery-sidebar-search,
     .collection-search,

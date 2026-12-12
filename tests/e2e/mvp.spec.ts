@@ -92,7 +92,7 @@ test('real client and studio manager complete a private shoot workflow', async (
   const outsider = await outsiderContext.newPage();
   try {
     await login(client, process.env.FRAME_ROOM_E2E_CLIENT_EMAIL!, '/projects');
-    await client.getByRole('button', { name: 'Start an idea', exact: true }).click();
+    await client.getByRole('button', { name: 'New project', exact: true }).click();
     const title = `Browser verification ${Date.now()}`;
     await client.getByLabel(/^Project name/).fill(title);
     await client

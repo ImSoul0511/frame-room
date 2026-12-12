@@ -10,7 +10,8 @@ import type { Workspace } from '../lib/types';
 import { isOptimisticId } from '../lib/optimistic-cache';
 import { useApi, useTask } from '../lib/hooks';
 import { useLanguage, useStrings } from '../lib/i18n';
-import { api, currency, dateTime, patch, post } from '../lib/api';
+import { currency, dateTime, patch, post } from '../lib/api';
+import { InlineImage } from '../components/InlineImage';
 import { uploadDelivery, type DeliveryUpload } from '../features/booking/deliveryUpload';
 import {
   Action,
@@ -365,7 +366,14 @@ function BriefPanel({ workspace: w, beforeShoot }: { workspace: Workspace; befor
           </Action>
         ) : null}
       </header>
-      {latest ? <BriefContent workspace={w} brief={latest} /> : <p>{t.booking.noBrief}</p>}
+      {latest ? (
+        <BriefContent workspace={w} brief={latest} />
+      ) : (
+        <>
+          <p>{t.booking.noBrief}</p>
+          <BriefReferences workspace={w} paths={w.project.referencePaths} />
+        </>
+      )}
       {latest && (needsApproval || (pendingProvider && latest.status !== 'closed')) ? (
         <div className="row wrap">
           {needsApproval && !pendingProvider ? (
@@ -413,6 +421,14 @@ function BriefPanel({ workspace: w, beforeShoot }: { workspace: Workspace; befor
           <BriefEditor
             booking={w.booking}
             scheduleOnly={scheduling}
+            references={
+              !scheduling && (
+                <BriefReferences
+                  workspace={w}
+                  paths={baseline.requirements?.referencePaths ?? w.project.referencePaths}
+                />
+              )
+            }
             key={latest?.id ?? w.booking.id}
             initial={{
               ...baseline,
@@ -468,7 +484,16 @@ function BriefContent({
       {brief.content.concept ? (
         <p className="project-description">{brief.content.concept}</p>
       ) : null}
-      {brief.content.requirements ? <BriefRequirements booking={w.booking} brief={brief} /> : null}
+      {brief.content.requirements && (
+        <>
+          <BriefRequirements booking={w.booking} brief={brief} />
+          <BriefReferences
+            workspace={w}
+            paths={brief.content.requirements.referencePaths}
+            brief={brief}
+          />
+        </>
+      )}
       {(['shotList', 'lighting', 'checklist'] as const).map((key) =>
         brief.content[key].length ? (
           <div key={key}>
@@ -525,34 +550,46 @@ function BriefRequirements({
         )}
       </dl>
       {scope.notes ? <p className="project-description">{scope.notes}</p> : null}
-      {scope.referencePaths.map((path, index) => (
-        <BriefReference
-          key={path}
-          url={`/v1/bookings/${booking.id}/brief-versions/${brief.id}/reference?index=${index}`}
-          index={index}
-        />
-      ))}
     </>
   );
 }
 
-function BriefReference({ url, index }: { url: string; index: number }) {
+function BriefReferences({
+  workspace,
+  paths = [],
+  brief,
+}: {
+  workspace: Workspace;
+  paths?: string[];
+  brief?: Workspace['briefs'][number];
+}) {
   const t = useStrings();
-  const load = useTask(async () => api<{ url: string }>(url));
+  if (!paths.length) return null;
+  const versions = brief && !isOptimisticId(brief.id) ? [brief] : workspace.briefs;
   return (
-    <div>
-      {load.data ? (
-        <a href={load.data.url} target="_blank" rel="noreferrer">
-          {t.project.reference} {index + 1}
-        </a>
-      ) : (
-        <Action
-          secondary
-          pending={load.isPending}
-          onClick={() => load.mutate()}
-        >{`${t.project.reference} ${index + 1}`}</Action>
-      )}
-      <Feedback error={load.error} />
+    <div className="reference-images">
+      {paths.map((path, index) => {
+        const saved = versions.find(
+          (version) =>
+            !isOptimisticId(version.id) &&
+            version.content.requirements?.referencePaths?.includes(path),
+        );
+        const savedIndex = saved?.content.requirements?.referencePaths?.indexOf(path) ?? -1;
+        return (
+          <InlineImage
+            key={`${index}-${path}`}
+            alt={`${t.project.reference} ${index + 1}`}
+            source={
+              saved && savedIndex >= 0
+                ? {
+                    kind: 'signed',
+                    value: `/v1/bookings/${workspace.booking.id}/brief-versions/${saved.id}/reference?index=${savedIndex}`,
+                  }
+                : { kind: 'reference', value: path }
+            }
+          />
+        );
+      })}
     </div>
   );
 }

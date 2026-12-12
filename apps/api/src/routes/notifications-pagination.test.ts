@@ -6,9 +6,11 @@ import type { Database, Transaction } from '../repositories/database.js';
 
 const actor = '11111111-1111-4111-8111-111111111111';
 const rows = vi.fn();
+const one = vi.fn();
+const execute = vi.fn();
 const db: Database = {
   isConfigured: true,
-  run: async (_id, action) => action({ rows } as unknown as Transaction),
+  run: async (_id, action) => action({ rows, one, execute } as unknown as Transaction),
   close: async () => {},
 };
 const apps: ReturnType<typeof buildApp>[] = [];
@@ -31,7 +33,11 @@ const notice = (n: number) => ({
   createdAt: '2026-11-25T00:00:00.000Z',
   readAt: null,
 });
-beforeEach(() => rows.mockReset());
+beforeEach(() => {
+  rows.mockReset();
+  one.mockReset();
+  execute.mockReset();
+});
 afterEach(async () => {
   await Promise.all(apps.splice(0).map((instance) => instance.close()));
 });
@@ -72,5 +78,43 @@ describe('GET /v1/me/notifications/pages', () => {
     expect(invalid.statusCode).toBe(400);
     expect(unauthorized.statusCode).toBe(401);
     expect(rows).not.toHaveBeenCalled();
+  });
+});
+
+describe('GET /v1/me/notifications/summary', () => {
+  it('returns the global unread count and a short preview in one query', async () => {
+    const summary = { items: [notice(1)], unreadCount: 120 };
+    one.mockResolvedValue(summary);
+    const response = await app().inject({
+      url: '/v1/me/notifications/summary',
+      headers: { authorization: 'Bearer test' },
+    });
+    expect(response.json().data).toEqual(summary);
+    expect(one).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('limit 5'), [actor]);
+    expect(one.mock.calls[0][0]).toContain('recipient_id=$1 and read_at is null');
+  });
+});
+
+describe('PATCH /v1/me/notifications/read-all', () => {
+  it('marks every unread notification for the authenticated recipient with one update', async () => {
+    const response = await app().inject({
+      method: 'PATCH',
+      url: '/v1/me/notifications/read-all',
+      headers: { authorization: 'Bearer test' },
+    });
+    expect(response.statusCode).toBe(204);
+    expect(execute).toHaveBeenCalledExactlyOnceWith(
+      'update notifications set read_at=now() where recipient_id=$1 and read_at is null',
+      [actor],
+    );
+  });
+
+  it('requires authentication before updating notifications', async () => {
+    const response = await app().inject({
+      method: 'PATCH',
+      url: '/v1/me/notifications/read-all',
+    });
+    expect(response.statusCode).toBe(401);
+    expect(execute).not.toHaveBeenCalled();
   });
 });

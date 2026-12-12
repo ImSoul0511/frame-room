@@ -1,5 +1,6 @@
 import { TextArea } from '@astryxdesign/core/TextArea';
-import { useEffect, useRef, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
+import { InlineImage } from '../../components/InlineImage';
 import { Action, Feedback, FilePicker } from '../../components/ui';
 import { isUnauthorized } from '../../lib/api';
 import { useStrings } from '../../lib/i18n';
@@ -37,15 +38,6 @@ export function MessageComposer({
   onSubmit: () => void;
 }) {
   const t = useStrings();
-  const preview = useRef<HTMLImageElement>(null);
-  useEffect(() => {
-    const element = preview.current;
-    if (!image || !element) return;
-    const url = URL.createObjectURL(image);
-    element.hidden = false;
-    element.src = url;
-    return () => URL.revokeObjectURL(url);
-  }, [image]);
   return (
     <form
       className="messenger-composer"
@@ -81,11 +73,10 @@ export function MessageComposer({
       {image || attachment ? (
         <div className="messenger-attachment-ready">
           {image && (
-            <img
-              ref={preview}
+            <InlineImage
               className="messenger-draft-preview"
+              source={{ kind: 'local', value: image }}
               alt={t.messaging.imageAttached}
-              onError={(event) => (event.currentTarget.hidden = true)}
             />
           )}
           {isUploading || attachment ? (

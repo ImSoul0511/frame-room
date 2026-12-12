@@ -4,23 +4,14 @@ import { Link, useNavigate } from 'react-router-dom';
 import { projectInputSchema, type CreativeProject } from '@frameroom/shared';
 import { post } from '../lib/api';
 import { useApi, useTask } from '../lib/hooks';
-import { useStrings } from '../lib/i18n';
+import { useLanguage, useStrings } from '../lib/i18n';
 import { isOptimisticId } from '../lib/optimistic-cache';
-import {
-  Action,
-  Area,
-  Feedback,
-  Field,
-  Form,
-  Modal,
-  PageHeading,
-  QueryState,
-  Select,
-} from '../components/ui';
-import { Botanical } from '../components/Botanical';
+import { Action, Area, Feedback, Field, Form, Modal, QueryState, Select } from '../components/ui';
+import '../features/projects/projects-list.css';
 
 export function ProjectsPage() {
   const t = useStrings();
+  const { language } = useLanguage();
   const projects = useApi<CreativeProject[]>('/v1/creative-projects');
   const studios = useApi<Studio[]>('/v1/me/studios');
   const managed = (studios.data ?? []).filter((s) => s.role === 'manager');
@@ -30,6 +21,9 @@ export function ProjectsPage() {
   const [idea, setIdea] = useState('');
   const [fieldErrors, setFieldErrors] = useState<{ title?: string; idea?: string }>({});
   const navigate = useNavigate();
+  const dateFormat = new Intl.DateTimeFormat(language === 'vi' ? 'vi-VN' : 'en-US', {
+    dateStyle: 'medium',
+  });
   const create = useTask(
     async () => {
       const p = await post<CreativeProject>('/v1/creative-projects', {
@@ -42,43 +36,83 @@ export function ProjectsPage() {
     { onMutate: () => setOpen(false), onError: () => setOpen(true) },
   );
   return (
-    <>
-      <PageHeading
-        title={t.project.title}
-        subtitle={t.project.subtitle}
-        action={
-          <Action pending={create.isPending} onClick={() => setOpen(true)}>
-            {t.project.new}
-          </Action>
-        }
+    <div className="projects-index">
+      <header className="projects-heading">
+        <h1>{t.project.title}</h1>
+        <button
+          type="button"
+          className="project-create-button"
+          disabled={create.isPending}
+          aria-busy={create.isPending}
+          onClick={() => setOpen(true)}
+        >
+          <span aria-hidden="true">+</span>
+          {t.project.new}
+        </button>
+      </header>
+      <QueryState
+        query={projects}
+        empty={projects.data?.length === 0}
+        emptyMessage={t.project.empty}
       />
-      <QueryState query={projects} empty={projects.data?.length === 0} />
-      <div className="project-grid">
-        {projects.data?.map((p, i) => (
-          <Link
-            className="project-card"
-            key={p.id}
-            to={`/projects/${p.id}`}
-            aria-disabled={isOptimisticId(p.id)}
-            tabIndex={isOptimisticId(p.id) ? -1 : undefined}
-          >
-            <div className={`project-art art-${i % 3}`}>
-              <Botanical />
-            </div>
-            <div className="project-card-body">
-              <span className="eyebrow">{t.project.overview}</span>
-              <small>{p.studioName ?? (p.studioId ? t.nav.studio : t.messaging.personal)}</small>
-              {p.serviceStudioName && (
-                <small>
-                  {t.workspaceUi.fulfilledBy} · {p.serviceStudioName}
-                </small>
-              )}
-              <h2>{p.title}</h2>
-              <p>{p.idea}</p>
-            </div>
-          </Link>
-        ))}
-      </div>
+      {Boolean(projects.data?.length) && (
+        <div className="projects-list">
+          <div className="project-list-columns" aria-hidden="true">
+            <span>{t.project.name}</span>
+            <span>{t.workspaceUi.projectOwner}</span>
+            <span>{t.project.updated}</span>
+          </div>
+          <ul role="list">
+            {projects.data?.map((p) => {
+              const pending = isOptimisticId(p.id);
+              const updated = Date.parse(p.updatedAt);
+              return (
+                <li key={p.id}>
+                  <Link
+                    className="project-list-link"
+                    to={`/projects/${p.id}`}
+                    aria-disabled={pending}
+                    tabIndex={pending ? -1 : undefined}
+                  >
+                    <div className="project-list-details">
+                      <span className="project-list-icon" aria-hidden="true">
+                        <svg width="21" height="21" viewBox="0 0 24 24" fill="none">
+                          <path
+                            d="M3.5 7V6a2 2 0 0 1 2-2H9l2 2h7.5a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2V7Zm0 2h17"
+                            stroke="currentColor"
+                            strokeWidth="1.5"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          />
+                        </svg>
+                      </span>
+                      <div className="project-list-copy">
+                        <h2>{p.title}</h2>
+                        {p.idea && <p>{p.idea}</p>}
+                      </div>
+                    </div>
+                    <div className="project-list-owner">
+                      <span>
+                        {p.studioName ?? (p.studioId ? t.nav.studio : t.messaging.personal)}
+                      </span>
+                      {p.serviceStudioName && (
+                        <small>
+                          {t.workspaceUi.fulfilledBy} · {p.serviceStudioName}
+                        </small>
+                      )}
+                    </div>
+                    {Number.isFinite(updated) && (
+                      <time className="project-list-updated" dateTime={p.updatedAt}>
+                        {dateFormat.format(updated)}
+                      </time>
+                    )}
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
       {open ? (
         <Modal title={t.project.new} onClose={() => setOpen(false)}>
           <Form
@@ -144,7 +178,7 @@ export function ProjectsPage() {
           </Form>
         </Modal>
       ) : null}
-    </>
+    </div>
   );
 }
 export { ProjectPage } from './ProjectPage';

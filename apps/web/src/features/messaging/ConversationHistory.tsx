@@ -17,6 +17,7 @@ export function ConversationHistory({
   query,
   items,
   pendingMessage,
+  pendingImage,
   pendingStatus,
   userId,
   currentUserName,
@@ -29,6 +30,7 @@ export function ConversationHistory({
   query: HistoryQuery;
   items: Message[];
   pendingMessage: Message | null;
+  pendingImage?: File;
   pendingStatus: string;
   userId: string;
   currentUserName: string;
@@ -80,6 +82,15 @@ export function ConversationHistory({
       role="log"
       aria-live="polite"
       aria-relevant="additions"
+      onLoadCapture={(event) => {
+        if (
+          !(event.target instanceof HTMLImageElement) ||
+          !event.target.closest('.messenger-image')
+        )
+          return;
+        const history = event.currentTarget;
+        if (followLatest.current) history.scrollTop = history.scrollHeight;
+      }}
       onScroll={(event) => {
         const history = event.currentTarget;
         followLatest.current =
@@ -122,6 +133,7 @@ export function ConversationHistory({
           isOwn
           name={pendingMessage.senderName ?? currentUserName}
           pendingStatus={pendingStatus}
+          pendingImage={pendingImage}
         />
       ) : null}
     </div>

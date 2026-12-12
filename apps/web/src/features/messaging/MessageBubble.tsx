@@ -1,8 +1,8 @@
 import { Link } from 'react-router-dom';
 import { useStrings } from '../../lib/i18n';
 import { dateTime } from '../../lib/api';
+import { InlineImage } from '../../components/InlineImage';
 import { UserAvatar } from '../../components/UserAvatar';
-import { MessageAttachment } from '../booking/MessageAttachment';
 import type { Message } from './types';
 
 export function MessageBubble({
@@ -10,12 +10,14 @@ export function MessageBubble({
   name,
   isOwn,
   pendingStatus,
+  pendingImage,
   avatarPath,
 }: {
   message: Message;
   name: string;
   isOwn: boolean;
   pendingStatus?: string;
+  pendingImage?: File;
   avatarPath?: string | null;
 }) {
   const t = useStrings();
@@ -25,6 +27,7 @@ export function MessageBubble({
       ? message.text.match(/\n(\/services\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i)
       : null;
   const text = serviceLink ? message.text.slice(0, serviceLink.index) : message.text;
+  const hasBubble = Boolean(text || serviceLink || message.bookingId || message.type === 'system');
   if (message.type === 'system' && !message.bookingId) {
     return (
       <article className="messenger-system-message">
@@ -42,39 +45,49 @@ export function MessageBubble({
           <strong>{name}</strong>
           <time dateTime={message.createdAt}>{dateTime(message.createdAt)}</time>
         </div>
-        <div className="messenger-bubble">
-          {bookingInvitation ? (
-            <>
-              <strong>{t.messaging.bookingInvitation}</strong>
-              {message.bookingServiceName && <p>{message.bookingServiceName}</p>}
-            </>
-          ) : message.type === 'system' ? (
-            <small>{t.messaging.bookingUpdate}</small>
-          ) : null}
-          {text && !bookingInvitation ? (
-            <p>
-              {message.type === 'system'
-                ? (t.statuses[text as keyof typeof t.statuses] ?? text)
-                : text}
-            </p>
-          ) : null}
-          {serviceLink && !pendingStatus ? (
-            <Link to={serviceLink[1]}>{t.messaging.viewService}</Link>
-          ) : null}
-          {message.bookingId ? (
-            <Link to={`/bookings/${message.bookingId}`}>
-              {bookingInvitation ? t.messaging.viewBooking : t.booking.title}
-            </Link>
-          ) : null}
-          {message.storagePath ? (
-            pendingStatus ? (
-              <small>{t.messaging.imageAttached}</small>
-            ) : (
-              <MessageAttachment messageId={message.id} />
-            )
-          ) : null}
-          {pendingStatus ? <small role="status">{pendingStatus}</small> : null}
-        </div>
+        {hasBubble && (
+          <div className="messenger-bubble">
+            {bookingInvitation ? (
+              <>
+                <strong>{t.messaging.bookingInvitation}</strong>
+                {message.bookingServiceName && <p>{message.bookingServiceName}</p>}
+              </>
+            ) : message.type === 'system' ? (
+              <small>{t.messaging.bookingUpdate}</small>
+            ) : null}
+            {text && !bookingInvitation ? (
+              <p>
+                {message.type === 'system'
+                  ? (t.statuses[text as keyof typeof t.statuses] ?? text)
+                  : text}
+              </p>
+            ) : null}
+            {serviceLink && !pendingStatus ? (
+              <Link to={serviceLink[1]}>{t.messaging.viewService}</Link>
+            ) : null}
+            {message.bookingId ? (
+              <Link to={`/bookings/${message.bookingId}`}>
+                {bookingInvitation ? t.messaging.viewBooking : t.booking.title}
+              </Link>
+            ) : null}
+          </div>
+        )}
+        {message.storagePath && (pendingImage || !pendingStatus) ? (
+          <InlineImage
+            className="messenger-image"
+            alt={t.messaging.imageAttached}
+            source={
+              pendingImage
+                ? { kind: 'local', value: pendingImage }
+                : { kind: 'message', value: `/v1/conversation-messages/${message.id}/file` }
+            }
+          />
+        ) : null}
+        {pendingStatus ? (
+          <small className="messenger-send-status" role="status">
+            {pendingStatus}
+          </small>
+        ) : null}
       </div>
     </article>
   );

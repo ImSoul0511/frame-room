@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { expectReadableText } from './text-contrast';
 
 const userId = '11111111-1111-4111-8111-111111111111';
 const projectId = '22222222-2222-4222-8222-222222222222';
@@ -82,6 +83,61 @@ test('studio managers without a photographer profile have no personal portfolio 
   await expect(page.locator('.photographer-account-nav a[href="/studio"]')).toBeVisible();
 });
 
+test('projects show names, ownership and update dates in a readable list', async ({ page }) => {
+  await prepare(page, 'vi');
+  await page.addInitScript(() => localStorage.setItem('frameroom.theme', 'dark'));
+  const updatedAt = '2026-12-12T06:00:00.000Z';
+  await page.route('**/v1/creative-projects', (route) =>
+    route.fulfill({
+      json: {
+        data: [
+          { id: projectId, title: 'Chụp đồ uống', idea: 'Ánh sáng tự nhiên', updatedAt },
+          {
+            id: userId,
+            title: 'Chân dung cuối năm',
+            idea: 'Chụp ngoài trời vào buổi chiều',
+            studioName: 'Studio Ánh Sáng',
+            updatedAt,
+          },
+          {
+            id: '33333333-3333-4333-8333-333333333333',
+            title: 'Ảnh sản phẩm mới',
+            idea: 'Tông nền trung tính',
+            updatedAt,
+          },
+        ],
+      },
+    }),
+  );
+  await page.setViewportSize({ width: 1366, height: 780 });
+  await page.goto('/projects');
+  await expect(page.getByRole('heading', { name: 'Dự án của bạn', exact: true })).toBeVisible();
+  const create = page.getByRole('button', { name: 'Dự án mới', exact: true });
+  const personal = page.getByRole('link', { name: /Chụp đồ uống/ });
+  const studio = page.getByRole('link', { name: /Chân dung cuối năm/ });
+  await expect(personal).toHaveAttribute('href', `/projects/${projectId}`);
+  await expect(personal.getByText('Cá nhân', { exact: true })).toBeVisible();
+  await expect(personal.locator('time')).toHaveAttribute('datetime', updatedAt);
+  await expect(studio.getByText('Studio Ánh Sáng', { exact: true })).toBeVisible();
+  await expect(page.locator('.projects-index .botanical')).toHaveCount(0);
+  await expectReadableText(create);
+  await expectReadableText(personal.getByText('Ánh sáng tự nhiên', { exact: true }));
+  await page.screenshot({ path: '.artifacts/projects-index-dark.png', fullPage: true });
+
+  await page.setViewportSize({ width: 375, height: 800 });
+  await expect(page.getByRole('link', { name: /Ảnh sản phẩm mới/ })).toBeVisible();
+  await expect(page.locator('.project-list-columns')).toBeHidden();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+  await page.screenshot({ path: '.artifacts/projects-index-mobile.png', fullPage: true });
+
+  await page.setViewportSize({ width: 1366, height: 780 });
+  await page.getByRole('button', { name: 'Chuyển sang chế độ sáng' }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await expectReadableText(create);
+  await expectReadableText(studio.getByText('Studio Ánh Sáng', { exact: true }));
+  await page.screenshot({ path: '.artifacts/projects-index-light.png', fullPage: true });
+});
+
 function deferred() {
   let release!: () => void;
   const promise = new Promise<void>((resolve) => {
@@ -106,14 +162,14 @@ for (const width of [375, 1280]) {
       });
     });
     await page.goto('/projects');
-    await page.getByRole('button', { name: 'Start an idea' }).click();
+    await page.getByRole('button', { name: 'New project' }).click();
     await page.getByRole('textbox', { name: /^Project name/ }).fill('Instant project');
     await page.getByRole('textbox', { name: /^Describe your idea/ }).fill('A warm portrait shoot');
     await page.getByRole('button', { name: 'Create project', exact: true }).click();
     try {
-      const card = page.locator('.project-card').filter({ hasText: 'Instant project' });
-      await expect(card).toBeVisible();
-      await expect(card).toHaveAttribute('aria-disabled', 'true');
+      const project = page.getByRole('link', { name: /Instant project/ });
+      await expect(project).toBeVisible();
+      await expect(project).toHaveAttribute('aria-disabled', 'true');
       await expect(page.locator('.sync-status')).toHaveCount(0);
       await expect(page.getByRole('dialog')).toHaveCount(0);
       expect(new URL(page.url()).pathname).toBe('/projects');
@@ -124,7 +180,7 @@ for (const width of [375, 1280]) {
     } finally {
       gate.release();
     }
-    await expect(page.locator('.project-card')).toHaveCount(0);
+    await expect(page.getByRole('link', { name: /Instant project/ })).toHaveCount(0);
     await expect(page.getByRole('dialog').getByRole('alert')).toBeVisible();
     await expect(page.getByRole('textbox', { name: /^Project name/ })).toHaveValue(
       'Instant project',
@@ -144,12 +200,15 @@ test('successful creation navigates using the real server ID', async ({ page }) 
     });
   });
   await page.goto('/projects');
-  await page.getByRole('button', { name: 'Start an idea' }).click();
+  await page.getByRole('button', { name: 'New project' }).click();
   await page.getByRole('textbox', { name: /^Project name/ }).fill('Instant project');
   await page.getByRole('textbox', { name: /^Describe your idea/ }).fill('A warm portrait shoot');
   await page.getByRole('button', { name: 'Create project', exact: true }).click();
   try {
-    await expect(page.locator('.project-card')).toHaveAttribute('aria-disabled', 'true');
+    await expect(page.getByRole('link', { name: /Instant project/ })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
   } finally {
     gate.release();
   }

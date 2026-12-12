@@ -200,6 +200,7 @@ test('booking agreement edits reuse the existing project title and concept', asy
   await prepare(page);
   const bookingId = '44444444-4444-4444-8444-444444444444';
   const briefId = '55555555-5555-4555-8555-555555555555';
+  const referencePath = `${ownerId}/reference.webp`;
   const content = {
     title: 'Bộ ảnh Đà Lạt',
     concept: 'Tông phim ấm đã thống nhất',
@@ -218,7 +219,7 @@ test('booking agreement edits reuse the existing project title and concept', asy
       budget: 1500000,
       crew: '',
       notes: '',
-      referencePaths: [],
+      referencePaths: [referencePath],
       scheduledStart: '2030-12-07T01:00:00Z',
       scheduledEnd: '2030-12-07T03:00:00Z',
     },
@@ -286,6 +287,17 @@ test('booking agreement edits reuse the existing project title and concept', asy
       json: { data: { ...brief, version: 2, content: route.request().postDataJSON() } },
     }),
   );
+  await page.route(
+    `**/v1/bookings/${bookingId}/brief-versions/${briefId}/reference?index=0`,
+    (route) =>
+      route.fulfill({
+        json: {
+          data: {
+            url: `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200"><rect width="300" height="200" fill="teal"/></svg>')}`,
+          },
+        },
+      }),
+  );
   await page.goto(`/bookings/${bookingId}`);
   await expect(page.getByRole('heading', { name: 'Chụp chân dung', exact: true })).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Trợ lý sáng tạo', exact: true })).toHaveCount(0);
@@ -297,6 +309,13 @@ test('booking agreement edits reuse the existing project title and concept', asy
   await expect(page.locator('.booking-milestones')).toHaveCount(0);
   await expect(page.getByRole('textbox', { name: /^Tên dự án/ })).toHaveCount(0);
   await expect(page.getByRole('textbox', { name: 'Ý tưởng tổng thể', exact: true })).toHaveCount(0);
+  const referenceName = 'Ảnh tham khảo 1';
+  await page.locator('.booking-brief .reference-images').scrollIntoViewIfNeeded();
+  const reference = page.getByRole('img', { name: referenceName, exact: true });
+  await expect(reference).toBeVisible();
+  await expect(reference).toHaveJSProperty('naturalWidth', 300);
+  await expect(page.getByRole('button', { name: referenceName, exact: true })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: referenceName, exact: true })).toHaveCount(0);
   for (const width of [1280, 375]) {
     await page.setViewportSize({ width, height: 900 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
@@ -305,6 +324,11 @@ test('booking agreement edits reuse the existing project title and concept', asy
     await page.screenshot({ path: `.artifacts/booking-detail-${width}.png`, fullPage: true });
   }
   await page.getByRole('button', { name: 'Chỉnh yêu cầu chụp', exact: true }).click();
+  const editor = page.getByRole('dialog');
+  await editor.locator('.reference-images').scrollIntoViewIfNeeded();
+  const editorReference = editor.getByRole('img', { name: referenceName });
+  await expect(editorReference).toBeVisible();
+  await expect(editorReference).toHaveJSProperty('naturalWidth', 300);
   const submitted = page.waitForRequest(
     (request) =>
       request.method() === 'POST' &&
@@ -314,6 +338,6 @@ test('booking agreement edits reuse the existing project title and concept', asy
   expect((await submitted).postDataJSON()).toMatchObject({
     title: content.title,
     concept: content.concept,
-    requirements: { people: 1, photoCount: 20 },
+    requirements: { people: 1, photoCount: 20, referencePaths: [referencePath] },
   });
 });

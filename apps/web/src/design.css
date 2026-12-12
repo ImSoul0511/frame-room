@@ -931,26 +931,6 @@ body {
 .panel {
   border-color: var(--fr-line);
 }
-.project-art {
-  background: var(--fr-lavender);
-  position: relative;
-  overflow: hidden;
-  height: 170px;
-}
-.project-art .botanical {
-  position: absolute;
-  right: -20px;
-  bottom: -160px;
-  width: 250px;
-  transform: rotate(-10deg);
-}
-.art-1 {
-  background: #e3e6e9;
-}
-.art-2 {
-  background: #e7e5ee;
-}
-.project-card:hover,
 .studio-card:hover,
 .portfolio-summary:hover {
   box-shadow: 0 10px 25px #35456814;
@@ -1247,6 +1227,18 @@ body {
   align-items: center;
   gap: 8px;
 }
+.notification-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin: 1rem 0;
+}
+.notification-toolbar > .astryx-button {
+  min-height: 44px;
+  padding-inline: 0.875rem;
+}
 .notification-list {
   display: grid;
   gap: 16px;
@@ -1259,13 +1251,6 @@ body {
 }
 .notification-card.is-read {
   border-left-color: var(--fr-line);
-}
-.notification-card .row {
-  align-items: start;
-}
-.notification-card-content {
-  flex: 1 1 240px;
-  min-width: 0;
 }
 .notification-expand {
   margin-top: 6px;

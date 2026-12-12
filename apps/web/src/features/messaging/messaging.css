@@ -26,57 +26,22 @@
   overflow-wrap: anywhere;
 }
 .messenger-image {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  width: 17rem;
+  width: 28rem;
   max-width: 100%;
-  aspect-ratio: 4 / 3;
-  place-items: center;
-  margin-top: 0.25rem;
-  border-radius: 0.5rem;
-  background: rgb(0 0 0 / 5%);
 }
-.messenger-image:has(> button:not([hidden])) {
-  aspect-ratio: auto;
+
+.messenger-message.is-own .messenger-image > img {
+  margin-inline-start: auto;
 }
-.messenger-image > button {
-  display: block;
-  width: 100%;
-  padding: 0;
-  border: 0;
-  border-radius: inherit;
-  background: transparent;
-  cursor: zoom-in;
+
+.messenger-image > small,
+.messenger-send-status {
+  color: var(--fr-muted);
+  font-size: 0.7rem;
 }
-.messenger-image > button[hidden] {
-  display: none;
-}
-.messenger-image > [role='status'],
-.messenger-image-feedback {
-  padding: 0.5rem;
-  text-align: center;
-  font-size: 0.8rem;
-}
-.messenger-image-feedback .text-button {
-  color: inherit;
-  text-decoration: underline;
-}
-.messenger-image > button > img {
-  display: block;
-  width: 100%;
-  height: auto;
-  max-height: 17rem;
-  border-radius: inherit;
-  object-fit: contain;
-}
-.modal:has(> .messenger-image-full) {
-  max-width: 920px;
-}
-.modal > .messenger-image-full {
-  display: block;
-  width: 100%;
-  height: min(70dvh, 700px);
-  object-fit: contain;
+
+.messenger-message.is-own .messenger-send-status {
+  align-self: flex-end;
 }
 .inbox-filters {
   display: flex;
@@ -137,11 +102,8 @@
   border-radius: 50%;
   background: #53658b;
 }
-.messenger-attachment-ready .messenger-draft-preview {
-  width: 3rem;
-  height: 3rem;
-  border-radius: 0.375rem;
-  object-fit: cover;
+.messenger-draft-preview > img {
+  max-height: 8rem;
 }
 .messenger-booking-confirmation {
   margin: 0;

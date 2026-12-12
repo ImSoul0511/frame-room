@@ -568,7 +568,7 @@ test('chat preserves Vietnamese input replacements and waits for IME confirmatio
   await expect(input).toHaveValue('');
 });
 
-test('quick chat reports image loading and errors and opens the image on retry', async ({
+test('quick chat loads the whole image inline without a bubble after retrying', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 375, height: 800 });
@@ -608,12 +608,9 @@ test('quick chat reports image loading and errors and opens the image on retry',
       return route.fulfill({ status: 403, json: { error: 'Access denied' } });
     }
     return route.fulfill({
-      contentType: 'image/png',
+      contentType: 'image/svg+xml',
       headers: { 'content-disposition': 'attachment; filename="reference.png"' },
-      body: Buffer.from(
-        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jVp0AAAAASUVORK5CYII=',
-        'base64',
-      ),
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="600"><circle cx="200" cy="300" r="150" fill="teal"/></svg>',
     });
   });
   const downloads: string[] = [];
@@ -632,36 +629,28 @@ test('quick chat reports image loading and errors and opens the image on retry',
   await expect(message.getByRole('alert')).toContainText('Could not display the image.');
   await expect(message.getByRole('alert')).toContainText('You do not have permission');
   await message.getByRole('button', { name: 'Try again' }).click();
-  const thumbnail = message.getByRole('img', { name: 'Image attached' });
-  await expect(thumbnail).toBeVisible();
-  await expect(thumbnail).toHaveJSProperty('naturalWidth', 1);
-  const bounds = await thumbnail.evaluate((img) => {
-    const image = img.getBoundingClientRect();
-    const bubble = img.closest('.messenger-bubble')!.getBoundingClientRect();
+  const image = message.getByRole('img', { name: 'Image attached' });
+  await expect(image).toBeVisible();
+  await expect(image).toHaveJSProperty('naturalWidth', 400);
+  await expect(image).toHaveCSS('border-top-left-radius', /^[1-9][\d.]*px$/);
+  await expect(message.locator('.messenger-image')).toHaveCSS(
+    'background-color',
+    'rgba(0, 0, 0, 0)',
+  );
+  const bounds = await image.evaluate((img) => {
+    const { width, height } = img.getBoundingClientRect();
     return {
-      insideBubble:
-        image.left >= bubble.left &&
-        image.right <= bubble.right &&
-        image.top >= bubble.top &&
-        image.bottom <= bubble.bottom,
-      square: Math.abs(image.width - image.height) < 1,
+      insideBubble: Boolean(img.closest('.messenger-bubble')),
+      insideControl: Boolean(img.closest('button, a')),
+      keepsAspectRatio: Math.abs(width * 1.5 - height) < 1,
     };
   });
-  expect(bounds).toEqual({ insideBubble: true, square: true });
-  const openImage = message.getByRole('button', { name: 'View larger image' });
-  await openImage.click();
-  const dialog = page.getByRole('dialog', { name: 'Image attached', exact: true });
-  await expect(dialog.getByRole('img')).toHaveJSProperty('naturalWidth', 1);
-  await page.keyboard.press('Escape');
-  await expect(dialog).toBeHidden();
-  await expect(chat).toBeVisible();
-  await expect(openImage).toBeFocused();
+  expect(bounds).toEqual({ insideBubble: false, insideControl: false, keepsAspectRatio: true });
+  await expect(message.locator('.messenger-bubble')).toHaveText('Lighting reference');
   expect(downloads).toEqual([]);
 });
 
-test('the composer shows upload progress, a failure, and confirmation after retrying', async ({
-  page,
-}) => {
+test('the composer previews an image through upload retry and while sending', async ({ page }) => {
   await prepare(page);
   let releaseUpload!: () => void;
   const uploadGate = new Promise<void>((resolve) => {
@@ -704,7 +693,25 @@ test('the composer shows upload progress, a failure, and confirmation after retr
   await expect(
     composer.getByRole('status').filter({ hasText: 'Reference image added' }),
   ).toBeVisible();
-  await expect(composer.getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
+  let releaseSend!: () => void;
+  const sendGate = new Promise<void>((resolve) => {
+    releaseSend = resolve;
+  });
+  await page.route('**/v1/conversations/direct-thread/messages', async (route) => {
+    await sendGate;
+    return route.fulfill({ status: 503, json: {} });
+  });
+  const pending = page.locator('.messenger-history .messenger-message.is-own');
+  try {
+    await composer.getByRole('button', { name: 'Send', exact: true }).click();
+    await expect(pending.getByRole('img', { name: 'Image attached' })).toHaveJSProperty(
+      'naturalWidth',
+      1,
+    );
+    await expect(pending.locator('.messenger-bubble')).toHaveCount(0);
+  } finally {
+    releaseSend();
+  }
 });
 
 for (const view of ['inbox', 'quick chat'] as const) {
@@ -897,13 +904,15 @@ test('project messages use the shared quick chat and Messages inbox with the sam
 }) => {
   await prepare(page);
   await page.goto(`/projects/${projectId}`);
-  await page
-    .locator('.project-workspace .page-heading')
-    .getByRole('button', { name: 'Messages', exact: true })
-    .click();
+  await expect(
+    page.locator('.project-workspace .page-heading').getByRole('button', { name: 'Messages' }),
+  ).toHaveCount(0);
+  await page.getByRole('button', { name: 'Messages', exact: true }).click();
   await expect(page).toHaveURL(`/projects/${projectId}`);
   const mini = page.locator('#quick-chat');
   await expect(mini).toBeVisible();
+  await mini.getByRole('button', { name: 'Work groups' }).click();
+  await mini.getByRole('link', { name: /City portraits/ }).click();
   await page.locator('.messenger-composer textarea').fill('Meet at the north entrance');
   await mini.getByRole('button', { name: 'Back to conversations' }).click();
   await expect(mini.getByRole('button', { name: 'Work groups' })).toHaveAttribute(

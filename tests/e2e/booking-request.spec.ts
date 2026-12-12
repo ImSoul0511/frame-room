@@ -147,6 +147,34 @@ test('package duration fixes the end across midnight regardless of quantity', as
   expect(submissions[0]).not.toHaveProperty('brief.requirements.deliveryDueAt');
 });
 
+test('booking requests show uploaded reference images directly in the form', async ({ page }) => {
+  await prepare(page);
+  const storagePath = `${userId}/reference.webp`;
+  const image = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jVp0AAAAASUVORK5CYII=',
+    'base64',
+  );
+  await page.route('**/v1/uploads?bucket=brief-references', (route) =>
+    route.fulfill({ json: { data: { storagePath, mimeType: 'image/webp' } } }),
+  );
+  await page.route(`**/storage/v1/object/**/brief-references/${storagePath}`, (route) =>
+    route.fulfill({ contentType: 'image/png', body: image }),
+  );
+  await page.goto(bookingPath);
+  await page.getByLabel('Thêm ảnh', { exact: true }).setInputFiles({
+    name: 'reference.png',
+    mimeType: 'image/png',
+    buffer: image,
+  });
+  const references = page.locator('.reference-images');
+  await references.scrollIntoViewIfNeeded();
+  const preview = references.getByRole('img', { name: 'Ảnh tham khảo 1' });
+  await expect(preview).toBeVisible();
+  await expect(preview).toHaveJSProperty('naturalWidth', 1);
+  await references.getByRole('button', { name: 'Xóa', exact: true }).click();
+  await expect(preview).toHaveCount(0);
+});
+
 test('sending an invitation opens its project with a pending booking', async ({ page }) => {
   await prepare(page);
   const projectId = '77777777-7777-4777-8777-777777777777';
@@ -204,6 +232,11 @@ test('sending an invitation opens its project with a pending booking', async ({ 
   );
   await expect(page.getByText('Chờ xác nhận', { exact: true })).toBeVisible();
   await expect(page.getByText('Đã gửi lời mời. Đang chờ nhiếp ảnh gia xác nhận.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Nhắn tin', exact: true })).toHaveCount(0);
+  await expect(
+    page.getByText('Bạn có thể nhắn tin trong dự án sau khi lịch chụp được xác nhận.'),
+  ).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Tin nhắn', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Xác nhận lịch', exact: true })).toHaveCount(0);
 });
 

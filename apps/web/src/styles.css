@@ -481,6 +481,7 @@ details summary {
 .messenger-attachment-ready {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 10px;
   color: #5d6781;
   font-size: 0.75rem;
@@ -1385,51 +1386,6 @@ details summary {
 }
 .project-members .form-stack {
   margin-bottom: 16px;
-}
-.project-card {
-  border: 1px solid var(--fr-line);
-  border-radius: 10px;
-  overflow: hidden;
-}
-.project-art {
-  height: 150px;
-  padding: 20px;
-  display: flex;
-  justify-content: space-between;
-  align-items: end;
-  background: #e9eddf;
-}
-.project-art span {
-  font-family: Georgia, serif;
-  font-style: italic;
-  font-size: 3.75rem;
-  line-height: 1;
-  color: #71805a66;
-}
-.project-art i {
-  font-size: 1.625rem;
-  color: #617147;
-}
-.art-1 {
-  background: #ede4da;
-}
-.art-2 {
-  background: #e1e7e7;
-}
-.project-card-body {
-  padding: 22px;
-}
-.project-card-body h2 {
-  font-size: 1.125rem;
-  margin: 12px 0;
-}
-.project-card-body p {
-  font-size: 0.8125rem;
-  color: var(--fr-muted);
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
 }
 .concept-composer {
   display: grid;

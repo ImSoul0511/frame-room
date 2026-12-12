@@ -7,7 +7,6 @@ import { useStrings } from '../lib/i18n';
 import { useAuth } from '../lib/auth';
 import { Action, Feedback, Modal, PageHeading, QueryState } from '../components/ui';
 import { ProjectMembers } from '../features/projects/ProjectMembers';
-import { ProjectChatButton } from '../features/projects/ProjectChatButton';
 import { projectMessagesUrl } from '../features/messaging/inbox-data';
 import { BookingDetails } from './BookingsPage';
 import '../features/projects/project-workspace.css';
@@ -39,9 +38,7 @@ export function ProjectPage() {
       <PageHeading
         title={p.title}
         action={
-          canAccessBooking ? (
-            <ProjectChatButton projectId={id} />
-          ) : isOwner && !p.bookingId && !p.studioId ? (
+          isOwner && !p.bookingId && !p.studioId ? (
             <Link className="button-link dark" to={`/explore?project=${id}`}>
               {t.project.findProvider}
             </Link>

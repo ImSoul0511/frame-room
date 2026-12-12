@@ -186,7 +186,7 @@ export const workspaceEnglish = {
   restore: 'Approve visibility',
   keepHidden: 'Keep hidden',
   'review-visibility': 'Review visibility updated',
-  markRead: 'Mark read',
+  markAllRead: 'Mark all as read',
   forbidden: 'This area is not available for your current role.',
 };
 export const workspaceVietnamese: typeof workspaceEnglish = {
@@ -377,6 +377,6 @@ export const workspaceVietnamese: typeof workspaceEnglish = {
   restore: 'Duyệt hiển thị',
   keepHidden: 'Tiếp tục ẩn',
   'review-visibility': 'Đã cập nhật hiển thị đánh giá',
-  markRead: 'Đánh dấu đã đọc',
+  markAllRead: 'Đánh dấu tất cả đã đọc',
   forbidden: 'Vai trò hiện tại không có quyền truy cập mục này.',
 };

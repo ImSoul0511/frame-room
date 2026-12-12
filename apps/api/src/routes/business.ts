@@ -305,6 +305,22 @@ function registerBusiness(app: FastifyInstance, deps: ApiDependencies) {
       [c.userId],
     ),
   );
+  route('GET', '/v1/me/notifications/summary', empty, (c, tx) =>
+    tx.one(
+      `select
+        (select count(*)::int from notifications where recipient_id=$1 and read_at is null)
+          as unread_count,
+        coalesce((
+          select jsonb_agg(recent order by recent.created_at desc, recent.id desc)
+          from (
+            select id, booking_id, studio_id, event, due_at, created_at, read_at
+            from notifications where recipient_id=$1
+            order by created_at desc, id desc limit 5
+          ) recent
+        ), '[]'::jsonb) as items`,
+      [c.userId],
+    ),
+  );
   defineRoute(app, deps, {
     method: 'GET',
     url: '/v1/me/notifications/pages',
@@ -351,6 +367,17 @@ function registerBusiness(app: FastifyInstance, deps: ApiDependencies) {
         return { items: rows.slice(0, query.pageSize), hasMore: rows.length > query.pageSize };
       }),
   });
+  route(
+    'PATCH',
+    '/v1/me/notifications/read-all',
+    empty,
+    (c, tx) =>
+      tx.execute(
+        'update notifications set read_at=now() where recipient_id=$1 and read_at is null',
+        [c.userId],
+      ),
+    { status: 204 },
+  );
   route('PATCH', '/v1/me/notifications/:id', empty, (c, tx) =>
     tx.one(
       'update notifications set read_at=coalesce(read_at,now()) where id=$1 and recipient_id=$2 returning *',

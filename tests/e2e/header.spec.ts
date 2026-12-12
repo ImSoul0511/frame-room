@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 
 test('the header hides on scroll down and returns on scroll up', async ({ page }) => {
   for (const width of [1280, 375]) {
@@ -89,6 +89,24 @@ test('header email search opens provider results from the style tab', async ({ p
   expect(new URL(page.url()).searchParams.has('mode')).toBe(false);
 });
 
+test('the header search uses one background in both themes', async ({ page }) => {
+  await page.goto('/home', { waitUntil: 'domcontentloaded' });
+  const search = page.locator('.site-header .user-search form');
+  const input = search.getByRole('combobox');
+  const submit = search.getByRole('button');
+  const transparent = 'rgba(0, 0, 0, 0)';
+  for (const theme of ['light', 'dark']) {
+    if (theme === 'dark') await page.getByRole('button', { name: 'Switch to dark mode' }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+    for (const width of [1280, 375]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect(search).not.toHaveCSS('background-color', transparent);
+      await expect(input).toHaveCSS('background-color', transparent);
+      await expect(submit).toHaveCSS('background-color', transparent);
+    }
+  }
+});
+
 test('header suggests an account by contact email before submitting the search', async ({
   page,
 }) => {
@@ -125,7 +143,7 @@ test('header suggests an account by contact email before submitting the search',
   await expect(page).toHaveURL(/\/providers\/photographer\/linh$/);
 });
 
-test('avatar opens profile, keeps settings inside it and signs out', async ({ page }) => {
+async function mockHeaderSession(page: Page) {
   const projectUrl = process.env.VITE_SUPABASE_URL?.replace(/\/$/, '');
   test.skip(
     !projectUrl,
@@ -160,6 +178,90 @@ test('avatar opens profile, keeps settings inside it and signs out', async ({ pa
       },
     },
   );
+  return { projectUrl, user, userId };
+}
+
+test('notifications mark every page read with a single write', async ({ page }) => {
+  const { projectUrl, userId } = await mockHeaderSession(page);
+  await page.addInitScript(() => localStorage.setItem('frameroom.language', 'vi'));
+  await page.route(`${projectUrl}/**`, (route) => route.abort());
+  const notifications = Array.from({ length: 12 }, (_, index) => ({
+    id: `notice-${index}`,
+    bookingId: null,
+    studioId: null,
+    event: 'bookingUpdated',
+    createdAt: new Date().toISOString(),
+    readAt: index === 11 ? new Date().toISOString() : null,
+  }));
+  const notificationWrites: string[] = [];
+  await page.route('**/v1/**', (route) => {
+    const url = new URL(route.request().url());
+    const path = url.pathname;
+    if (path === '/v1/me/notifications/pages') {
+      const pageNumber = Number(url.searchParams.get('page'));
+      const pageSize = Number(url.searchParams.get('pageSize'));
+      const filtered = notifications.filter(
+        (notice) => url.searchParams.get('unread') !== 'true' || !notice.readAt,
+      );
+      const start = (pageNumber - 1) * pageSize;
+      return route.fulfill({
+        json: {
+          data: {
+            items: filtered.slice(start, start + pageSize),
+            hasMore: filtered.length > start + pageSize,
+          },
+        },
+      });
+    }
+    if (path.startsWith('/v1/me/notifications/') && route.request().method() === 'PATCH') {
+      notificationWrites.push(path);
+      if (path !== '/v1/me/notifications/read-all') return route.fulfill({ status: 404 });
+      const readAt = new Date().toISOString();
+      notifications.forEach((notice) => (notice.readAt ??= readAt));
+      return route.fulfill({ status: 204 });
+    }
+    const data =
+      path === '/v1/me'
+        ? { id: userId, userName: 'menu_check', displayName: 'Menu Check', roles: ['client'] }
+        : path === '/v1/me/notifications/summary'
+          ? {
+              items: notifications.slice(0, 5),
+              unreadCount: notifications.filter((notice) => !notice.readAt).length,
+            }
+          : [];
+    return route.fulfill({ json: { data } });
+  });
+
+  await page.goto('/home');
+  await page.getByRole('button', { name: 'Thông báo (11 Chưa đọc)', exact: true }).click();
+  const preview = page.locator('#notification-preview');
+  await expect(preview.locator('.notification-preview-item')).toHaveCount(5);
+  await preview.locator('.notification-preview-item').first().click();
+  await expect(page).toHaveURL('/notifications');
+  expect(notificationWrites).toEqual([]);
+  await expect(page.locator('.notification-card')).toHaveCount(10);
+  await page.getByRole('button', { name: 'Trang tiếp theo' }).click();
+  await expect(page.locator('.notification-card')).toHaveCount(2);
+  await page.getByRole('button', { name: 'Chưa đọc', exact: true }).click();
+  await expect(page.locator('.notification-card')).toHaveCount(10);
+  await page.getByRole('button', { name: 'Trang tiếp theo' }).click();
+  await expect(page.locator('.notification-card')).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Đánh dấu đã đọc', exact: true })).toHaveCount(0);
+  const markAll = page.getByRole('button', { name: 'Đánh dấu tất cả đã đọc', exact: true });
+  await expect(markAll).toHaveCount(1);
+  await markAll.click();
+  await expect(page.getByText('Bạn đã xem hết thông báo.')).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Phân trang thông báo' })).toHaveCount(0);
+  await expect(markAll).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Thông báo', exact: true })).toBeVisible();
+  expect(notificationWrites).toEqual(['/v1/me/notifications/read-all']);
+  await page.getByRole('button', { name: 'Tất cả thông báo', exact: true }).click();
+  await page.getByRole('button', { name: 'Trang tiếp theo' }).click();
+  await expect(page.locator('.notification-card.is-read')).toHaveCount(2);
+});
+
+test('avatar opens profile, keeps settings inside it and signs out', async ({ page }) => {
+  const { projectUrl, user, userId } = await mockHeaderSession(page);
   let signedOut = false;
   let photographerHasCover = true;
   let profileWrites = 0;
@@ -175,14 +277,6 @@ test('avatar opens profile, keeps settings inside it and signs out', async ({ pa
     roles: ['client'],
     createdAt: new Date().toISOString(),
   };
-  const notifications = Array.from({ length: 12 }, (_, index) => ({
-    id: `notice-${index}`,
-    bookingId: null,
-    studioId: null,
-    event: 'bookingUpdated',
-    createdAt: new Date().toISOString(),
-    readAt: index === 11 ? new Date().toISOString() : null,
-  }));
   await page.route(`${projectUrl}/**`, async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path.endsWith('/logout')) {
@@ -200,31 +294,7 @@ test('avatar opens profile, keeps settings inside it and signs out', async ({ pa
     else await route.abort();
   });
   await page.route('**/v1/**', async (route) => {
-    const url = new URL(route.request().url());
-    const path = url.pathname;
-    if (path === '/v1/me/notifications/pages') {
-      const pageNumber = Number(url.searchParams.get('page'));
-      const pageSize = Number(url.searchParams.get('pageSize'));
-      const filtered = notifications.filter(
-        (notice) => url.searchParams.get('unread') !== 'true' || !notice.readAt,
-      );
-      const start = (pageNumber - 1) * pageSize;
-      await route.fulfill({
-        json: {
-          data: {
-            items: filtered.slice(start, start + pageSize),
-            hasMore: filtered.length > start + pageSize,
-          },
-        },
-      });
-      return;
-    }
-    if (path.startsWith('/v1/me/notifications/') && route.request().method() === 'PATCH') {
-      const item = notifications.find((notice) => path.endsWith(notice.id));
-      if (item) item.readAt = new Date().toISOString();
-      await route.fulfill({ json: { data: item } });
-      return;
-    }
+    const path = new URL(route.request().url()).pathname;
     if (path === '/v1/me' && route.request().method() === 'PATCH') {
       profileWrites++;
       const input = route.request().postDataJSON() as { displayName: string; userName: string };
@@ -262,43 +332,41 @@ test('avatar opens profile, keeps settings inside it and signs out', async ({ pa
     const data =
       path === '/v1/me'
         ? account
-        : path === '/v1/me/notifications'
-          ? notifications
-          : path === '/v1/photographers/me'
-            ? account.roles.includes('photographer')
-              ? { id: 'photo-id' }
-              : null
-            : path === '/v1/photographers/photo-id'
-              ? {
-                  provider: {
-                    id: 'photo-id',
-                    type: 'photographer',
-                    displayName: 'New Check',
-                    city: '',
-                    district: '',
-                    bio: '',
-                    genres: ['portrait'],
-                    styles: [],
-                    priceFrom: null,
-                    ratingAvg: null,
-                    reviewCount: 0,
+        : path === '/v1/photographers/me'
+          ? account.roles.includes('photographer')
+            ? { id: 'photo-id' }
+            : null
+          : path === '/v1/photographers/photo-id'
+            ? {
+                provider: {
+                  id: 'photo-id',
+                  type: 'photographer',
+                  displayName: 'New Check',
+                  city: '',
+                  district: '',
+                  bio: '',
+                  genres: ['portrait'],
+                  styles: [],
+                  priceFrom: null,
+                  ratingAvg: null,
+                  reviewCount: 0,
+                },
+                portfolios: [
+                  {
+                    id: 'fallback-must-not-be-used',
+                    title: 'Published album',
+                    description: '',
+                    genre: 'portrait',
+                    ownerType: 'photographer',
+                    photographerId: 'photo-id',
+                    coverUrl: '/src/assets/genres/portrait.webp',
                   },
-                  portfolios: [
-                    {
-                      id: 'fallback-must-not-be-used',
-                      title: 'Published album',
-                      description: '',
-                      genre: 'portrait',
-                      ownerType: 'photographer',
-                      photographerId: 'photo-id',
-                      coverUrl: '/src/assets/genres/portrait.webp',
-                    },
-                  ],
-                  services: [],
-                  reviews: [],
-                  coverPath: photographerHasCover ? `${userId}/cover.webp` : null,
-                }
-              : [];
+                ],
+                services: [],
+                reviews: [],
+                coverPath: photographerHasCover ? `${userId}/cover.webp` : null,
+              }
+            : [];
     await route.fulfill({ json: { data } });
   });
   await page.goto('/home', { waitUntil: 'domcontentloaded' });
@@ -394,16 +462,7 @@ test('avatar opens profile, keeps settings inside it and signs out', async ({ pa
     'aria-current',
     'page',
   );
-  await profileTabs.getByRole('link', { name: 'Thông báo', exact: true }).click();
-  await expect(page.locator('.notification-card')).toHaveCount(10);
-  await page.getByRole('button', { name: 'Trang tiếp theo' }).click();
-  await expect(page.locator('.notification-card')).toHaveCount(2);
-  await page.getByRole('button', { name: 'Chưa đọc', exact: true }).click();
-  await expect(page.locator('.notification-card')).toHaveCount(10);
-  await page.getByRole('button', { name: 'Trang tiếp theo' }).click();
-  await expect(page.locator('.notification-card')).toHaveCount(1);
-  await page.getByRole('button', { name: 'Đánh dấu đã đọc', exact: true }).click();
-  await expect(page.locator('.notification-card')).toHaveCount(10);
+  await expect(profileTabs.getByRole('link', { name: 'Thông báo', exact: true })).toBeVisible();
   await expect(page.getByRole('textbox', { name: /^Tên hiển thị/ })).toHaveCount(0);
   await profileTabs.getByRole('link', { name: 'Cài đặt', exact: true }).click();
   await expect(page).toHaveURL(/\/settings$/);

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { bookingSchedule, briefContentSchema, type BriefContent } from '@frameroom/shared';
 import { shootLocalDateTime } from '../booking/booking-time';
 import type { Workspace } from '../../lib/types';
@@ -22,6 +22,7 @@ export function BriefEditor({
   error,
   booking,
   scheduleOnly = false,
+  references,
 }: {
   initial: BriefContent;
   onSave: (value: BriefContent) => void;
@@ -29,6 +30,7 @@ export function BriefEditor({
   error?: Error | null;
   booking?: Workspace['booking'];
   scheduleOnly?: boolean;
+  references?: ReactNode;
 }) {
   const t = useStrings();
   const [value, setValue] = useState(initial);
@@ -103,6 +105,7 @@ export function BriefEditor({
           onChange={(text) => setValue({ ...value, [key]: text.split('\n') })}
         />
       ))}
+      {references}
       <Feedback error={error ?? (invalid ? new Error(t.errors.invalid_input) : null)} />
       <Action type="submit" pending={pending}>
         {scheduleOnly ? t.workspaceUi.proposeShootTime : t.project.applyPlan}
