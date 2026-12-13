@@ -5,8 +5,8 @@ import { useLanguage, useStrings } from '../../lib/i18n';
 import type { Tag } from '../../lib/types';
 
 export function TagFilterDialog({
-  selected,
-  onChange,
+  selected: applied,
+  onChange: apply,
 }: {
   selected: string[];
   onChange: (tags: string[]) => void;
@@ -14,8 +14,23 @@ export function TagFilterDialog({
   const t = useStrings();
   const { language } = useLanguage();
   const [open, setOpen] = useState(false);
+  const [selected, onChange] = useState(applied);
+  const [filter, setFilter] = useState('');
+  const normalize = (text: string) =>
+    text
+      .toLocaleLowerCase('vi')
+      .normalize('NFD')
+      .replace(/\p{M}/gu, '')
+      .replaceAll('đ', 'd')
+      .trim();
   const tags = useApi<Tag[]>('/v1/tags', open, undefined, 300_000);
-  const secondary = (tags.data ?? []).filter((tag) => tag.category !== 'genre');
+  const secondary = (tags.data ?? []).filter(
+    (tag) =>
+      tag.category !== 'genre' &&
+      normalize([tag.name, tag.nameVi, tag.slug, ...(tag.aliases ?? [])].join(' ')).includes(
+        normalize(filter),
+      ),
+  );
   const categories = [...new Set(secondary.map((tag) => tag.category || tag.kind))];
   return (
     <>
@@ -23,13 +38,46 @@ export function TagFilterDialog({
         type="button"
         className="tag-filter-trigger"
         aria-haspopup="dialog"
-        onClick={() => setOpen(true)}
+        aria-label={
+          applied.length ? t.design.filterTags + ' · ' + applied.length : t.design.filterTags
+        }
+        title={t.design.filterTags}
+        onClick={() => {
+          onChange(applied);
+          setFilter('');
+          setOpen(true);
+        }}
       >
-        {t.design.filterTags}
-        {selected.length ? ` · ${selected.length}` : ''}
+        <svg
+          aria-hidden="true"
+          width="20"
+          height="20"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.7"
+        >
+          <path d="M3 7h5m4 0h9M3 17h11m4 0h3" />
+          <circle cx="10" cy="7" r="2" />
+          <circle cx="16" cy="17" r="2" />
+        </svg>
+        <span>{t.design.filterTags}</span>
+        {applied.length ? ' ' + applied.length : ''}
       </button>
       {open && (
         <Modal title={t.design.filterTags} onClose={() => setOpen(false)}>
+          <label>
+            {t.site.allTags} ({selected.length}/10)
+            <input
+              type="search"
+              placeholder={t.design.filterTags}
+              value={filter}
+              onChange={(event) => setFilter(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') event.preventDefault();
+              }}
+            />
+          </label>
           <div className="tag-filter-content">
             <button
               type="button"
@@ -69,10 +117,18 @@ export function TagFilterDialog({
                 </div>
               </fieldset>
             ))}
+            {tags.isSuccess && !secondary.length && <p role="status">{t.explore.noResults}</p>}
             <QueryState query={tags} />
           </div>
-          <button type="button" className="button-link dark" onClick={() => setOpen(false)}>
-            {t.close}
+          <button
+            type="button"
+            className="button-link dark"
+            onClick={() => {
+              setOpen(false);
+              apply(selected);
+            }}
+          >
+            {t.discovery.apply}
           </button>
         </Modal>
       )}

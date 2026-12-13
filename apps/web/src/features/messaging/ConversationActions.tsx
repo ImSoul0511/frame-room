@@ -7,6 +7,10 @@ import { useApi, useTask } from '../../lib/hooks';
 import { useStrings } from '../../lib/i18n';
 import { isOptimisticId } from '../../lib/optimistic-cache';
 import type { ProviderDetail } from '../../lib/types';
+import { z } from 'zod';
+import { readTabDraft, writeTabDraft } from '../../lib/tab-draft';
+import { useAuth } from '../../lib/auth';
+import { shootLocalDateTime } from '../booking/booking-time';
 import { BookingForm } from '../booking/BookingForm';
 import { ServiceForm } from '../catalog/ProviderForms';
 import type { Conversation } from './types';
@@ -35,6 +39,34 @@ export function ConversationActions({
   onBooked: (booking: Booking) => void;
 }) {
   const t = useStrings();
+  const { session } = useAuth();
+  const slotKey = JSON.stringify(['booking-slot', session?.user.id, conversation.id]);
+  const [context, setContext] = useState(() => {
+    const value = readTabDraft(
+      slotKey,
+      z.object({
+        start: z.string().optional(),
+        end: z.string().optional(),
+        genre: z.string().nullish(),
+        projectId: z.string().uuid().nullish(),
+      }),
+    );
+    if (!value) return undefined;
+    const { start, end, genre, projectId } = value;
+    return {
+      projectId,
+      slot:
+        start && end && Date.parse(start) > Date.now() && Date.parse(end) > Date.parse(start)
+          ? { start, end, genre }
+          : undefined,
+    };
+  });
+  const slot = context?.slot;
+  const initialStart = slot ? shootLocalDateTime(Date.parse(slot.start)) : undefined;
+  const project = useApi<import('@frameroom/shared').CreativeProject>(
+    '/v1/creative-projects/' + context?.projectId,
+    Boolean(context?.projectId && isClient),
+  );
   const [screen, setScreen] = useState<Screen>({ kind: 'options' });
   const [bookingPending, setBookingPending] = useState(false);
   const latestQuote = quotes.data?.[0];
@@ -109,11 +141,32 @@ export function ConversationActions({
           <strong>{service.name}</strong>
           {!bookingPending && quote && (latestQuote?.id !== quote.id || latestQuote.bookingId) ? (
             <p role="alert">{t.messaging.quoteUnavailable}</p>
+          ) : context?.projectId && !project.data ? (
+            <>
+              <QueryState query={project} />
+              {project.isError && (
+                <Action
+                  secondary
+                  onClick={() => {
+                    writeTabDraft(slotKey, slot);
+                    setContext({ projectId: undefined, slot });
+                  }}
+                >
+                  {t.project.new}
+                </Action>
+              )}
+            </>
           ) : (
             <BookingForm
+              project={project.data}
+              inquiry={slot}
               service={service}
               quote={quote}
-              onBooked={onBooked}
+              initialStart={initialStart}
+              onBooked={(booking) => {
+                writeTabDraft(slotKey, undefined);
+                onBooked(booking);
+              }}
               onPendingChange={setBookingPending}
             />
           )}

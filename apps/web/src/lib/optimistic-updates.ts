@@ -13,6 +13,18 @@ export function createOptimisticUpdate(
 ): CacheUpdate | null {
   const method = options.method?.toUpperCase() ?? 'GET';
   if (!['POST', 'PATCH', 'PUT', 'DELETE'].includes(method)) return null;
+  // These editors refresh only the affected workspace or album, once per batch.
+  if (method === 'PATCH' && /^\/v1\/bookings\/[^/]+\/gallery-groups$/.test(path)) return null;
+  if (
+    method === 'POST' &&
+    ((path.startsWith('/v1/uploads?') &&
+      ['portfolio-images', 'gallery-previews'].includes(
+        new URLSearchParams(path.split('?')[1]).get('bucket') ?? '',
+      )) ||
+      /^\/v1\/portfolios\/[^/]+\/images$/.test(path) ||
+      /^\/v1\/bookings\/[^/]+\/gallery-images$/.test(path))
+  )
+    return null;
   const mutation: Mutation = {
     path: path.split('?')[0],
     method,

@@ -1,3 +1,9 @@
+import { adminRoles } from '@frameroom/shared';
+
+export function hasAdminAccess(roles: readonly string[] = []) {
+  return adminRoles.some((role) => roles.includes(role));
+}
+
 export function safeReturnPath(value: string | null, fallback = '/home') {
   if (
     !value ||
@@ -25,7 +31,7 @@ export function safeReturnPath(value: string | null, fallback = '/home') {
 }
 
 export function accountDestination(roles: readonly string[]) {
-  if (roles.includes('system_admin')) return '/admin';
+  if (hasAdminAccess(roles)) return '/admin';
   if (roles.includes('studio_manager')) return '/studio';
   if (roles.includes('photographer')) return '/bookings';
   return '/projects';

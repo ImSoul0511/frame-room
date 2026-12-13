@@ -18,7 +18,15 @@ import * as bookings from '../services/bookings.js';
 import * as room from '../services/collaboration.js';
 import * as conversations from '../services/conversations.js';
 import * as moderation from '../services/moderation.js';
-import { access, admin, booking, manager, project, providerSide } from '../services/access.js';
+import {
+  access,
+  admin,
+  booking,
+  manager,
+  project,
+  providerSide,
+  requireAdminRead,
+} from '../services/access.js';
 import { MediaService, webpFileName } from '../services/media.js';
 import { AiService } from '../services/ai.js';
 import { enqueue } from '../services/ai-jobs.js';
@@ -384,6 +392,7 @@ function registerBusiness(app: FastifyInstance, deps: ApiDependencies) {
       [c.params.id, c.userId],
     ),
   );
+  route('GET', '/v1/me/message-activity', empty, (_c, tx) => conversations.messageActivity(tx));
   route('GET', '/v1/conversations', empty, (c, tx) =>
     conversations.listConversations(
       tx,
@@ -449,7 +458,7 @@ function registerBusiness(app: FastifyInstance, deps: ApiDependencies) {
   });
   route('GET', '/v1/bookings/:id', empty, (c, tx) => booking(tx, c.params.id));
   route('GET', '/v1/admin/booking-completions', empty, async (c, tx) => {
-    await admin(tx);
+    await requireAdminRead(tx);
     const page = z.coerce
       .number()
       .int()
@@ -477,11 +486,21 @@ function registerBusiness(app: FastifyInstance, deps: ApiDependencies) {
   route('PATCH', '/v1/bookings/:id/schedule', schemas.scheduleInputSchema, (c, tx, i) =>
     bookings.reschedule(tx, c.params.id, i),
   );
+  route('GET', '/v1/bookings/:id/grouping-status', empty, async (c, tx) => {
+    await booking(tx, c.params.id);
+    const job = await tx.optional<{ status: string }>(
+      `select j.status from galleries g join private.gallery_group_jobs j
+       on g.id=j.gallery_id and g.round=j.proof_round
+       where g.booking_id=$1 and (g.status<>'draft' or private.provider_side($1))`,
+      [c.params.id],
+    );
+    return { status: job?.status ?? null };
+  });
   route('GET', '/v1/bookings/:id/workspace', empty, async (c, tx) => {
-    const result = await bookings.workspace(tx, c.params.id, c.userId);
+    const result = await bookings.workspace(tx, c.params.id, c.userId, c.query.view === 'brief');
     const images = result.images as { storagePath: string }[];
     const urls = await media.galleryUrls(images.map((image) => image.storagePath));
-    result.images = images.map((image, index) => ({ ...image, url: urls[index] }));
+    result.images = images.map((image) => ({ ...image, ...urls.get(image.storagePath) }));
     result.deliveries = await Promise.all(
       result.deliveries.map(async (i) => {
         const file = i as { storagePath: string; fileName: string };
@@ -687,6 +706,61 @@ function registerBusiness(app: FastifyInstance, deps: ApiDependencies) {
     return { ok: true };
   });
   route(
+    'PATCH',
+    '/v1/bookings/:id/gallery-groups',
+    z
+      .object({
+        round: z.number().int().positive(),
+        action: z.enum(['group', 'separate', 'automatic']),
+        images: z
+          .array(z.object({ id: schemas.idSchema, key: z.string().max(100).nullable() }))
+          .min(1)
+          .max(500),
+      })
+      .refine(
+        (input) =>
+          new Set(input.images.map((image) => image.id)).size === input.images.length &&
+          (input.action !== 'group' || input.images.length > 1),
+      ),
+    async (c, tx, input) => {
+      const gallery = await editablePreviewGallery(tx, c.params.id);
+      requireCondition(gallery.round === input.round, 409, 'stale_version');
+      const job = await tx.optional<{ status: string }>(
+        'select status from private.gallery_group_jobs where gallery_id=$1 and proof_round=$2 for update',
+        [gallery.id, gallery.round],
+      );
+      requireCondition(!job || ['ready', 'failed'].includes(job.status), 409, 'stale_version');
+      // Auto keys are UUIDs. A manual key stays reserved across subsequent worker runs.
+      const key = input.action === 'group' ? 'manual:' + uuidv7() : null;
+      const updated = await tx.rows<{ id: string; similarityGroupKey: string | null }>(
+        `
+      update gallery_images i
+      set similarity_group_key=case when $4='separate' then 'manual:solo:'||i.id::text else $5::text end
+      from jsonb_to_recordset($3::jsonb) as chosen(id uuid,key text)
+      where i.gallery_id=$1 and i.proof_round=$2 and i.id=chosen.id
+        and (case when i.similarity_group_key like 'manual:%' or $6::boolean then i.similarity_group_key end)
+          is not distinct from chosen.key
+      returning i.id,i.similarity_group_key`,
+        [
+          gallery.id,
+          gallery.round,
+          JSON.stringify(input.images),
+          input.action,
+          key,
+          job?.status === 'ready',
+        ],
+      );
+      // Throw inside the transaction so a stale selection cannot leave a partial edit.
+      requireCondition(updated.length === input.images.length, 409, 'stale_version');
+      if (input.action === 'automatic')
+        await tx.execute('select private.enqueue_gallery_groups($1,$2)', [
+          gallery.id,
+          gallery.round,
+        ]);
+      return updated;
+    },
+  );
+  route(
     'POST',
     '/v1/bookings/:id/gallery-groups/retry',
     empty,
@@ -857,8 +931,9 @@ function registerBusiness(app: FastifyInstance, deps: ApiDependencies) {
     moderation.reportContent(tx, c.userId, i),
   );
   route('GET', '/v1/admin/reports', empty, async (_c, tx) => {
-    await admin(tx);
-    return tx.rows('select * from content_reports order by created_at desc limit 100');
+    await requireAdminRead(tx);
+    return tx.rows(`select id, target_type, reason, status, outcome, created_at
+      from content_reports order by created_at desc limit 100`);
   });
   route('GET', '/v1/admin/reports/:id', empty, (c, tx) =>
     moderation.getReport(tx, c.params.id, (path) => media.url('portfolio-images', path)),
@@ -867,10 +942,14 @@ function registerBusiness(app: FastifyInstance, deps: ApiDependencies) {
     moderation.decideReport(tx, c.params.id, c.userId, i),
   );
   route('GET', '/v1/admin/review-reassessments', empty, async (_c, tx) => {
-    await admin(tx);
-    return tx.rows(`select r.*, coalesce(history.events, '[]'::jsonb) as history from reviews r
+    await requireAdminRead(tx);
+    return tx.rows(`select r.id, r.rating, r.comment, r.moderation_reason, r.reassessment_requested_at,
+      coalesce(history.events, '[]'::jsonb) as history from reviews r
       left join lateral (
-        select jsonb_agg(to_jsonb(e) order by e.created_at,e.id) as events
+        select jsonb_agg(jsonb_build_object('id',e.id,'action',e.action,'reason',e.reason,
+          'created_at',e.created_at,'previous_review',case when e.previous_review is not null then
+            jsonb_build_object('comment',e.previous_review->'comment','rating',e.previous_review->'rating')
+          end) order by e.created_at,e.id) as events
         from private.moderation_events e where e.target_type='review' and e.target_id=r.id
       ) history on true
       where r.reassessment_requested_at is not null and r.is_hidden and r.deleted_at is null

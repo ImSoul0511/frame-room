@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import type { Profile } from '@frameroom/shared';
 import { UserAvatar } from '../../components/UserAvatar';
 import { Feedback, Modal } from '../../components/ui';
-import { patch, supabase, upload } from '../../lib/api';
+import { patch, profileImageUrl, upload } from '../../lib/api';
 import { useTask, type TaskPreview } from '../../lib/hooks';
 import { entity } from '../../lib/optimistic-helpers';
 import { useStrings } from '../../lib/i18n';
@@ -11,10 +11,7 @@ import { AvatarCropDialog } from './AvatarCropDialog';
 
 export function AvatarEditor({ profile, className }: { profile: Profile; className: string }) {
   const client = useQueryClient();
-  const current =
-    profile.avatarPath && supabase
-      ? supabase.storage.from('avatars').getPublicUrl(profile.avatarPath).data.publicUrl
-      : undefined;
+  const current = profileImageUrl('avatars', profile.avatarPath);
   return (
     <div className="editable-avatar">
       <UserAvatar

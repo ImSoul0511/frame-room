@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { UserAvatar } from '../../components/UserAvatar';
-import { patch, supabase, upload } from '../../lib/api';
+import { patch, profileImageUrl, upload } from '../../lib/api';
 import { PhotoEditButton } from '../catalog/AvatarEditor';
 
 export function StudioProfilePhoto({
@@ -17,9 +17,7 @@ export function StudioProfilePhoto({
   const client = useQueryClient();
   const bucket = kind === 'avatar' ? 'avatars' : 'profile-covers';
   const detailPath = `/v1/studios/${studioId}`;
-  const current = storagePath
-    ? supabase?.storage.from(bucket).getPublicUrl(storagePath).data.publicUrl
-    : undefined;
+  const current = profileImageUrl(bucket, storagePath);
   const edit = (
     <PhotoEditButton
       kind={kind}

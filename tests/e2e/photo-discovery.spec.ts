@@ -8,7 +8,17 @@ for (const width of [1280, 375]) {
     const requests: URLSearchParams[] = [];
     await page.route('**/v1/tags', (route) =>
       route.fulfill({
-        json: { data: [{ id: 'soft', name: 'Soft light', slug: 'soft', kind: 'mood' }] },
+        json: {
+          data: [
+            {
+              id: 'soft',
+              name: 'Soft light',
+              aliases: ['Ánh sáng dịu'],
+              slug: 'soft',
+              kind: 'mood',
+            },
+          ],
+        },
       }),
     );
     await page.route('**/v1/photos?*', (route) => {
@@ -25,7 +35,12 @@ for (const width of [1280, 375]) {
         },
       });
     });
-    await page.route('**/v1/portfolios/same-album', (route) =>
+    const albumRequests: string[] = [];
+    page.on('request', (request) => {
+      if (request.url().includes('/v1/portfolios/same-album'))
+        albumRequests.push(new URL(request.url()).search);
+    });
+    await page.route('**/v1/portfolios/same-album*', (route) =>
       route.fulfill({
         json: {
           data: {
@@ -35,7 +50,7 @@ for (const width of [1280, 375]) {
               description: 'Portraits in natural light.',
               ownerName: 'Mai',
               ownerType: 'photographer',
-              photographerId: 'mai',
+              photographerId: '11111111-1111-4111-8111-111111111111',
               studioId: null,
               genre: 'portrait',
               status: 'published',
@@ -44,7 +59,7 @@ for (const width of [1280, 375]) {
               id: `photo-${index}`,
               caption: `Portrait ${index}`,
               url: '/src/assets/genres/portrait.webp',
-              tags: [],
+              tags: [{ id: 'soft', name: 'Soft light', slug: 'soft' }],
               width: index === 0 ? 800 : undefined,
               height: index === 0 ? 1200 : undefined,
               crewCredits: 'Photography by Mai',
@@ -97,9 +112,11 @@ for (const width of [1280, 375]) {
     await page.getByRole('button', { name: /Filter by tag/ }).click();
     const dialog = page.getByRole('dialog');
     await expect(dialog).toBeVisible();
+    await dialog.getByRole('searchbox').fill('anh sang diu');
     await dialog.getByRole('button', { name: 'Soft light', exact: true }).click();
+    expect(requests.at(-1)?.has('tags')).toBe(false);
+    await dialog.getByRole('button', { name: 'Apply filters' }).click();
     await expect.poll(() => requests.at(-1)?.get('tags')).toBe('soft');
-    await page.keyboard.press('Escape');
     await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
     await expect(dialog).toHaveCount(0);
     await page.getByLabel('Sort by', { exact: true }).click();
@@ -116,6 +133,13 @@ for (const width of [1280, 375]) {
       'href',
       '/portfolios/same-album',
     );
+    expect(albumRequests.at(-1)).toBe('?photoId=photo-0');
+    await page.getByRole('link', { name: 'Soft light', exact: true }).click();
+    await expect.poll(() => requests.at(-1)?.get('photographerId')).toBe(providerId);
+    expect(requests.at(-1)?.get('tags')).toBe('soft');
+    await page.getByRole('button', { name: /Only photos by this provider/ }).click();
+    await expect(page).toHaveURL('/inspiration?tags=soft');
+    await page.goto('/portfolios/same-album/photos/photo-0');
     await page.reload();
     await expect(page.locator('.photo-detail-copy h1')).toHaveText('Portrait 0');
     await page.screenshot({ path: `.artifacts/photo-detail-${width}.png`, fullPage: true });
@@ -322,3 +346,68 @@ for (const width of [1280, 375]) {
     }
   });
 }
+
+for (const path of ['/inspiration?', '/explore?mode=style&']) {
+  test('photo pages stop after an exact multiple at ' + path, async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    const requested: number[] = [];
+    await page.route('**/v1/**', async (route) => {
+      const url = new URL(route.request().url());
+      if (url.pathname !== '/v1/photos') return route.fulfill({ json: { data: [] } });
+      const params = url.searchParams;
+      const number = Number(params.get('page'));
+      expect(params.get('q')).toBe('ánh sáng');
+      expect(params.get('pagination')).toBe('explicit');
+      expect(params.get('pageSize')).toBe('12');
+      requested.push(number);
+      const items = Array.from({ length: 12 }, (_, index) => ({
+        id: 'picture-' + (number === 2 && index === 0 ? 11 : (number - 1) * 12 + index),
+        portfolioId: 'demo',
+        caption: 'Ảnh ' + index,
+        url: '/src/assets/genres/portrait.webp',
+        tags: [],
+      }));
+      return route.fulfill({ json: { data: { items, hasMore: number === 1 } } });
+    });
+    await page.goto(path + 'q=' + encodeURIComponent('ánh    sáng'.normalize('NFD')));
+    const photos = page.locator('.discovery-photo');
+    await expect(photos).toHaveCount(12);
+    await page.locator('.load-more').scrollIntoViewIfNeeded();
+    await expect(photos).toHaveCount(23);
+    await expect(page.getByText('You have seen all matching results.')).toBeVisible();
+    await expect(page.locator('.load-more')).toHaveCount(0);
+    expect(requested).toEqual([1, 2]);
+  });
+}
+
+test('styles reuses the same public pictures as the photo feed', async ({ page }) => {
+  let count = 0;
+  await page.route('**/v1/**', async (route) => {
+    if (new URL(route.request().url()).pathname !== '/v1/photos')
+      return route.fulfill({ json: { data: [] } });
+    count++;
+    return route.fulfill({
+      json: {
+        data: {
+          items: [
+            {
+              id: 'test',
+              portfolioId: 'demo',
+              caption: 'Portrait',
+              url: '/src/assets/genres/portrait.webp',
+              tags: [],
+            },
+          ],
+          hasMore: false,
+        },
+      },
+    });
+  });
+  await page.goto('/inspiration');
+  await expect(page.locator('.discovery-photo')).toHaveCount(1);
+  await page.locator('.primary-navigation').getByRole('link', { name: 'Explore' }).click();
+  await page.getByRole('button', { name: 'Styles', exact: true }).click();
+  await expect(page.locator('.discovery-results .discovery-photo')).toHaveCount(1);
+  await expect(page.locator('.discovery-results')).toHaveAttribute('aria-busy', 'false');
+  expect(count).toBe(1);
+});

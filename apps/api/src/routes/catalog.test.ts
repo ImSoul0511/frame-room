@@ -1016,6 +1016,55 @@ describe('GET /v1/me/portfolios and GET /v1/portfolios', () => {
 });
 
 describe('GET /v1/photos', () => {
+  it('checks one row past a ranked page but advances by the requested size', async () => {
+    const ranked = [REVIEW_ID, AUTHOR_ID].map((id) => ({
+      id,
+      portfolioId: PORTFOLIO_ID,
+      width: 800,
+      height: 600,
+      caption: 'Chân dung',
+      storagePath: id + '.webp',
+      ownerName: 'Mai',
+      tags: [TAG],
+    }));
+    vi.mocked(repo.searchDiscoveryPhotos)
+      .mockResolvedValueOnce(ranked)
+      .mockResolvedValueOnce(ranked.slice(1));
+    const app = await buildTestApp();
+    const path = '/v1/photos?pagination=explicit&pageSize=1&q=chan+dung&page=';
+    for (const page of [1, 2]) {
+      const response = await app.inject(path + page);
+      expect(response.statusCode).toBe(200);
+      expect(bodyData(response)).toEqual({
+        items: [expect.objectContaining({ id: ranked[page - 1]!.id })],
+        hasMore: page === 1,
+      });
+      expect(vi.mocked(repo.searchDiscoveryPhotos).mock.calls.at(-1)?.[1].slice(-2)).toEqual([
+        2,
+        page - 1,
+      ]);
+    }
+  });
+
+  it('ends on a full page of unranked photos when the probe finds no more rows', async () => {
+    vi.mocked(repo.listDiscoveryPhotos).mockResolvedValueOnce([
+      {
+        id: REVIEW_ID,
+        portfolioId: PORTFOLIO_ID,
+        url: 'photo.webp',
+        caption: '',
+        ownerName: 'Mai',
+        tags: [TAG],
+      },
+    ]);
+    const app = await buildTestApp();
+    const response = await app.inject('/v1/photos?pagination=explicit&pageSize=1&page=2');
+    expect(response.statusCode).toBe(200);
+    expect(bodyData(response)).toEqual({
+      items: [expect.objectContaining({ id: REVIEW_ID })],
+      hasMore: false,
+    });
+  });
   it('searches keywords and assigned tags with relevance when the encoder is absent', async () => {
     vi.mocked(repo.searchDiscoveryPhotos).mockResolvedValue([
       {
@@ -1051,12 +1100,14 @@ describe('GET /v1/photos', () => {
   });
 
   it('returns individual photo IDs and their tags with filter and pagination parameters', async () => {
-    vi.mocked(repo.listDiscoveryPhotos).mockResolvedValue([
+    vi.mocked(repo.searchDiscoveryPhotos).mockResolvedValue([
       {
         id: REVIEW_ID,
         portfolioId: PORTFOLIO_ID,
         caption: 'Window light',
-        url: 'photo.webp',
+        storagePath: 'photo.webp',
+        width: 800,
+        height: 600,
         ownerName: 'Mai',
         tags: [TAG],
       },
@@ -1071,33 +1122,52 @@ describe('GET /v1/photos', () => {
       expect.objectContaining({ id: REVIEW_ID, portfolioId: PORTFOLIO_ID, tags: [TAG] }),
     ]);
     expect(repo.listTagsForImages).not.toHaveBeenCalled();
-    expect(repo.listDiscoveryPhotos).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({
-        genre: 'portrait',
-        tags: ['soft', 'warm'],
-        photographerId: PHOTOGRAPHER_ID,
-        page: 2,
-        pageSize: 12,
-        sort: 'oldest',
-      }),
-    );
+    expect(repo.searchDiscoveryPhotos).toHaveBeenCalledWith(expect.anything(), [
+      '',
+      null,
+      expect.any(String),
+      'portrait',
+      null,
+      ['soft', 'warm'],
+      PHOTOGRAPHER_ID,
+      null,
+      'oldest',
+      12,
+      12,
+    ]);
   });
 });
 
 describe('GET /v1/portfolio-media', () => {
   it('checks visibility on the source photo before serving a thumbnail or falling back', async () => {
-    const image = 'RIFF0000WEBP';
+    const sharp = (await import('sharp')).default;
+    const image = await sharp({
+      create: { width: 400, height: 250, channels: 3, background: '#526681' },
+    })
+      .png()
+      .toBuffer();
     const fetch = vi.fn(async (input: string | URL | Request) => {
       const url = new URL(input instanceof Request ? input.url : input);
       if (url.pathname.endsWith('/portfolio_images')) {
         const path = url.searchParams.get('storage_path');
-        return Response.json(path === 'eq.album/hidden.webp' ? [] : [{ id: IMAGE_ID }]);
+        return Response.json(
+          path === 'eq.album/hidden.webp'
+            ? []
+            : [
+                {
+                  id: IMAGE_ID,
+                  portfolios: {
+                    photographers: { profiles: { user_name: 'mai' }, display_name: 'Mai' },
+                    studios: null,
+                  },
+                },
+              ],
+        );
       }
       if (url.pathname.endsWith('/legacy_thumb.webp')) {
         return Response.json({ statusCode: '404', message: 'Object not found' }, { status: 400 });
       }
-      return new Response(image, { headers: { 'content-type': 'image/webp' } });
+      return new Response(new Uint8Array(image), { headers: { 'content-type': 'image/webp' } });
     });
     vi.stubGlobal('fetch', fetch);
     const app = buildApp(
@@ -1120,10 +1190,25 @@ describe('GET /v1/portfolio-media', () => {
 
       const legacy = await app.inject('/v1/portfolio-media?size=thumb&path=album/legacy.webp');
       expect(legacy.statusCode).toBe(200);
-      expect(legacy.body).toBe(image);
+      expect(await sharp(legacy.rawPayload).metadata()).toMatchObject({
+        format: 'webp',
+        width: 320,
+      });
       expect(fetch.mock.calls[4][0].toString()).toMatch(/\/legacy_thumb\.webp$/);
       expect(fetch.mock.calls[5][0].toString()).toMatch(/\/legacy\.webp$/);
       expect(fetch).toHaveBeenCalledTimes(6);
+      const storedUrl =
+        'https://cloud.example.test/storage/v1/object/public/portfolio-images/album/old.png';
+      const absolute = await app.inject(
+        '/v1/portfolio-media?' + new URLSearchParams({ path: storedUrl }),
+      );
+      expect(absolute.statusCode).toBe(200);
+      expect(absolute.headers['content-disposition']).toContain('.webp');
+      expect(await sharp(absolute.rawPayload).metadata()).toMatchObject({
+        format: 'webp',
+        width: 400,
+      });
+      expect(fetch.mock.calls.at(-1)?.[0].toString()).toMatch(/\/album\/old\.png$/);
     } finally {
       await app.close();
       vi.unstubAllGlobals();
@@ -1132,6 +1217,27 @@ describe('GET /v1/portfolio-media', () => {
 });
 
 describe('GET /v1/portfolios/:id', () => {
+  it('requests a focused photo and rejects one outside the visible album', async () => {
+    vi.mocked(repo.findPortfolioById).mockResolvedValue(OWNED_PORTFOLIO);
+    vi.mocked(repo.isPortfolioProviderVisible).mockResolvedValue(true);
+    vi.mocked(repo.listPortfolioImages).mockResolvedValue([IMAGE_ROW]);
+    vi.mocked(repo.listTagsForImages).mockResolvedValue(new Map());
+    const app = await buildTestApp();
+    try {
+      const url = '/v1/portfolios/' + PORTFOLIO_ID + '?photoId=';
+      expect((await app.inject({ method: 'GET', url: url + IMAGE_ID })).statusCode).toBe(200);
+      expect(repo.listPortfolioImages).toHaveBeenCalledWith(
+        expect.anything(),
+        PORTFOLIO_ID,
+        IMAGE_ID,
+      );
+      expect((await app.inject({ method: 'GET', url: url + STUDIO_ID })).statusCode).toBe(404);
+      expect((await app.inject({ method: 'GET', url: url + 'bad-id' })).statusCode).toBe(400);
+    } finally {
+      await app.close();
+    }
+  });
+
   it('returns published portfolio detail with images, provenance, and batched tags (200)', async () => {
     vi.mocked(repo.findPortfolioById).mockResolvedValue(OWNED_PORTFOLIO);
     vi.mocked(repo.isPortfolioProviderVisible).mockResolvedValue(true);
@@ -1321,6 +1427,28 @@ describe('POST /v1/portfolios/:id/images and PATCH /v1/portfolio-images/:id/tags
     expect(repo.insertPortfolioImage).not.toHaveBeenCalled();
   });
 
+  it('returns a conflict without attaching a photo that matches another owner', async () => {
+    vi.mocked(repo.findPortfolioOwnership).mockResolvedValue({
+      id: PORTFOLIO_ID,
+      photographerId: PHOTOGRAPHER_ID,
+      studioId: null,
+      status: 'draft',
+      publishedAt: null,
+    });
+    vi.mocked(repo.findPhotographerIdByUser).mockResolvedValue(PHOTOGRAPHER_ID);
+    vi.mocked(repo.matchesAnotherPortfolioOwner).mockResolvedValueOnce(true);
+    const app = await buildTestApp();
+    const res = await app.inject({
+      method: 'POST',
+      url: `/v1/portfolios/${PORTFOLIO_ID}/images`,
+      payload: { storagePath: `user-1/${PORTFOLIO_ID}/image.webp` },
+      headers: AUTH,
+    });
+    expect(res.statusCode).toBe(409);
+    expect(res.body).toContain('duplicate_portfolio_image');
+    expect(repo.insertPortfolioImage).not.toHaveBeenCalled();
+  });
+
   it('rejects invalid stored bytes before associating the image', async () => {
     vi.mocked(repo.findPortfolioOwnership).mockResolvedValue({
       id: PORTFOLIO_ID,
@@ -1341,6 +1469,32 @@ describe('POST /v1/portfolios/:id/images and PATCH /v1/portfolio-images/:id/tags
     });
     expect(res.statusCode).toBe(400);
     expect(repo.insertPortfolioImage).not.toHaveBeenCalled();
+  });
+
+  it('edits just the caption without replacing existing tags or provenance', async () => {
+    vi.mocked(repo.findPortfolioImageOwnership).mockResolvedValue({
+      imageId: IMAGE_ID,
+      id: PORTFOLIO_ID,
+      photographerId: PHOTOGRAPHER_ID,
+      studioId: null,
+      status: 'published',
+      publishedAt: '2026-11-13T00:00:00.000Z',
+    });
+    vi.mocked(repo.findPhotographerIdByUser).mockResolvedValue(PHOTOGRAPHER_ID);
+    vi.mocked(repo.listTagsForImage).mockResolvedValue([{ ...TAG, assignmentSource: 'ai' }]);
+    const app = await buildTestApp();
+    const res = await app.inject({
+      method: 'PATCH',
+      url: `/v1/portfolio-images/${IMAGE_ID}`,
+      payload: { caption: '  Áo dài  ' },
+      headers: AUTH,
+    });
+    expect(res.statusCode).toBe(200);
+    expect(bodyData(res)).toEqual([{ ...TAG, assignmentSource: 'ai' }]);
+    expect(repo.editPortfolioImageDetails).toHaveBeenCalledWith(expect.anything(), IMAGE_ID, {
+      caption: 'Áo dài',
+    });
+    expect(repo.replacePortfolioImageTags).not.toHaveBeenCalled();
   });
 
   it('replaces tags on an owned portfolio image (200)', async () => {

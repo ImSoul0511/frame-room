@@ -1,22 +1,15 @@
 import { useState } from 'react';
 import { useAuth } from '../lib/auth';
-import { post, patch } from '../lib/api';
-import { useApi, useTask } from '../lib/hooks';
+import { post } from '../lib/api';
+import { useTask } from '../lib/hooks';
+import { Link } from 'react-router-dom';
+import { hasAdminAccess } from '../lib/auth-navigation';
 import { useStrings } from '../lib/i18n';
 import { LanguageSwitcher } from '../components/LanguageSwitcher';
 import { AvatarEditor } from '../features/catalog/AvatarEditor';
 import { PhotographerForm, ProfileForm } from '../features/catalog/ProviderForms';
 import { ChangePassword } from '../features/profiles/ChangePassword';
-import {
-  Action,
-  Area,
-  Feedback,
-  Form,
-  Modal,
-  PageHeading,
-  QueryState,
-  Select,
-} from '../components/ui';
+import { Action, Area, Feedback, Form, Modal, PageHeading, Select } from '../components/ui';
 
 export function SettingsPage() {
   const t = useStrings();
@@ -24,6 +17,14 @@ export function SettingsPage() {
   return (
     <>
       <PageHeading title={t.workspaceUi.settings} />
+      {hasAdminAccess(profile?.roles) && (
+        <Link className="panel row wrap" to="/admin">
+          <strong>{t.admin.workspace}</strong>
+          <span className="admin-role">
+            {profile?.roles.includes('system_admin') ? t.admin.fullAccess : t.admin.viewOnly}
+          </span>
+        </Link>
+      )}
       <div className="settings-profile">
         <section className="panel settings-profile-panel">
           <h2>{t.profileUi.account}</h2>
@@ -106,62 +107,6 @@ export function ReportButton({
           </Form>
         </Modal>
       ) : null}
-    </>
-  );
-}
-export function AdminPage() {
-  const t = useStrings();
-  const { profile } = useAuth();
-  const allowed = profile?.roles.includes('system_admin');
-  const reports = useApi<
-    {
-      id: string;
-      targetType: string;
-      targetId: string;
-      reason: string;
-      description: string;
-      status: string;
-    }[]
-  >('/v1/admin/reports', allowed);
-  const resolve = useTask(async (id: string) =>
-    patch(`/v1/admin/reports/${id}`, { status: 'resolved' }),
-  );
-  const moderate = useTask(async (v: { targetType: string; targetId: string; isHidden: boolean }) =>
-    post('/v1/admin/moderation', v),
-  );
-  if (!allowed) return <p>{t.errors.forbidden}</p>;
-  return (
-    <>
-      <PageHeading title={t.admin.title} />
-      <QueryState query={reports} empty={reports.data?.length === 0} />
-      <Feedback error={resolve.error ?? moderate.error} />
-      {reports.data?.map((r) => (
-        <article className="panel" key={r.id}>
-          <span className="eyebrow">{r.reason}</span>
-          <p>{r.description}</p>
-          <div className="row wrap">
-            <Action
-              secondary
-              onClick={() =>
-                moderate.mutate({ targetType: r.targetType, targetId: r.targetId, isHidden: true })
-              }
-            >
-              {t.admin.hide}
-            </Action>
-            <Action
-              secondary
-              onClick={() =>
-                moderate.mutate({ targetType: r.targetType, targetId: r.targetId, isHidden: false })
-              }
-            >
-              {t.admin.restore}
-            </Action>
-            {r.status === 'open' ? (
-              <Action onClick={() => resolve.mutate(r.id)}>{t.admin.resolve}</Action>
-            ) : null}
-          </div>
-        </article>
-      ))}
     </>
   );
 }

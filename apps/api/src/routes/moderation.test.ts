@@ -60,6 +60,7 @@ function createTestApp() {
       if (header === 'Bearer user') return { id: USER_ID, isVerified: true };
       if (header === 'Bearer manager') return { id: MANAGER_ID, isVerified: true };
       if (header === 'Bearer admin') return { id: ADMIN_ID, isVerified: true };
+      if (header === 'Bearer viewer') return { id: FOREIGN_VIEWER_ID, isVerified: true };
       throw new ApiError(401, 'UNAUTHORIZED', 'invalid_session');
     },
   });
@@ -70,6 +71,57 @@ function createTestApp() {
 beforeEach(() => {
   queue.length = 0;
   executedSql.length = 0;
+});
+
+const FOREIGN_VIEWER_ID = '77777777-7777-4777-8777-777777777777';
+
+describe('read-only administration', () => {
+  const headers = { authorization: 'Bearer viewer' };
+
+  it('checks the viewer role for every admin read including report details', async () => {
+    const app = createTestApp();
+    for (const path of [
+      'reports',
+      'review-reassessments',
+      'booking-completions',
+      `reports/${REPORT_ID}`,
+    ]) {
+      const start = executedSql.length;
+      queue.push({ kind: 'one', value: { allowed: true } });
+      if (path.includes('/'))
+        queue.push(
+          { kind: 'one', value: { id: REPORT_ID, targetType: 'review', targetId: TARGET_ID } },
+          { kind: 'optional', value: { rating: 4 } },
+        );
+      queue.push({ kind: 'rows', value: [] });
+      const res = await app.inject({ url: '/v1/admin/' + path, headers });
+      expect(res.statusCode).toBe(200);
+      expect(executedSql[start].sql).toContain(
+        "user_id = auth.uid() and role in ('system_admin', 'admin_viewer')",
+      );
+    }
+  });
+
+  it('requires full admin before any mutation, including legacy endpoints', async () => {
+    const app = createTestApp();
+    for (const [method, path, payload] of [
+      ['POST', `reports/${REPORT_ID}/decisions`, { decision: 'dismissed', reason: 'Duplicate' }],
+      ['POST', `review-reassessments/${TARGET_ID}/decisions`, { approve: true, reason: 'Updated' }],
+      ['PATCH', `reports/${REPORT_ID}`, { status: 'resolved' }],
+      ['POST', 'moderation', { targetType: 'review', targetId: TARGET_ID, isHidden: true }],
+      [
+        'PATCH',
+        `bookings/${TARGET_ID}/completion-hold`,
+        { hold: true, reason: 'Dispute', version: 2 },
+      ],
+    ] as const) {
+      const start = executedSql.length;
+      queue.push({ kind: 'one', value: { allowed: false } });
+      const res = await app.inject({ method, url: '/v1/admin/' + path, headers, payload });
+      expect(res.statusCode).toBe(403);
+      expect(executedSql.slice(start)).toEqual([{ sql: 'select private.is_admin() as allowed' }]);
+    }
+  });
 });
 
 describe('booking completion holds', () => {

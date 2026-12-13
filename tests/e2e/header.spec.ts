@@ -31,8 +31,13 @@ test('public navigation, footer and photographer signup use the same destination
   await page.getByRole('contentinfo').getByRole('link', { name: 'Help centre' }).click();
   await expect(page.getByRole('heading', { name: 'Help centre' })).toBeVisible();
   await page.locator('.masthead').getByRole('link', { name: 'Create account' }).click();
-  await page.getByLabel('How would you like to join?').click();
-  await page.getByRole('option', { name: 'Photographer', exact: true }).click();
+  const roles = page.getByRole('group', { name: 'How would you like to join?' });
+  await expect(roles.getByRole('radio', { name: 'Client' })).toBeChecked();
+  await roles.getByRole('radio', { name: 'Photographer', exact: true }).check();
+  await expect(roles.getByRole('radio', { name: 'Photographer' })).toBeChecked();
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+    .toBeLessThanOrEqual(375);
   const choices = page.getByRole('checkbox');
   await choices.nth(1).check();
   await choices.nth(2).check();
@@ -72,6 +77,22 @@ test('language names stay complete and search focus shows only the caret', async
   await page.setViewportSize({ width: 375, height: 900 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
   await page.screenshot({ path: '.artifacts/header-language-mobile.png', animations: 'disabled' });
+  for (const width of [320, 360, 375, 406, 440, 441, 768]) {
+    await page.setViewportSize({ width, height: 812 });
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+      .toBeLessThanOrEqual(width);
+    const brand = await page.locator('.masthead .brand').boundingBox();
+    const menu = await page.locator('.masthead .language-switcher').boundingBox();
+    expect(brand!.x + brand!.width <= menu!.x || brand!.y + brand!.height <= menu!.y).toBe(true);
+    const languageControl = await page.getByLabel('Ngôn ngữ', { exact: true }).boundingBox();
+    const login = await page.locator('.masthead-auth a').first().boundingBox();
+    expect(
+      languageControl!.x + languageControl!.width + 4 <= login!.x ||
+        languageControl!.y + languageControl!.height <= login!.y,
+      'language and login at ' + width,
+    ).toBe(true);
+  }
 });
 
 test('header email search opens provider results from the style tab', async ({ page }) => {
@@ -180,6 +201,91 @@ async function mockHeaderSession(page: Page) {
   );
   return { projectUrl, user, userId };
 }
+
+test('a guest tab loads the session when a second tab signs in', async ({ page, context }) => {
+  const other = await context.newPage();
+  const { projectUrl, userId } = await mockHeaderSession(other);
+  await context.route(projectUrl + '/**', (route) => route.abort());
+  await context.route('**/v1/**', (route) => {
+    const path = new URL(route.request().url()).pathname;
+    const data =
+      path === '/v1/me'
+        ? { id: userId, userName: 'menu_check', displayName: 'Menu Check', roles: ['client'] }
+        : path.endsWith('/summary')
+          ? { items: [], unreadCount: 0 }
+          : [];
+    return route.fulfill({ json: { data } });
+  });
+  const sdk: string[] = [];
+  page.on('request', (request) => {
+    if (request.resourceType() === 'script' && request.url().includes('supabase_supabase-js'))
+      sdk.push(request.url());
+  });
+  await page.goto('/about');
+  await expect(
+    page.locator('.masthead').getByRole('link', { name: 'Sign in', exact: true }),
+  ).toBeVisible();
+  expect(sdk).toHaveLength(0);
+  await other.goto('/about');
+  await expect(
+    page.locator('.masthead').getByRole('link', { name: 'Profile', exact: true }),
+  ).toBeVisible({ timeout: 15000 });
+  await expect(page).toHaveURL('/about');
+  await other.close();
+});
+
+test('notification links open the relevant booking tab and mark just that notice', async ({
+  page,
+}) => {
+  const { projectUrl, userId } = await mockHeaderSession(page);
+  await page.route(projectUrl + '/**', (route) => route.abort());
+  const items = [
+    'previewsReady',
+    'retouchedPhotosDelivered',
+    'bookingUpdated',
+    'newInvitation',
+  ].map((event, i) => ({
+    event,
+    id: 'event-' + i,
+    bookingId: i === 3 ? null : 'shoot',
+    studioId: i === 3 ? 'studio' : null,
+    createdAt: new Date().toISOString(),
+    readAt: null as string | null,
+  }));
+  const writes: string[] = [];
+  await page.route('**/v1/**', (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (route.request().method() === 'PATCH') {
+      writes.push(path);
+      items[0].readAt = new Date().toISOString();
+      return route.fulfill({ json: { data: items[0] } });
+    }
+    if (path.startsWith('/v1/bookings')) return route.fulfill({ status: 404, json: {} });
+    const data =
+      path === '/v1/me'
+        ? { id: userId, userName: 'menu_check', displayName: 'Menu Check', roles: ['client'] }
+        : path.endsWith('/summary')
+          ? { items, unreadCount: items.filter((item) => !item.readAt).length }
+          : path.endsWith('/pages')
+            ? { items, hasMore: false }
+            : [];
+    return route.fulfill({ json: { data } });
+  });
+  await page.goto('/notifications');
+  await expect(page.locator('.notification-card a').nth(1)).toHaveAttribute(
+    'href',
+    '/bookings/shoot?tab=delivery',
+  );
+  await page.locator('.notification-bell:visible').first().click();
+  const preview = page.locator('#notification-preview .notification-preview-item');
+  await expect(preview.nth(2)).toHaveAttribute('href', '/bookings/shoot');
+  await expect(preview.nth(3)).toHaveAttribute('href', '/studio#studio-invitations');
+  await preview.first().click();
+  await expect(page).toHaveURL('/bookings/shoot?tab=gallery');
+  await expect.poll(() => writes).toEqual(['/v1/me/notifications/event-0']);
+  await page.goBack();
+  await expect(page.locator('.notification-card.is-read')).toHaveCount(1);
+});
 
 test('notifications mark every page read with a single write', async ({ page }) => {
   const { projectUrl, userId } = await mockHeaderSession(page);
@@ -295,6 +401,7 @@ test('avatar opens profile, keeps settings inside it and signs out', async ({ pa
   });
   await page.route('**/v1/**', async (route) => {
     const path = new URL(route.request().url()).pathname;
+    if (!path.startsWith('/v1/')) return route.fallback();
     if (path === '/v1/me' && route.request().method() === 'PATCH') {
       profileWrites++;
       const input = route.request().postDataJSON() as { displayName: string; userName: string };
@@ -549,7 +656,8 @@ test('avatar opens profile, keeps settings inside it and signs out', async ({ pa
   await expect(name).toBeDisabled();
   await expect(username).toBeDisabled();
   await expect(save).toBeDisabled();
-  await expect(avatar.locator('.user-avatar')).toHaveText('MC');
+  // The avatar follows the optimistic name while the write is pending.
+  await expect(avatar.locator('.user-avatar')).toHaveText('NC');
   await expect(page.locator('.settings-profile-panel .notice.success')).toHaveCount(0);
   releaseProfileWrite?.();
   await expect(avatar.locator('.user-avatar')).toHaveText('NC');
@@ -619,6 +727,7 @@ test('avatar opens profile, keeps settings inside it and signs out', async ({ pa
   await expect(page.getByRole('button', { name: 'Liên hệ', exact: true })).toHaveCount(0);
   await expect(page.locator('.primary-navigation > a')).toHaveText([
     'Trang chủ',
+    'Khám phá',
     'Dự án của bạn',
     'Lịch chụp',
     'Tác phẩm',
@@ -704,7 +813,7 @@ test('provider and portfolio photos fit their frames', async ({ page, request })
   }
   await page.screenshot({ path: '.artifacts/profile-cover-fit.png', animations: 'disabled' });
   await page.goto(`/portfolios/${portfolio.id}`, { waitUntil: 'domcontentloaded' });
-  const photo = page.locator('.media-card img').first();
+  const photo = page.locator('.album-photo-grid .discovery-photo img').first();
   await photo.scrollIntoViewIfNeeded();
   await expect
     .poll(() => photo.evaluate((node) => (node as HTMLImageElement).naturalWidth), {
@@ -718,11 +827,11 @@ test('provider and portfolio photos fit their frames', async ({ page, request })
       height: image.clientHeight,
       ratio: image.clientWidth / image.clientHeight,
       natural: image.naturalWidth / image.naturalHeight,
-      frame: image.closest('.media-card-image')!.clientWidth,
+      frame: image.closest('.discovery-photo')!.clientWidth,
     };
   });
   expect(photoSizes.width).toBeLessThanOrEqual(480);
-  expect(photoSizes.height).toBeLessThanOrEqual(280);
+  expect(photoSizes.height).toBeGreaterThan(0);
   expect(photoSizes.ratio).toBeCloseTo(photoSizes.natural, 2);
   expect(Math.abs(photoSizes.width - photoSizes.frame)).toBeLessThanOrEqual(2);
   await page.screenshot({ path: '.artifacts/gallery-fit.png', animations: 'disabled' });

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+const refreshSession = vi.hoisted(() => vi.fn());
 const auth = vi.hoisted(() => ({ userId: undefined as string | undefined }));
 vi.mock('./env', () => ({
   env: {
@@ -10,6 +11,7 @@ vi.mock('./env', () => ({
 vi.mock('@supabase/supabase-js', () => ({
   createClient: () => ({
     auth: {
+      refreshSession,
       getSession: async () => ({
         data: {
           session: auth.userId ? { user: { id: auth.userId }, access_token: 'fixture' } : null,
@@ -103,6 +105,37 @@ describe('optimistic API boundary', () => {
   });
 });
 describe('localized API boundary', () => {
+  it('coalesces simultaneous session refreshes', async () => {
+    auth.userId = 'account';
+    let release!: () => void;
+    const ready = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    refreshSession.mockImplementation(async () => {
+      await ready;
+      return { data: { session: { user: { id: 'account' }, access_token: 'new' } } };
+    });
+    const fetch = vi.fn(async (_url: string, init: RequestInit) =>
+      new Headers(init.headers).get('authorization') === 'Bearer new'
+        ? Response.json({ data: 'ok' })
+        : Response.json(
+            {
+              error: {
+                code: 'UNAUTHORIZED',
+                message: 'invalid',
+                details: [{ reason: 'invalid_session' }],
+              },
+            },
+            { status: 401 },
+          ),
+    );
+    vi.stubGlobal('fetch', fetch);
+    const calls = Promise.all([api('/v1/me'), api('/v1/bookings')]);
+    await vi.waitFor(() => expect(refreshSession).toHaveBeenCalledTimes(1));
+    release();
+    expect(await calls).toEqual(['ok', 'ok']);
+    expect(fetch).toHaveBeenCalledTimes(4);
+  });
   it('handles successful 204 responses for delete actions', async () => {
     vi.stubGlobal(
       'fetch',

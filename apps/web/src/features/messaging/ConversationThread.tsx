@@ -17,6 +17,7 @@ import { Link } from 'react-router-dom';
 import type { PrivateQuote } from '@frameroom/shared';
 import { UserAvatar } from '../../components/UserAvatar';
 import { api, isUnauthorized, post, upload } from '../../lib/api';
+import { readMessageDraft, writeTabDraft } from '../../lib/tab-draft';
 import { useApi, useTask } from '../../lib/hooks';
 import { useStrings } from '../../lib/i18n';
 import { isOptimisticId } from '../../lib/optimistic-cache';
@@ -29,6 +30,8 @@ import { MessagingConnection } from './MessagingRealtime';
 import type { Conversation, Message, Messages } from './types';
 
 type Draft = { submissionId: string; text: string; storagePath: string | null; image?: File };
+
+type Outgoing = { draft: Draft; sending: boolean } | null;
 
 export function ConversationThread({
   conversation,
@@ -71,7 +74,7 @@ export function ConversationThread({
   const { data: initialDraft } = useQuery({
     queryKey: draftKey,
     queryFn: emptyDraft,
-    initialData: emptyDraft,
+    initialData: (): Draft => readMessageDraft(draftKey) ?? emptyDraft(),
     enabled: false,
     notifyOnChangeProps: [],
   });
@@ -92,6 +95,14 @@ export function ConversationThread({
     () => client.getQueryData<typeof initialDraft>(draftKey) ?? initialDraft,
   );
   const { text, storagePath: attachment, submissionId, image } = draft;
+  const [saveFailed, setSaveFailed] = useState(false);
+  useEffect(() => {
+    const ok = writeTabDraft(
+      JSON.stringify(draftKey),
+      text || attachment ? { submissionId, text, storagePath: attachment } : undefined,
+    );
+    queueMicrotask(() => setSaveFailed(!ok));
+  }, [draftKey, submissionId, text, attachment]);
   const updateDraft = (change: Partial<typeof draft>) => {
     client.setQueryData(draftKey, (previous: typeof draft | undefined) => ({
       ...(previous ?? emptyDraft()),
@@ -150,12 +161,57 @@ export function ConversationThread({
     refresh();
   };
 
-  const send = useTask(async ({ submissionId, text, storagePath }: Draft) => {
-    await sendMessage({ submissionId, text, storagePath });
-    client.setQueryData(draftKey, (current: typeof draft | undefined) =>
-      current?.submissionId === submissionId ? emptyDraft() : current,
-    );
+  // Sending and editing are independent. Keep the original key across retries and chat views.
+  const outboxKey = useMemo(() => ['message-outbox', userId, id], [userId, id]);
+  const { data: outgoing } = useQuery<Outgoing>({
+    queryKey: outboxKey,
+    enabled: false,
+    initialData: () => {
+      const saved = readMessageDraft(outboxKey);
+      return saved ? { draft: saved, sending: false } : null;
+    },
   });
+  const clearOutgoing = useCallback(
+    (submissionId: string) => {
+      if (client.getQueryData<Outgoing>(outboxKey)?.draft.submissionId !== submissionId) return;
+      writeTabDraft(JSON.stringify(outboxKey), undefined);
+      client.setQueryData(outboxKey, null);
+    },
+    [client, outboxKey],
+  );
+  const send = useTask(
+    async ({ submissionId, text, storagePath }: Draft) => {
+      await sendMessage({ submissionId, text, storagePath });
+      clearOutgoing(submissionId);
+    },
+    {
+      onError: (_, input) => {
+        client.setQueryData<Outgoing>(outboxKey, (current) =>
+          current?.draft.submissionId === input.submissionId
+            ? { draft: input, sending: false }
+            : current,
+        );
+      },
+    },
+  );
+  const submit = (input: Draft, retry = false) => {
+    const current = client.getQueryData<Outgoing>(outboxKey);
+    if (
+      current?.sending ||
+      (current && !retry) ||
+      (retry && current?.draft.submissionId !== input.submissionId)
+    )
+      return;
+    const { submissionId, text, storagePath } = input;
+    if (!writeTabDraft(JSON.stringify(outboxKey), { submissionId, text, storagePath }))
+      setSaveFailed(true);
+    client.setQueryData<Outgoing>(outboxKey, (): Outgoing => ({ draft: input, sending: true }));
+    if (!retry) {
+      writeTabDraft(JSON.stringify(draftKey), undefined);
+      client.setQueryData(draftKey, emptyDraft());
+    }
+    send.mutate(input);
+  };
   const file = useTask(async (image: File) => {
     const result = await upload(image, isRoom ? 'room-files' : 'conversation-files', id);
     updateDraft({ storagePath: result.storagePath, image });
@@ -203,17 +259,14 @@ export function ConversationThread({
     document.addEventListener('visibilitychange', mark);
     return () => document.removeEventListener('visibilitychange', mark);
   }, [id, latestIncoming, latestIsLoaded, userId]);
-  const confirmed = Boolean(
-    send.variables &&
-    items.some((message) => message.submissionId === send.variables?.submissionId),
-  );
-  const pendingDraft =
-    (send.isPending || send.isError) &&
-    send.variables &&
-    (send.isPending || send.variables.submissionId === submissionId) &&
-    !items.some((message) => message.submissionId === send.variables?.submissionId)
-      ? send.variables
-      : null;
+  const confirmedId =
+    outgoing && items.some((message) => message.submissionId === outgoing.draft.submissionId)
+      ? outgoing.draft.submissionId
+      : undefined;
+  useEffect(() => {
+    if (confirmedId) clearOutgoing(confirmedId);
+  }, [confirmedId, clearOutgoing]);
+  const pendingDraft = confirmedId ? null : outgoing?.draft;
   const pendingMessage: Message | null = pendingDraft
     ? {
         id: pendingDraft.submissionId,
@@ -284,7 +337,7 @@ export function ConversationThread({
         items={items}
         pendingMessage={pendingMessage}
         pendingImage={pendingDraft?.image}
-        pendingStatus={send.isError ? t.messaging.sendFailed : t.messaging.sending}
+        pendingStatus={outgoing?.sending ? t.messaging.sending : t.messaging.sendFailed}
         userId={userId}
         currentUserName={currentUserName}
         peerName={peerName}
@@ -312,9 +365,17 @@ export function ConversationThread({
           text={text}
           attachment={attachment}
           image={file.isPending || file.isError ? file.variables : image}
-          isSending={send.isPending}
+          isSending={Boolean(outgoing?.sending)}
+          failedSend={
+            pendingDraft && !outgoing?.sending
+              ? {
+                  retry: () => submit(pendingDraft, true),
+                  discard: () => clearOutgoing(pendingDraft.submissionId),
+                }
+              : undefined
+          }
           isUploading={file.isPending}
-          error={confirmed ? null : send.error}
+          error={pendingDraft && !outgoing?.sending ? send.error : null}
           uploadError={file.error}
           quickAction={
             !isRoom &&
@@ -348,11 +409,12 @@ export function ConversationThread({
             if (file.variables) file.mutate(file.variables);
           }}
           onSubmit={() => {
-            if (!send.isPending && !file.isPending && !file.isError && (text.trim() || attachment))
-              send.mutate(draft);
+            if (!outgoing && !file.isPending && !file.isError && (text.trim() || attachment))
+              submit(draft);
           }}
         />
       )}
+      {saveFailed && <small role="alert">{t.site.draftError}</small>}
       {showActions && (
         <ConversationActions
           conversation={conversation}

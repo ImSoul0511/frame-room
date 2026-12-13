@@ -269,7 +269,9 @@ test('a sole studio manager creates a photographer profile without losing manage
   await dialog.getByRole('button', { name: 'Create portfolio', exact: true }).click();
   const albumForm = page.getByRole('dialog', { name: 'Create portfolio' });
   await albumForm.getByLabel(/^Portfolio title/).fill('Portrait examples');
-  await expect(albumForm.getByRole('button', { name: 'Publish and attach album' })).toBeDisabled();
+  await expect(
+    albumForm.getByRole('button', { name: 'Save draft and attach album' }),
+  ).toBeDisabled();
   await albumForm.locator('input[type=file]').setInputFiles(
     ['portrait.png', 'second.png'].map((name) => ({
       name,
@@ -295,7 +297,9 @@ test('a sole studio manager creates a photographer profile without losing manage
   );
   expect(portfolio).toBeUndefined();
   expect(uploads).toBe(0);
-  await expect(albumForm.getByRole('button', { name: 'Publish and attach album' })).toBeEnabled();
+  await expect(
+    albumForm.getByRole('button', { name: 'Save draft and attach album' }),
+  ).toBeEnabled();
   await expect(albumForm.getByRole('img', { name: 'Window light', exact: true })).toBeVisible();
   const desktop = page.viewportSize()!;
   await page.setViewportSize({ width: 375, height: 820 });
@@ -304,8 +308,9 @@ test('a sole studio manager creates a photographer profile without losing manage
   );
   await albumForm.screenshot({ path: '.artifacts/service-album-editor.png' });
   await page.setViewportSize(desktop);
-  await albumForm.getByRole('button', { name: 'Publish and attach album', exact: true }).click();
+  await albumForm.getByRole('button', { name: 'Save draft and attach album', exact: true }).click();
   await expect(dialog.getByRole('checkbox', { name: 'Portrait examples' })).toBeChecked();
+  expect(portfolio).toMatchObject({ status: 'draft' });
   expect(attachedPhotos.sort()).toEqual(['', 'Window light']);
   await dialog
     .locator('.service-portfolio-picker')

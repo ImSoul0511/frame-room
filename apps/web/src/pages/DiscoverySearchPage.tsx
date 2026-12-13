@@ -4,7 +4,8 @@ import { useInfiniteQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
 import { genres, maxEmailLength } from '@frameroom/shared';
 import { Action, Field, QueryState, Select } from '../components/ui';
-import { PhotoDiscoveryGrid, type DiscoveryPhoto } from '../features/catalog/PhotoDiscoveryGrid';
+import { PhotoDiscoveryGrid } from '../features/catalog/PhotoDiscoveryGrid';
+import { useDiscoveryPhotos } from '../features/catalog/useDiscoveryPhotos';
 import { TagFilterDialog } from '../features/catalog/TagFilterDialog';
 import { ProviderCard } from '../features/catalog/ProviderCard';
 import { ProvinceSelect } from '../features/catalog/ProvinceSelect';
@@ -40,31 +41,36 @@ function DiscoverySearch() {
   const [draftGenre, setDraftGenre] = useState(genre);
   const [draftPrice, setDraftPrice] = useState(priceMax);
   const [draftRating, setDraftRating] = useState(ratingMin);
-  const [draftTags, setDraftTags] = useState(selectedTags);
-  const activeTags = selectedTags;
-  const results = useInfiniteQuery({
-    queryKey: ['api', 'discovery-search', mode, query, city, genre, activeTags, sort],
-    enabled: mode === 'style',
-    ...resultCache,
-    initialPageParam: 1,
-    queryFn: ({ pageParam, signal }) => {
-      const queryParams = new URLSearchParams({
-        page: String(pageParam),
-        pageSize: String(PAGE_SIZE),
-      });
-      if (city) queryParams.set('city', city);
-      if (genre) queryParams.set('genre', genre);
-      if (query) queryParams.set('q', query);
-      if (['relevance', 'newest', 'oldest', 'name'].includes(sort)) queryParams.set('sort', sort);
-      if (activeTags.length === 1) queryParams.set('tag', activeTags[0]);
-      else if (activeTags.length) queryParams.set('tags', activeTags.join(','));
-      return api<DiscoveryPhoto[]>(`/v1/photos?${queryParams}`, { signal });
-    },
-    getNextPageParam: (last, pages) => (last.length === PAGE_SIZE ? pages.length + 1 : undefined),
-  });
-  const portfolios = [
-    ...new Map((results.data?.pages.flat() ?? []).map((item) => [item.id, item])).values(),
-  ];
+
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const filterCount = [
+    city,
+    genre,
+    ...(mode === 'style' ? selectedTags : [priceMax, ratingMin]),
+  ].filter(Boolean).length;
+  const applySearch = (draftTags = selectedTags) => {
+    const next = new URLSearchParams(params);
+    for (const [key, value] of [
+      ['q', mode === 'style' ? draftQuery.trim() : draftQuery.trim().replace(/^@/, '').trim()],
+      ['city', draftCity],
+      ['genre', draftGenre],
+      ['priceMax', mode === 'style' ? '' : draftPrice],
+      ['ratingMin', mode === 'style' ? '' : draftRating],
+    ]) {
+      if (value) next.set(key, value);
+      else next.delete(key);
+    }
+    next.delete('tag');
+    next.delete('tags');
+    if (mode === 'style' && draftTags.length === 1) next.set('tag', draftTags[0]);
+    else if (mode === 'style' && draftTags.length) next.set('tags', draftTags.join(','));
+    setParams(next);
+    setFiltersOpen(false);
+  };
+  const { query: results, photos: portfolios } = useDiscoveryPhotos(
+    { keyword: query, city, genre, tags: selectedTags, sort },
+    mode === 'style',
+  );
   const photographers = useInfiniteQuery({
     queryKey: ['api', 'discovery-providers', query, city, genre, priceMax, ratingMin, sort],
     enabled: mode === 'photographers',
@@ -95,8 +101,21 @@ function DiscoverySearch() {
   ];
   const changeMode = (nextMode: 'photographers' | 'style') => {
     const next = new URLSearchParams(params);
-    if (nextMode === 'style') next.set('mode', 'style');
-    else next.delete('mode');
+    if (nextMode === mode) return;
+    for (const [key, value] of [
+      ['q', draftQuery.trim()],
+      ['city', draftCity],
+      ['genre', draftGenre],
+    ]) {
+      if (value) next.set(key, value);
+      else next.delete(key);
+    }
+    next.delete('priceMax');
+    next.delete('ratingMin');
+    if (nextMode === 'style') {
+      next.set('mode', 'style');
+      if (draftQuery.trim().length > 120) next.delete('q');
+    } else next.delete('mode');
     next.delete('tag');
     next.delete('tags');
     next.delete('sort');
@@ -115,7 +134,7 @@ function DiscoverySearch() {
               value={draftQuery}
               onChange={setDraftQuery}
               enabled={mode === 'photographers'}
-              maxLength={mode === 'style' ? 100 : maxEmailLength}
+              maxLength={mode === 'style' ? 120 : maxEmailLength}
             >
               {({ onChange, ...input }) => (
                 <form
@@ -124,11 +143,7 @@ function DiscoverySearch() {
                   aria-label={t.discovery.userSearch}
                   onSubmit={(event) => {
                     event.preventDefault();
-                    const next = new URLSearchParams(params);
-                    const value = draftQuery.trim();
-                    if (value) next.set('q', value);
-                    else next.delete('q');
-                    setParams(next);
+                    applySearch();
                   }}
                 >
                   <label className="sr-only" htmlFor="discovery-sidebar-query">
@@ -195,25 +210,31 @@ function DiscoverySearch() {
               {t.discovery.styles}
             </button>
           </nav>
+          <button
+            type="button"
+            className="mobile-filters-toggle"
+            aria-expanded={filtersOpen}
+            aria-controls="discovery-filters"
+            onClick={() => {
+              if (filtersOpen) {
+                setDraftCity(city);
+                setDraftGenre(genre);
+                setDraftPrice(priceMax);
+                setDraftRating(ratingMin);
+              }
+              setFiltersOpen(!filtersOpen);
+            }}
+          >
+            {t.discovery.filters}
+            {filterCount > 0 && ` (${filterCount})`}
+          </button>
           <form
+            id="discovery-filters"
+            data-open={filtersOpen}
             className="directory-filters"
             onSubmit={(event) => {
               event.preventDefault();
-              const next = new URLSearchParams(params);
-              for (const [key, value] of [
-                ['city', draftCity],
-                ['genre', draftGenre],
-                ['priceMax', draftPrice],
-                ['ratingMin', draftRating],
-              ]) {
-                if (value) next.set(key, value);
-                else next.delete(key);
-              }
-              next.delete('tag');
-              next.delete('tags');
-              if (mode === 'style' && draftTags.length === 1) next.set('tag', draftTags[0]);
-              else if (mode === 'style' && draftTags.length) next.set('tags', draftTags.join(','));
-              setParams(next);
+              applySearch();
             }}
           >
             <h2>{t.discovery.filters}</h2>
@@ -227,7 +248,7 @@ function DiscoverySearch() {
               ))}
             </Select>
             {mode === 'style' ? (
-              <TagFilterDialog selected={draftTags} onChange={setDraftTags} />
+              <TagFilterDialog selected={selectedTags} onChange={applySearch} />
             ) : (
               <>
                 <Field
@@ -258,7 +279,7 @@ function DiscoverySearch() {
                 setDraftGenre('');
                 setDraftPrice('');
                 setDraftRating('');
-                setDraftTags([]);
+
                 const next = new URLSearchParams(params);
                 next.delete('city');
                 next.delete('genre');
@@ -294,7 +315,7 @@ function DiscoverySearch() {
                   ...(query ? [['relevance', t.workspaceUi.photoRelevance]] : []),
                   ['newest', t.design.newest],
                   ['oldest', t.design.oldest],
-                  ['name', t.discovery.name],
+                  ['name', t.portfolio.caption],
                 ].map(([value, label]) => (
                   <option key={value} value={value}>
                     {label}

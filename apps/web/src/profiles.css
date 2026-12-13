@@ -966,6 +966,127 @@
 .account-quick-links a:hover {
   background: #eae4f2;
 }
+.portfolio-create {
+  width: min(100%, 44rem);
+  margin-inline: auto;
+}
+.portfolio-album-fields {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  margin: 0;
+}
+.portfolio-description summary {
+  cursor: pointer;
+  padding-block: 0.6rem;
+  color: var(--fr-accent);
+}
+.portfolio-picker,
+.portfolio-selection-head {
+  display: flex;
+  gap: 0.5rem 1rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.portfolio-picker {
+  position: relative;
+  padding: 1rem;
+  border: 1px dashed var(--fr-line);
+  border-radius: var(--fr-radius-control);
+  background: var(--fr-soft);
+}
+.portfolio-picker .file-picker {
+  position: static;
+}
+.portfolio-picker .file-picker > label::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  cursor: pointer;
+}
+.portfolio-picker:is(:focus-within, .is-dragging) {
+  border-color: var(--fr-ink);
+  outline: 2px solid var(--fr-ink);
+  outline-offset: 2px;
+}
+@media (hover: none), (max-width: 600px) {
+  .portfolio-drag-hint {
+    display: none;
+  }
+}
+.portfolio-picker .muted,
+.portfolio-selection-head .muted {
+  font-size: 0.875rem;
+}
+.portfolio-edit-preview {
+  width: 100%;
+  height: min(22svh, 12rem);
+  object-fit: contain;
+}
+.portfolio-progress {
+  width: 100%;
+  accent-color: var(--fr-accent);
+}
+.portfolio-file-error,
+.photo-upload-fields legend {
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.media-grid > .portfolio-placeholder {
+  display: grid;
+  gap: 0.4rem;
+  margin-bottom: 0.5rem;
+  padding: 1rem;
+  break-inside: avoid;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 760px) {
+  .portfolio-create .page-heading {
+    min-height: 0;
+    flex-direction: row;
+    background: transparent;
+    border: 0;
+    margin-block: 0.75rem;
+    padding: 0.5rem 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+  .portfolio-create .page-heading :is(.eyebrow, .page-heading-flower) {
+    display: none;
+  }
+  .portfolio-create .page-heading h1 {
+    margin: 0;
+    font-size: 1.6rem;
+  }
+  .portfolio-create .portfolio-album-fields,
+  .portfolio-create .form-stack {
+    gap: 0.48rem;
+  }
+  .portfolio-create .portfolio-picker {
+    padding: 0.6rem;
+  }
+  .portfolio-create .portfolio-picker .muted {
+    font-size: 0.78rem;
+  }
+  .portfolio-create .portfolio-upload-thumbnails {
+    grid-template-columns: repeat(auto-fill, minmax(3.5rem, 1fr));
+    gap: 0.4rem;
+  }
+  .portfolio-create .portfolio-selection-head .muted {
+    font-size: 0.8rem;
+  }
+  .portfolio-create button[type='submit'] {
+    min-height: 44px;
+  }
+  .portfolio-create .portfolio-create-panel {
+    padding: 1rem;
+  }
+}
 .portfolio-editor-header h1 {
   margin-block: 0.4rem;
   font-size: clamp(1.6rem, 4vw, 2.8rem);
@@ -1001,7 +1122,16 @@
   background: transparent;
   overflow-wrap: anywhere;
 }
-.portfolio-upload-thumbnails .fitted-image img {
+.portfolio-upload-thumbnails button .fitted-image {
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 0.4rem;
+  border: 1px solid var(--fr-line);
+  background: var(--fr-soft);
+}
+.portfolio-upload-thumbnails button .fitted-image img {
+  height: 100%;
+  object-fit: contain;
   border-radius: 0.4rem;
 }
 .portfolio-upload-thumbnails button[aria-pressed='true'] .fitted-image,
@@ -1201,5 +1331,48 @@
   }
   .photo-lightbox .text-button {
     font-size: 0.8125rem;
+  }
+}
+
+.portfolio-upload-thumbnails button {
+  position: relative;
+}
+.portfolio-upload-thumbnails :is(.photo-badge, .photo-edited) {
+  position: absolute;
+  left: 2px;
+  bottom: 2px;
+  font-size: 11px;
+  background: #263652e6;
+  color: white;
+  border-radius: 5px;
+  padding: 2px 4px;
+}
+.portfolio-upload-thumbnails .photo-edited {
+  left: auto;
+  right: 2px;
+  top: 2px;
+  bottom: auto;
+}
+.portfolio-create-panel .checkbox-row {
+  font-size: 0.875rem;
+  gap: 8px;
+  align-items: center;
+  display: flex;
+}
+.portfolio-file-error {
+  padding-block: 8px;
+}
+@media (min-width: 761px) {
+  .portfolio-create .page-heading {
+    min-height: 0;
+    margin: 12px 0 18px;
+    padding: 16px 24px;
+  }
+  .portfolio-create .page-heading h1 {
+    font-size: 2rem;
+    margin: 0;
+  }
+  .portfolio-create .page-heading .eyebrow {
+    display: none;
   }
 }

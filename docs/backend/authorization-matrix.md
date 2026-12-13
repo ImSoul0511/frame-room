@@ -9,9 +9,12 @@ Derived from MVP `apps/api/src/services/access.ts`, `supabase/migrations/2026103
 | Photographer                      | Public + own catalog          | Own                 | Member read; manager write if role             | Currently assigned personal/studio booking       | Report only        |
 | Current studio manager            | Public + own studio           | Own                 | Team, invites, catalog, resource and dashboard | Current studio booking                           | Report only        |
 | Removed/unassigned member         | Public                        | Own                 | None                                           | No private room authority                        | Report only        |
+| Admin viewer                      | Public                        | Own                 | No implicit studio authority                   | Completion summaries only, no extra room access  | Read queues only   |
 | Manually provisioned system admin | Public plus moderation        | Own                 | No implicit studio authority                   | No blanket private room read                     | Reports/moderation |
 
-Auth signup metadata and display specialty never grant role. `photographer` follows a photographer row; `studio_manager` follows a current studio membership; `system_admin` follows manually provisioned `user_roles`. Every owner test needs an unrelated-user denial test. Service role access in a test does not establish RLS correctness. Private Storage and Realtime reads must apply the same current participation rule. Already issued signed URLs remain usable until expiry.
+Auth signup metadata and display specialty never grant a role. `photographer` follows a photographer row and `studio_manager` follows a current studio membership. The single manually provisioned `user_roles.role` is either `system_admin` or `admin_viewer`. Both may read reports, report details, review reassessments and booking completion summaries through the API. Only `system_admin` passes `private.is_admin()` for mutations, privileged RPCs and admin RLS exceptions. Revoking the row removes this access without affecting the user's other roles.
+
+Every owner test needs an unrelated-user denial test. Service role access in a test does not establish RLS correctness. Private Storage and Realtime reads must apply the same current participation rule. Already issued signed URLs remain usable until expiry.
 
 For UC-001, general Conversation messages are visible to the Client and the solo
 Photographer or current managers of the exact provider. An assigned Studio

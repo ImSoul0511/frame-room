@@ -12,6 +12,7 @@ export function MessageComposer({
   attachment,
   image,
   isSending,
+  failedSend,
   isUploading,
   error,
   uploadError,
@@ -27,6 +28,7 @@ export function MessageComposer({
   attachment: string | null;
   image?: File;
   isSending: boolean;
+  failedSend?: { retry: () => void; discard: () => void };
   isUploading: boolean;
   error: Error | null;
   uploadError: Error | null;
@@ -61,7 +63,6 @@ export function MessageComposer({
       <TextArea
         label={t.workspaceUi.messages}
         isLabelHidden
-        isDisabled={isSending}
         rows={2}
         value={text}
         onChange={onTextChange}
@@ -106,7 +107,12 @@ export function MessageComposer({
           <Action
             type="submit"
             pending={isSending}
-            disabled={isUploading || Boolean(uploadError) || (!text.trim() && !attachment)}
+            disabled={
+              Boolean(failedSend) ||
+              isUploading ||
+              Boolean(uploadError) ||
+              (!text.trim() && !attachment)
+            }
           >
             {t.booking.send}
           </Action>
@@ -127,6 +133,17 @@ export function MessageComposer({
             </Action>
           )}
         </>
+      )}
+      {failedSend && (
+        <div className="row wrap" role="group" aria-label={t.messaging.sendFailed}>
+          <span>{t.messaging.sendFailed}</span>
+          <button type="button" className="text-button" onClick={failedSend.retry}>
+            {t.retry}
+          </button>
+          <button type="button" className="text-button" onClick={failedSend.discard}>
+            {t.delete}
+          </button>
+        </div>
       )}
       <Feedback error={error} />
     </form>

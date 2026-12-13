@@ -14,6 +14,7 @@ import type {
   PortfolioDetail,
   PortfolioImage,
   PortfolioImageInput,
+  PortfolioImageEdit,
   PortfolioInput,
   PortfolioListQuery,
   PhotoListQuery,
@@ -43,9 +44,9 @@ export function buildPublicPortfolioImageUrl(
   apiOrigin?: string,
 ): string | null {
   if (!storagePath) return null;
-  if (/^https?:\/\//i.test(storagePath)) return storagePath;
   if (apiOrigin)
     return `${apiOrigin}/v1/portfolio-media?${new URLSearchParams({ path: storagePath })}`;
+  if (/^https?:\/\//i.test(storagePath)) return storagePath;
   if (!supabaseUrl) return storagePath;
   const base = supabaseUrl.replace(/\/+$/, '');
   const path = storagePath.replace(/^\/+/, '');
@@ -56,7 +57,7 @@ export function buildPublicPortfolioThumbnailUrl(
   apiOrigin: string | undefined,
   path: string | null | undefined,
 ): string | undefined {
-  if (!apiOrigin || !path?.endsWith('.webp') || /^https?:\/\//i.test(path)) return undefined;
+  if (!apiOrigin || !path) return undefined;
   return `${apiOrigin}/v1/portfolio-media?${new URLSearchParams({ path, size: 'thumb' })}`;
 }
 
@@ -462,10 +463,11 @@ export async function getPortfolioDetail(
   options: {
     ownerId?: string;
     apiOrigin?: string;
-    ownerUrl?: (path: string) => Promise<string>;
+    ownerUrls?: (paths: string[]) => Promise<Map<string, { url: string; thumbnailUrl?: string }>>;
+    photoId?: string;
   } = {},
 ): Promise<PortfolioDetail> {
-  const { ownerId, apiOrigin, ownerUrl } = options;
+  const { ownerId, apiOrigin, ownerUrls, photoId } = options;
   const portfolio = await repo.findPortfolioById(tx, portfolioId);
   if (!portfolio || (!ownerId && portfolio.status !== 'published')) {
     throw new ApiError(404, 'NOT_FOUND', 'portfolio_not_found');
@@ -477,25 +479,29 @@ export async function getPortfolioDetail(
     throw new ApiError(404, 'NOT_FOUND', 'portfolio_not_found');
   }
 
-  const imageRows = await repo.listPortfolioImages(tx, portfolioId);
+  const imageRows = await repo.listPortfolioImages(tx, portfolioId, photoId);
+  if (photoId && !imageRows.some((image) => image.id === photoId))
+    throw new ApiError(404, 'NOT_FOUND', 'portfolio_image_not_found');
+  const signed = await ownerUrls?.(
+    imageRows.map((row) => row.storagePath).filter((path) => !/^https?:\/\//i.test(path)),
+  );
   const tagsByImage = await repo.listTagsForImages(
     tx,
     imageRows.map((img) => img.id),
   );
 
-  const images: PortfolioImage[] = await Promise.all(
-    imageRows.map(async (img) => ({
+  const images: PortfolioImage[] = imageRows.map((img) => {
+    const privateUrls = signed?.get(img.storagePath);
+    return {
       ...img,
       url:
-        ownerUrl && !/^https?:\/\//i.test(img.storagePath)
-          ? await ownerUrl(img.storagePath)
-          : buildPublicPortfolioImageUrl(supabaseUrl, img.storagePath, apiOrigin),
-      thumbnailUrl: ownerUrl
-        ? undefined
+        privateUrls?.url ?? buildPublicPortfolioImageUrl(supabaseUrl, img.storagePath, apiOrigin),
+      thumbnailUrl: ownerUrls
+        ? privateUrls?.thumbnailUrl
         : buildPublicPortfolioThumbnailUrl(apiOrigin, img.storagePath),
       tags: tagsByImage.get(img.id) ?? [],
-    })),
-  );
+    };
+  });
 
   return {
     portfolio,
@@ -537,6 +543,9 @@ export async function updatePortfolio(
   }
   await assertProviderOwnership(tx, userId, existing);
   if (existing.status === 'hidden') throw new ApiError(409, 'CONFLICT', 'portfolio_moderated');
+  if (input.status === 'published' && existing.status !== 'published') {
+    assertUniquePhoto(await repo.matchesAnotherPortfolioOwner(tx, portfolioId));
+  }
   return repo.updatePortfolio(tx, portfolioId, input);
 }
 
@@ -555,6 +564,14 @@ export async function deletePortfolio(
 }
 
 /** Attaches an uploaded image with provenance metadata and optional tags to an owned portfolio. */
+function assertUniquePhoto(match: boolean | 'similar') {
+  if (match)
+    throw new ApiError(
+      409,
+      'CONFLICT',
+      match === 'similar' ? 'similar_portfolio_image' : 'duplicate_portfolio_image',
+    );
+}
 export async function addPortfolioImage(
   tx: Transaction,
   userId: string,
@@ -562,6 +579,7 @@ export async function addPortfolioImage(
   input: PortfolioImageInput,
   verifyUpload: VerifyPortfolioUpload,
   supabaseUrl?: string,
+  apiOrigin?: string,
 ): Promise<PortfolioImage> {
   const existing = await repo.findPortfolioOwnership(tx, portfolioId);
   if (!existing) {
@@ -583,7 +601,15 @@ export async function addPortfolioImage(
     }
   }
 
+  // The expiry worker takes the same row lock before removing an abandoned object.
+  await repo.lockPendingPortfolioUpload(tx, input.storagePath);
   const dimensions = await verifyUpload(input.storagePath);
+  assertUniquePhoto(
+    await repo.matchesAnotherPortfolioOwner(tx, portfolioId, {
+      ...dimensions,
+      storagePath: input.storagePath,
+    }),
+  );
   const image = await repo.insertPortfolioImage(tx, portfolioId, { ...input, ...dimensions });
   if (uniqueTagIds.length > 0) {
     await repo.replacePortfolioImageTags(tx, image.id, uniqueTagIds);
@@ -592,7 +618,7 @@ export async function addPortfolioImage(
 
   return {
     ...image,
-    url: buildPublicPortfolioImageUrl(supabaseUrl, image.storagePath),
+    url: buildPublicPortfolioImageUrl(supabaseUrl, image.storagePath, apiOrigin),
     tags,
   };
 }
@@ -604,12 +630,12 @@ export async function removePortfolioImage(tx: Transaction, userId: string, imag
   await tx.execute('update portfolio_images set is_hidden=true where id=$1', [imageId]);
 }
 
-/** Replaces tag assignments on an owned portfolio image. */
-export async function setPortfolioImageTags(
+/** Edits the specified fields and only replaces manual tags when explicitly supplied. */
+export async function editPortfolioImage(
   tx: Transaction,
   userId: string,
   imageId: string,
-  tagIds: string[],
+  input: PortfolioImageEdit,
 ): Promise<Tag[]> {
   const existing = await repo.findPortfolioImageOwnership(tx, imageId);
   if (!existing) {
@@ -617,7 +643,8 @@ export async function setPortfolioImageTags(
   }
   await assertProviderOwnership(tx, userId, existing);
 
-  const uniqueTagIds = [...new Set(tagIds)];
+  if (existing.status === 'hidden') throw new ApiError(409, 'CONFLICT', 'portfolio_moderated');
+  const uniqueTagIds = [...new Set(input.tagIds)];
   if (uniqueTagIds.length > 0) {
     const foundCount = await repo.countExistingTags(tx, uniqueTagIds);
     if (foundCount !== uniqueTagIds.length) {
@@ -625,7 +652,9 @@ export async function setPortfolioImageTags(
     }
   }
 
-  await repo.replacePortfolioImageTags(tx, imageId, uniqueTagIds);
+  if (input.caption !== undefined || input.provenance !== undefined)
+    await repo.editPortfolioImageDetails(tx, imageId, input);
+  if (input.tagIds !== undefined) await repo.replacePortfolioImageTags(tx, imageId, uniqueTagIds);
   return repo.listTagsForImage(tx, imageId);
 }
 

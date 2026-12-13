@@ -1,5 +1,7 @@
+import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { QueryState } from '../components/ui';
+import { authorPhotos } from '../features/catalog/photo-links';
 import { PhotoDiscoveryGrid } from '../features/catalog/PhotoDiscoveryGrid';
 import { useApi } from '../lib/hooks';
 import { useLanguage, useStrings } from '../lib/i18n';
@@ -11,9 +13,11 @@ export function PhotoDetailPage() {
   const [params] = useSearchParams();
   const t = useStrings();
   const { language } = useLanguage();
-  const detail = useApi<{ portfolio: Portfolio; images: (Image & { tags: Tag[] })[] }>(
-    `/v1/portfolios/${id}`,
-  );
+  const [failed, setFailed] = useState<string>();
+  const detail = useApi<{
+    portfolio: Portfolio;
+    images: (Omit<Image, 'tags'> & { tags: Tag[] })[];
+  }>(`/v1/portfolios/${id}?photoId=${encodeURIComponent(photoId ?? '')}`, true, undefined, 60000);
   const photo = detail.data?.images.find((image) => image.id === photoId);
   const portfolio = detail.data?.portfolio;
   const project = params.get('project');
@@ -31,9 +35,10 @@ export function PhotoDetailPage() {
     <article className="photo-detail-page">
       <div className="photo-detail-card">
         <div className="photo-detail-visual">
-          {photo.url ? (
+          {photo.url && photo.url !== failed ? (
             <img
               src={photo.url}
+              onError={() => setFailed(photo.url)}
               alt={photo.caption || t.profileUi.photo}
               width={photo.width || undefined}
               height={photo.height || undefined}
@@ -41,7 +46,14 @@ export function PhotoDetailPage() {
               fetchPriority="high"
             />
           ) : (
-            <p>{t.discovery.noImage}</p>
+            <div role="status">
+              <p>{t.discovery.noImage}</p>
+              {photo.url && (
+                <button className="text-button" type="button" onClick={() => setFailed(undefined)}>
+                  {t.retry}
+                </button>
+              )}
+            </div>
           )}
         </div>
         <div className="photo-detail-copy">
@@ -61,9 +73,17 @@ export function PhotoDetailPage() {
           {photo.tags?.length > 0 && (
             <div className="genre-chips">
               {photo.tags.map((tag) => (
-                <span className="chip" key={tag.id}>
+                <Link
+                  className="chip"
+                  key={tag.id}
+                  to={
+                    providerId
+                      ? authorPhotos(portfolio.ownerType, providerId, project, { tag: tag.slug })
+                      : '/inspiration?tags=' + encodeURIComponent(tag.slug)
+                  }
+                >
                   {language === 'vi' ? tag.nameVi || tag.name : tag.name}
-                </span>
+                </Link>
               ))}
             </div>
           )}

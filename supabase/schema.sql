@@ -13,7 +13,7 @@ CREATE TABLE public.profiles (
 );
 CREATE TABLE public.user_roles (
   user_id uuid NOT NULL,
-  role text NOT NULL CHECK (role = 'system_admin'::text),
+  role text NOT NULL CHECK (role = ANY (ARRAY['system_admin'::text, 'admin_viewer'::text])),
   granted_at timestamp with time zone NOT NULL DEFAULT now(),
   CONSTRAINT user_roles_pkey PRIMARY KEY (user_id),
   CONSTRAINT user_roles_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.profiles(id)
@@ -30,8 +30,6 @@ CREATE TABLE public.photographers (
   is_hidden boolean NOT NULL DEFAULT false,
   created_at timestamp with time zone NOT NULL DEFAULT now(),
   updated_at timestamp with time zone NOT NULL DEFAULT now(),
-  dataset_key text,
-  dataset_sort_order integer NOT NULL DEFAULT 0,
   contact_email text,
   professional_roles ARRAY NOT NULL DEFAULT '{}'::text[] CHECK (professional_roles <@ ARRAY['photographer'::text, 'retoucher'::text, 'art_director'::text]),
   cover_path text,
@@ -156,7 +154,6 @@ CREATE TABLE public.portfolios (
   deleted_at timestamp with time zone,
   created_at timestamp with time zone NOT NULL DEFAULT now(),
   updated_at timestamp with time zone NOT NULL DEFAULT now(),
-  dataset_key text,
   sort_order integer NOT NULL DEFAULT 0,
   CONSTRAINT portfolios_pkey PRIMARY KEY (id),
   CONSTRAINT portfolios_studio_id_fkey FOREIGN KEY (studio_id) REFERENCES public.studios(id),
@@ -174,15 +171,13 @@ CREATE TABLE public.portfolio_images (
   is_hidden boolean NOT NULL DEFAULT false,
   created_at timestamp with time zone NOT NULL DEFAULT now(),
   updated_at timestamp with time zone NOT NULL DEFAULT now(),
-  dataset_key text,
   content_sha256 text CHECK (content_sha256 IS NULL OR content_sha256 ~ '^[a-f0-9]{64}$'::text),
-  suggested_genre text CHECK (suggested_genre IS NULL OR (suggested_genre = ANY (ARRAY['portrait'::text, 'fashion'::text, 'wedding'::text, 'family'::text, 'product'::text, 'food'::text, 'event'::text, 'cosplay'::text, 'drink'::text, 'yearbook'::text, 'outdoor'::text, 'tet_holiday'::text]))),
-  label_status text NOT NULL DEFAULT 'unlabeled'::text CHECK (label_status = ANY (ARRAY['unlabeled'::text, 'suggested'::text, 'reviewed'::text])),
-  import_metadata jsonb NOT NULL DEFAULT '{}'::jsonb,
   source text,
-  collected_at timestamp with time zone,
   license_note text,
   crew_credits text NOT NULL DEFAULT ''::text,
+  stored_sha256 text CHECK (stored_sha256 ~ '^[a-f0-9]{64}$'::text),
+  visual_edges bit,
+  visual_colors text CHECK (length(visual_colors) = 432),
   CONSTRAINT portfolio_images_pkey PRIMARY KEY (id),
   CONSTRAINT portfolio_images_portfolio_id_fkey FOREIGN KEY (portfolio_id) REFERENCES public.portfolios(id)
 );
@@ -529,24 +524,6 @@ CREATE TABLE public.ai_actions (
   CONSTRAINT ai_actions_project_id_fkey FOREIGN KEY (project_id) REFERENCES public.creative_projects(id),
   CONSTRAINT ai_actions_proposed_for_fkey FOREIGN KEY (proposed_for) REFERENCES public.profiles(id),
   CONSTRAINT ai_actions_applied_by_fkey FOREIGN KEY (applied_by) REFERENCES public.profiles(id)
-);
-CREATE TABLE public.dataset_studio_sets (
-  id uuid NOT NULL DEFAULT uuid_generate_v7(),
-  request_id uuid NOT NULL UNIQUE,
-  title text NOT NULL CHECK (length(TRIM(BOTH FROM title)) >= 1 AND length(TRIM(BOTH FROM title)) <= 150),
-  description text NOT NULL DEFAULT ''::text CHECK (length(description) <= 10000),
-  genre USER-DEFINED NOT NULL,
-  created_at timestamp with time zone NOT NULL DEFAULT now(),
-  deleted_at timestamp with time zone,
-  CONSTRAINT dataset_studio_sets_pkey PRIMARY KEY (id)
-);
-CREATE TABLE public.dataset_studio_set_images (
-  image_id uuid NOT NULL,
-  set_id uuid NOT NULL,
-  sort_order integer NOT NULL,
-  CONSTRAINT dataset_studio_set_images_pkey PRIMARY KEY (image_id),
-  CONSTRAINT dataset_studio_set_images_image_id_fkey FOREIGN KEY (image_id) REFERENCES public.portfolio_images(id),
-  CONSTRAINT dataset_studio_set_images_set_id_fkey FOREIGN KEY (set_id) REFERENCES public.dataset_studio_sets(id)
 );
 CREATE TABLE public.dataset_image_rejections (
   fingerprint text NOT NULL CHECK (fingerprint ~ '^(pixel|sha256):[a-f0-9]{64}$'::text),

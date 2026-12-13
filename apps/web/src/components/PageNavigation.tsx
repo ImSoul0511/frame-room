@@ -18,15 +18,17 @@ export function DetailBack() {
   const [, section, id] = pathname.split('/');
   const editingAlbum = section === 'portfolios' && new URLSearchParams(search).get('edit') === '1';
   const parent =
-    pathname === '/profile'
-      ? '/home'
-      : pathname === '/settings'
-        ? '/profile'
-        : id && editingAlbum
-          ? '/portfolio'
-          : id && section
-            ? detailParents[section]
-            : undefined;
+    pathname.startsWith('/portfolios/') && pathname.includes('/photos/')
+      ? '/portfolios/' + id + search
+      : pathname === '/profile'
+        ? '/home'
+        : pathname === '/settings'
+          ? '/profile'
+          : id && editingAlbum
+            ? '/portfolio'
+            : id && section
+              ? detailParents[section]
+              : undefined;
   if (!parent) return null;
   return (
     <button

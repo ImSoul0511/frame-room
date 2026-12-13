@@ -1,9 +1,13 @@
+import { Link, useSearchParams } from 'react-router-dom';
 import { Botanical, LeafBranch, WatercolorWash } from '../components/Botanical';
 import { ApertureGenres } from '../features/catalog/ApertureGenres';
 import { useStrings } from '../lib/i18n';
 
 export function ExplorePage() {
   const t = useStrings();
+  const [params] = useSearchParams();
+  const project = params.get('project');
+  const inspiration = project ? '/inspiration?' + new URLSearchParams({ project }) : '/inspiration';
   return (
     <div className="explore-page home-page">
       <section className="editorial-hero">
@@ -19,9 +23,9 @@ export function ExplorePage() {
             <em>{t.discovery.heroSecond}</em>
           </h1>
           <p className="hero-description">{t.discovery.heroDescription}</p>
-          <a className="button-link hero-cta emphasis-link" href="#genres">
+          <Link className="button-link hero-cta emphasis-link" to={inspiration}>
             {t.design.browsePhotos}
-          </a>
+          </Link>
         </div>
       </section>
       <ApertureGenres />

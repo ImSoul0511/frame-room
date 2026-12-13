@@ -201,7 +201,7 @@ try {
       await media.put('portfolio-images', thumbnailPath(path), thumb, 'image/webp');
       await db.run(uid, (tx) =>
         tx.execute(
-          'insert into portfolio_images(portfolio_id,storage_path,width,height,caption,source,collected_at,license_note) values($1,$2,$3,$4,$5,$6,now(),$7)',
+          'insert into portfolio_images(portfolio_id,storage_path,width,height,caption,source,license_note) values($1,$2,$3,$4,$5,$6,$7)',
           [
             portfolio.id,
             path,
@@ -268,7 +268,7 @@ try {
       );
       const file = await media.upload('portfolio-images', prefix, buffer, 'image/webp');
       await tx.execute(
-        'insert into portfolio_images(portfolio_id,storage_path,width,height,caption,source,collected_at,license_note) values($1,$2,$3,$4,$5,$6,now(),$7)',
+        'insert into portfolio_images(portfolio_id,storage_path,width,height,caption,source,license_note) values($1,$2,$3,$4,$5,$6,$7)',
         [
           studioPortfolio.id,
           file.storagePath,

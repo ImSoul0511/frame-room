@@ -202,6 +202,7 @@ function AssignmentForm({
       await queryClient.invalidateQueries({
         predicate: ({ queryKey }) =>
           queryKey[2] === `${path}/workspace` ||
+          queryKey[2] === `${path}/workspace?view=brief` ||
           queryKey[2] === '/v1/bookings' ||
           String(queryKey[2]).startsWith(`/v1/studios/${b.studioId}/schedule`),
       });

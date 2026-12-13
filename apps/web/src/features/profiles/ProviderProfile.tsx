@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { ProviderWorks } from './ProviderWorks';
 import type { Service } from '@frameroom/shared';
 import type { ProviderDetail } from '../../lib/types';
-import { currency, supabase } from '../../lib/api';
+import { currency, profileImageUrl } from '../../lib/api';
 import { useStrings } from '../../lib/i18n';
 import { Action } from '../../components/ui';
 import { UserAvatar } from '../../components/UserAvatar';
@@ -35,11 +35,7 @@ export function ProviderProfile({
   const servicePath = (id: string) =>
     `/services/${id}${project ? `?project=${encodeURIComponent(project)}` : ''}`;
   const [failedCover, setFailedCover] = useState<string>();
-  const customCover = detail.coverPath?.startsWith('blob:')
-    ? detail.coverPath
-    : detail.coverPath && supabase
-      ? supabase.storage.from('profile-covers').getPublicUrl(detail.coverPath).data.publicUrl
-      : null;
+  const customCover = profileImageUrl('profile-covers', detail.coverPath);
   const cover = customCover && customCover !== failedCover ? customCover : null;
   return (
     <div className={coverAction ? 'public-profile account-overview' : 'public-profile'}>

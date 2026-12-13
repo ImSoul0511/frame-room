@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
-import { Action, Area, Feedback, Form, PageHeading, QueryState } from '../components/ui';
+import { useOutletContext } from 'react-router-dom';
+import { Action, Area, Feedback, Form, QueryState } from '../components/ui';
 import { dateTime, post } from '../lib/api';
 import { useApi, useTask } from '../lib/hooks';
 import { useStrings } from '../lib/i18n';
@@ -8,15 +8,13 @@ import { useStrings } from '../lib/i18n';
 type Report = {
   id: string;
   targetType: 'portfolio' | 'portfolio_image' | 'review';
-  targetId: string;
   reason: string;
-  description: string;
   status: 'open' | 'resolved';
   outcome: 'actioned' | 'dismissed' | null;
   createdAt: string;
 };
 type ReportDetail = {
-  report: Report;
+  report: Report & { description: string };
   target: {
     title?: string;
     caption?: string;
@@ -24,7 +22,7 @@ type ReportDetail = {
     description?: string;
     rating?: number;
   } | null;
-  history: { id: string; actorId: string; action: string; reason: string; createdAt: string }[];
+  history: { id: string; action: string; reason: string; createdAt: string }[];
   imageUrl: string | null;
 };
 type Review = {
@@ -45,20 +43,21 @@ export function ModerationPage() {
   const reviews = useApi<Review[]>('/v1/admin/review-reassessments');
   return (
     <>
-      <PageHeading
-        title={t.workspaceUi.moderation}
-        action={<Link to="/admin/booking-completions">{t.booking.liveBookings}</Link>}
-      />
-      <div className="two-col">
+      <div className={current ? 'two-col' : undefined}>
         <section className="panel">
-          <QueryState query={reports} empty={reports.data?.length === 0} />
+          <h2>{t.admin.reports}</h2>
+          <QueryState
+            query={reports}
+            empty={reports.data?.length === 0}
+            emptyMessage={t.admin.noReports}
+          />
           {reports.data?.map((report) => (
             <button
               key={report.id}
               type="button"
               className="list-row"
               aria-pressed={current === report.id}
-              onClick={() => setCurrent(report.id)}
+              onClick={() => setCurrent(current === report.id ? null : report.id)}
             >
               <span>
                 {t.reportReasons[report.reason as keyof typeof t.reportReasons] ?? report.reason} ·{' '}
@@ -78,7 +77,11 @@ export function ModerationPage() {
       </div>
       <section className="panel">
         <h2>{t.workspaceUi.reassessment}</h2>
-        <QueryState query={reviews} empty={reviews.data?.length === 0} />
+        <QueryState
+          query={reviews}
+          empty={reviews.data?.length === 0}
+          emptyMessage={t.admin.noReviews}
+        />
         {reviews.data?.map((review) => (
           <ReviewPanel key={review.id} review={review} />
         ))}
@@ -89,6 +92,7 @@ export function ModerationPage() {
 
 function ReportPanel({ id }: { id: string }) {
   const t = useStrings();
+  const { canManage } = useOutletContext<{ canManage: boolean }>();
   const detail = useApi<ReportDetail>(`/v1/admin/reports/${id}`);
   const [reason, setReason] = useState('');
   const decide = useTask(async (decision: 'actioned' | 'dismissed' | 'deferred') =>
@@ -98,7 +102,7 @@ function ReportPanel({ id }: { id: string }) {
   const { report, target, history } = detail.data;
   return (
     <section className="panel">
-      <h2>{target?.title || target?.caption || report.targetId}</h2>
+      <h2>{target?.title || target?.caption || t.admin.detail}</h2>
       {detail.data.imageUrl ? (
         <img
           className="proofing-photo"
@@ -113,13 +117,12 @@ function ReportPanel({ id }: { id: string }) {
         {history.map((event) => (
           <li key={event.id}>
             {dateTime(event.createdAt)} ·{' '}
-            {t.workspaceUi[event.action as keyof typeof t.workspaceUi] ?? event.action} ·{' '}
-            {event.actorId}
+            {t.workspaceUi[event.action as keyof typeof t.workspaceUi] ?? event.action}
             <p>{event.reason}</p>
           </li>
         ))}
       </ul>
-      {report.status === 'open' ? (
+      {canManage && report.status === 'open' ? (
         <Form onSubmit={() => undefined}>
           <Area label={t.workspaceUi.decisionReason} value={reason} onChange={setReason} />
           <div className="row wrap">
@@ -156,6 +159,7 @@ function ReportPanel({ id }: { id: string }) {
 
 function ReviewPanel({ review }: { review: Review }) {
   const t = useStrings();
+  const { canManage } = useOutletContext<{ canManage: boolean }>();
   const [reason, setReason] = useState('');
   const decide = useTask(async (approve: boolean) =>
     post(`/v1/admin/review-reassessments/${review.id}/decisions`, { approve, reason }),
@@ -181,25 +185,29 @@ function ReviewPanel({ review }: { review: Review }) {
           </li>
         ))}
       </ul>
-      <Area label={t.workspaceUi.decisionReason} value={reason} onChange={setReason} />
-      <div className="row wrap">
-        <Action
-          disabled={!reason.trim()}
-          pending={decide.isPending}
-          onClick={() => decide.mutate(true)}
-        >
-          {t.workspaceUi.restore}
-        </Action>
-        <Action
-          secondary
-          disabled={!reason.trim()}
-          pending={decide.isPending}
-          onClick={() => decide.mutate(false)}
-        >
-          {t.workspaceUi.keepHidden}
-        </Action>
-      </div>
-      <Feedback error={decide.error} />
+      {canManage && (
+        <>
+          <Area label={t.workspaceUi.decisionReason} value={reason} onChange={setReason} />
+          <div className="row wrap">
+            <Action
+              disabled={!reason.trim()}
+              pending={decide.isPending}
+              onClick={() => decide.mutate(true)}
+            >
+              {t.workspaceUi.restore}
+            </Action>
+            <Action
+              secondary
+              disabled={!reason.trim()}
+              pending={decide.isPending}
+              onClick={() => decide.mutate(false)}
+            >
+              {t.workspaceUi.keepHidden}
+            </Action>
+          </div>
+          <Feedback error={decide.error} />
+        </>
+      )}
     </article>
   );
 }

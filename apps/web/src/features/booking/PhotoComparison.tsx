@@ -1,26 +1,48 @@
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import { FittedImage } from '../../components/FittedImage';
-import { Action, Modal, Select } from '../../components/ui';
+import { Modal, Select } from '../../components/ui';
 import { useStrings } from '../../lib/i18n';
 import type { Image } from '../../lib/types';
 
 export function PhotoComparison({
   photos,
+  initialPhotoId,
   selected,
   onPick,
   canPick,
   onClose,
 }: {
   photos: Image[];
+  initialPhotoId?: string;
   selected: string[];
   onPick?: (id: string, checked: boolean) => void;
   canPick: (id: string) => boolean;
   onClose: () => void;
 }) {
   const t = useStrings();
-  const [first, setFirst] = useState(photos[0].id);
-  const [second, setSecond] = useState(photos[1].id);
+  const [first, setFirst] = useState(initialPhotoId ?? photos[0].id);
+  const [second, setSecond] = useState(photos.find((photo) => photo.id !== first)!.id);
   const [zoom, setZoom] = useState(1);
+  const frames = useRef<(HTMLDivElement | null)[]>([]);
+  const switchPhoto = (target: number) => {
+    if (target === visible) return;
+    const current = frames.current[visible];
+    const x = current
+      ? current.scrollLeft / Math.max(1, current.scrollWidth - current.clientWidth)
+      : 0;
+    const y = current
+      ? current.scrollTop / Math.max(1, current.scrollHeight - current.clientHeight)
+      : 0;
+    setVisible(target);
+    requestAnimationFrame(() => {
+      const next = frames.current[target];
+      if (next)
+        next.scrollTo(
+          x * (next.scrollWidth - next.clientWidth),
+          y * (next.scrollHeight - next.clientHeight),
+        );
+    });
+  };
   const [visible, setVisible] = useState(0);
   const left = photos.find((photo) => photo.id === first) ?? photos[0];
   const right =
@@ -31,9 +53,17 @@ export function PhotoComparison({
       <div className="photo-comparison">
         <div className="row wrap photo-comparison-tools">
           <div className="photo-comparison-switch">
-            <Action secondary onClick={() => setVisible(visible === 0 ? 1 : 0)}>
-              {visible === 0 ? t.workspaceUi.secondPhoto : t.workspaceUi.firstPhoto}
-            </Action>
+            {[t.workspaceUi.firstPhoto, t.workspaceUi.secondPhoto].map((label, index) => (
+              <button
+                key={index}
+                type="button"
+                className={visible === index ? 'chip selected' : 'chip'}
+                aria-pressed={visible === index}
+                onClick={() => switchPhoto(index)}
+              >
+                {label}
+              </button>
+            ))}
           </div>
           <label className="row">
             {t.workspaceUi.photoZoom}
@@ -65,11 +95,16 @@ export function PhotoComparison({
                   </option>
                 ))}
               </Select>
-              <div className="photo-comparison-frame">
+              <div
+                className="photo-comparison-frame"
+                ref={(node) => {
+                  frames.current[index] = node;
+                }}
+              >
                 <FittedImage
                   src={photo.url}
                   alt={photo.caption || t.booking.gallery}
-                  style={{ transform: `scale(${zoom})` }}
+                  style={{ transform: `scale(${zoom})`, transformOrigin: 'top left' }}
                 />
               </div>
               {onPick ? (

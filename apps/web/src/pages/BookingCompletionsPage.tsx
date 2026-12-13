@@ -1,22 +1,21 @@
 import { useState } from 'react';
 import type { BookingCompletion } from '@frameroom/shared';
-import { Action, Area, Feedback, Form, Modal, PageHeading, QueryState } from '../components/ui';
+import { useOutletContext } from 'react-router-dom';
+import { Action, Area, Feedback, Form, Modal, QueryState } from '../components/ui';
 import { CompletionStatus } from '../features/booking/CompletionStatus';
 import { patch } from '../lib/api';
-import { useAuth } from '../lib/auth';
 import { useApi, useTask } from '../lib/hooks';
 import { useStrings } from '../lib/i18n';
 
 export function BookingCompletionsPage() {
   const t = useStrings();
-  const auth = useAuth();
-  const isAdmin = auth.profile?.roles.includes('system_admin') ?? false;
+  const { canManage } = useOutletContext<{ canManage: boolean }>();
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<BookingCompletion | null>(null);
   const [reason, setReason] = useState('');
   const list = useApi<{ items: BookingCompletion[]; hasNext: boolean }>(
     `/v1/admin/booking-completions?page=${page}`,
-    isAdmin,
+    true,
     30000,
   );
   const change = useTask(async (booking: BookingCompletion) =>
@@ -26,28 +25,32 @@ export function BookingCompletionsPage() {
       reason: reason.trim(),
     }),
   );
-  if (!isAdmin) return <p role="alert">{t.workspaceUi.forbidden}</p>;
 
   return (
     <>
-      <PageHeading title={t.booking.manageCompletion} />
-      <QueryState query={list} empty={list.data?.items.length === 0} />
+      <QueryState
+        query={list}
+        empty={list.data?.items.length === 0}
+        emptyMessage={t.admin.noCompletions}
+      />
       <div className="booking-list">
         {list.data?.items.map((booking) => (
           <article className="workspace-card" key={booking.id}>
             <h2>{booking.serviceName}</h2>
             <p>{booking.id}</p>
             <CompletionStatus booking={booking} />
-            <Action
-              secondary
-              onClick={() => {
-                change.reset();
-                setReason('');
-                setSelected(booking);
-              }}
-            >
-              {booking.completionHoldAt ? t.workspaceUi.releaseHold : t.booking.placeHold}
-            </Action>
+            {canManage && (
+              <Action
+                secondary
+                onClick={() => {
+                  change.reset();
+                  setReason('');
+                  setSelected(booking);
+                }}
+              >
+                {booking.completionHoldAt ? t.workspaceUi.releaseHold : t.booking.placeHold}
+              </Action>
+            )}
           </article>
         ))}
       </div>
@@ -61,7 +64,7 @@ export function BookingCompletionsPage() {
           </Action>
         </div>
       ) : null}
-      {selected ? (
+      {canManage && selected ? (
         <Modal
           title={selected.completionHoldAt ? t.workspaceUi.releaseHold : t.booking.placeHold}
           onClose={() => {

@@ -20,6 +20,7 @@ import {
   portfolioImageInputSchema,
   portfolioImageSchema,
   portfolioImageTagsInputSchema,
+  portfolioImageEditSchema,
   portfolioInputSchema,
   portfolioListQuerySchema,
   photoListQuerySchema,
@@ -48,8 +49,14 @@ import {
 import * as catalog from '../services/catalog.js';
 import { createCloudCatalog } from '../services/cloud-catalog.js';
 import { createPhotoSearch } from '../services/photo-search.js';
-import { MediaService, requireStoragePath, thumbnailPath } from '../services/media.js';
-import { requireCondition } from '../lib/errors.js';
+import {
+  MediaService,
+  portfolioDisplayImage,
+  thumbnailCache,
+  requireStoragePath,
+  thumbnailPath,
+} from '../services/media.js';
+import { ApiError, requireCondition } from '../lib/errors.js';
 
 /** 102: Provider discovery and catalog routes (/v1/*). */
 export const catalogModule: ApiModule = {
@@ -59,6 +66,7 @@ export const catalogModule: ApiModule = {
     const preparePhotoSearch = createPhotoSearch(deps.env.PHOTO_ENCODER_URL);
     const { API_PUBLIC_ORIGIN, SUPABASE_URL } = deps.env;
     const media = new MediaService(deps.env);
+    const cachedThumbnail = thumbnailCache();
     const providerDetail = (type: 'photographer' | 'studio', lookup: ProviderLookup) =>
       cloud
         ? cloud.detail(type, lookup)
@@ -69,12 +77,25 @@ export const catalogModule: ApiModule = {
       const { path, size } = z
         .object({ path: z.string().max(500), size: z.literal('thumb').optional() })
         .parse(request.query);
-      requireStoragePath(path);
+      let objectPath = path;
+      if (/^https?:\/\//i.test(path)) {
+        const prefix = `${SUPABASE_URL?.replace(/\/+$/, '')}/storage/v1/object/public/portfolio-images/`;
+        requireCondition(SUPABASE_URL && path.startsWith(prefix), 404, 'file_not_found');
+        try {
+          objectPath = decodeURIComponent(path.slice(prefix.length));
+        } catch {
+          throw new ApiError(400, 'VALIDATION_ERROR', 'invalid_storage_path');
+        }
+      }
+      requireStoragePath(objectPath);
       const visible = cloud
-        ? await cloud.publicImageExists(path)
+        ? await cloud.publicImageOwner(path)
         : await deps.db.run(null, (tx) =>
-            tx.optional(
-              `select i.id from portfolio_images i join portfolios p on p.id=i.portfolio_id
+            tx.optional<{ owner: string }>(
+              `select coalesce('@'||uploader.user_name, '@'||pr.user_name, st.name, ph.display_name, 'FrameRoom') as owner from portfolio_images i join portfolios p on p.id=i.portfolio_id
+               left join photographers ph on ph.id=p.photographer_id left join profiles pr on pr.id=ph.user_id
+               left join studios st on st.id=p.studio_id
+               left join profiles uploader on uploader.id::text=split_part(i.storage_path,'/',1) and split_part(i.storage_path,'/',2)=p.id::text
            where i.storage_path=$1 and not i.is_hidden and p.status='published'
              and p.deleted_at is null and private.provider_visible(p.photographer_id,p.studio_id)
            limit 1`,
@@ -82,23 +103,29 @@ export const catalogModule: ApiModule = {
             ),
           );
       requireCondition(visible, 404, 'file_not_found');
-      const preview = size === 'thumb' && path.endsWith('.webp') ? thumbnailPath(path) : path;
-      const bytes = await media.download(
-        'portfolio-images',
-        preview,
-        preview !== path ? path : undefined,
-      );
+      const preview =
+        size === 'thumb' && objectPath.endsWith('.webp') ? thumbnailPath(objectPath) : objectPath;
+      const owner = typeof visible === 'string' ? visible : visible.owner;
+      const render = async () =>
+        portfolioDisplayImage(
+          await media.download(
+            'portfolio-images',
+            preview,
+            preview !== objectPath ? objectPath : undefined,
+          ),
+          owner,
+          size === 'thumb',
+        );
+      const display =
+        size === 'thumb'
+          ? await cachedThumbnail(JSON.stringify([objectPath, owner]), render)
+          : await render();
       return reply
         .header('Cache-Control', 'private, max-age=60, must-revalidate')
         .header('X-Content-Type-Options', 'nosniff')
-        .type(
-          bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP'
-            ? 'image/webp'
-            : path.endsWith('.png')
-              ? 'image/png'
-              : 'image/jpeg',
-        )
-        .send(bytes);
+        .header('Content-Disposition', 'inline; filename="frameroom-photo.webp"')
+        .type('image/webp')
+        .send(display);
     });
     const verifyPortfolioUpload = createPortfolioUploadVerifier(deps.env);
     // ---------- 102a: Public discovery ----------
@@ -484,21 +511,29 @@ export const catalogModule: ApiModule = {
       summary: 'Browse and search public photographs with caption, tag and visual relevance.',
       access: 'public',
       query: photoListQuerySchema,
-      response: z.array(discoveryPhotoSchema),
+      response: z.union([
+        z.array(discoveryPhotoSchema),
+        z.object({ items: z.array(discoveryPhotoSchema), hasMore: z.boolean() }),
+      ]),
       handler: async ({ query, transaction }) => {
-        if (query.q) {
+        let photos;
+        if (query.q || (query.tags?.length ?? 0) + Number(Boolean(query.tag)) > 1) {
           const args = await preparePhotoSearch(query);
-          return cloud
-            ? cloud.searchPhotos(args)
-            : transaction((tx) =>
+          photos = cloud
+            ? await cloud.searchPhotos(args)
+            : await transaction((tx) =>
                 catalog.searchDiscoveryPhotos(tx, args, SUPABASE_URL, API_PUBLIC_ORIGIN),
               );
+        } else {
+          photos = cloud
+            ? await cloud.photos(query)
+            : await transaction((tx) =>
+                catalog.listDiscoveryPhotos(tx, query, SUPABASE_URL, API_PUBLIC_ORIGIN),
+              );
         }
-        return cloud
-          ? cloud.photos(query)
-          : transaction((tx) =>
-              catalog.listDiscoveryPhotos(tx, query, SUPABASE_URL, API_PUBLIC_ORIGIN),
-            );
+        return query.pagination === 'explicit'
+          ? { items: photos.slice(0, query.pageSize), hasMore: photos.length > query.pageSize }
+          : photos;
       },
     });
 
@@ -533,16 +568,18 @@ export const catalogModule: ApiModule = {
     defineRoute(app, deps, {
       method: 'GET',
       url: '/v1/portfolios/:id',
-      summary: 'Get published portfolio detail with visible images and their tags.',
+      summary: 'Get an album or one photograph with up to six other images in that album.',
+      query: z.object({ photoId: idSchema.optional() }),
       access: 'public',
       params: idParamsSchema,
       response: portfolioDetailSchema,
       errors: [404],
-      handler: ({ params, transaction }) =>
+      handler: ({ params, query, transaction }) =>
         cloud
-          ? cloud.portfolio(params.id)
+          ? cloud.portfolio(params.id, query.photoId)
           : transaction((tx) =>
               catalog.getPortfolioDetail(tx, params.id, SUPABASE_URL, {
+                photoId: query.photoId,
                 apiOrigin: API_PUBLIC_ORIGIN,
               }),
             ),
@@ -560,7 +597,7 @@ export const catalogModule: ApiModule = {
         transaction((tx) =>
           catalog.getPortfolioDetail(tx, params.id, SUPABASE_URL, {
             ownerId: actor.id,
-            ownerUrl: (path) => media.url('portfolio-images', path),
+            ownerUrls: (paths) => media.portfolioUrls(paths),
           }),
         ),
     });
@@ -627,7 +664,7 @@ export const catalogModule: ApiModule = {
       params: idParamsSchema,
       body: portfolioImageInputSchema,
       response: portfolioImageSchema,
-      errors: [403],
+      errors: [403, 409],
       handler: ({ actor, params, body, transaction }) =>
         transaction((tx) =>
           catalog.addPortfolioImage(
@@ -637,6 +674,7 @@ export const catalogModule: ApiModule = {
             body,
             verifyPortfolioUpload,
             deps.env.SUPABASE_URL,
+            API_PUBLIC_ORIGIN,
           ),
         ),
     });
@@ -659,6 +697,19 @@ export const catalogModule: ApiModule = {
 
     defineRoute(app, deps, {
       method: 'PATCH',
+      url: '/v1/portfolio-images/:id',
+      summary: 'Edit a photo caption, provenance or manual tags and return its current tags.',
+      access: 'verified',
+      params: idParamsSchema,
+      body: portfolioImageEditSchema,
+      response: z.array(tagSchema),
+      errors: [403, 404, 409],
+      handler: ({ actor, params, body, transaction }) =>
+        transaction((tx) => catalog.editPortfolioImage(tx, actor.id, params.id, body)),
+    });
+
+    defineRoute(app, deps, {
+      method: 'PATCH',
       url: '/v1/portfolio-images/:id/tags',
       summary: 'Replace tag assignments on a portfolio image.',
       access: 'verified',
@@ -667,7 +718,7 @@ export const catalogModule: ApiModule = {
       response: z.array(tagSchema),
       errors: [403],
       handler: ({ actor, params, body, transaction }) =>
-        transaction((tx) => catalog.setPortfolioImageTags(tx, actor.id, params.id, body.tagIds)),
+        transaction((tx) => catalog.editPortfolioImage(tx, actor.id, params.id, body)),
     });
 
     // ---------- 102e: Invitations, Members, Resources & Add-ons ----------

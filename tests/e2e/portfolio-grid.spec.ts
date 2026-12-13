@@ -1,12 +1,12 @@
 import { expect, test } from '@playwright/test';
 
-test('portfolio covers recover and a batch upload retries only the failed attachment', async ({
-  page,
-}, testInfo) => {
+const userId = '11111111-1111-4111-8111-111111111111';
+const pixel =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR1sAAAAASUVORK5CYII=';
+test.beforeEach(async ({ page }) => {
   const authUrl = process.env.VITE_SUPABASE_URL;
   test.skip(!authUrl, 'Requires configured Auth client. Album requests use fixtures.');
   const authOrigin = new URL(authUrl!).origin;
-  const userId = '11111111-1111-4111-8111-111111111111';
   const expiresAt = Math.floor(Date.now() / 1000) + 3600;
   const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
   await page.addInitScript(
@@ -26,6 +26,11 @@ test('portfolio covers recover and a batch upload retries only the failed attach
     },
   );
   await page.route(`${authOrigin}/**`, (route) => route.abort());
+});
+
+test('portfolio covers recover and a batch upload retries only the failed attachment', async ({
+  page,
+}, testInfo) => {
   const album = {
     ownerType: 'photographer',
     photographerId: userId,
@@ -123,7 +128,7 @@ test('portfolio covers recover and a batch upload retries only the failed attach
     'src',
     '/fixture-cover/landscape.svg',
   );
-  await expect(grid.getByRole('link')).toHaveCount(3);
+  await expect(grid.getByRole('link')).toHaveCount(5);
   await expect(page.getByText('Chưa có ảnh công khai')).toHaveCount(0);
   for (const width of [1280, 375]) {
     await page.setViewportSize({ width, height: 900 });
@@ -147,9 +152,9 @@ test('portfolio covers recover and a batch upload retries only the failed attach
   }
   await expect(grid.getByText('Ghi chú bộ ảnh', { exact: true })).toBeVisible();
   await expect(page.getByText('Bộ ảnh cần bổ sung ảnh', { exact: true })).toHaveCount(0);
-  await expect(page.getByRole('link', { name: 'Album ảnh lỗi' })).toHaveCount(0);
-  await expect(page.getByRole('link', { name: 'Album nháp' })).toHaveCount(0);
-  await page.goto('/portfolios/empty?edit=1');
+  await expect(page.getByRole('link', { name: /Album ảnh lỗi/ })).toBeVisible();
+  await expect(page.getByRole('link', { name: /Album nháp/ })).toBeVisible();
+  await grid.getByRole('link', { name: /Album nháp/ }).click();
   await expect(page).toHaveURL('/portfolios/empty?edit=1');
   await expect(page.getByRole('heading', { name: 'Album nháp', exact: true })).toBeVisible();
   await expect(page.getByRole('combobox', { name: 'Hiển thị', exact: true })).toHaveCount(0);
@@ -157,10 +162,7 @@ test('portfolio covers recover and a batch upload retries only the failed attach
     ['mot.png', 'hai.png'].map((name) => ({
       name,
       mimeType: 'image/png',
-      buffer: Buffer.from(
-        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR1sAAAAASUVORK5CYII=',
-        'base64',
-      ),
+      buffer: Buffer.from(pixel, 'base64'),
     })),
   );
   const upload = page.getByRole('dialog', { name: 'Thêm ảnh' });
@@ -182,4 +184,118 @@ test('portfolio covers recover and a batch upload retries only the failed attach
   await page.screenshot({ path: testInfo.outputPath('album-editor-desktop.png'), fullPage: true });
   await page.getByRole('button', { name: 'Quay lại', exact: true }).click();
   await expect(grid.getByRole('link', { name: 'Album nháp' }).getByRole('img')).toBeVisible();
+});
+
+test('mobile creation keeps one draft across partial uploads and allows album and photo edits', async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  let creates = 0;
+  let transfers = 0;
+  let studioRequests = 0;
+  let fail = true;
+  let album = { id: 'fresh', title: '', genre: 'portrait', description: '', status: 'draft' };
+  const images: { id: string; sortOrder: number; caption: string }[] = [];
+  await page.route('**/v1/**', (route) => {
+    const req = route.request();
+    const path = new URL(req.url()).pathname;
+    let data: unknown = [];
+    if (path === '/v1/me')
+      data = { id: userId, displayName: 'An', roles: ['client', 'photographer'] };
+    if (path === '/v1/me/studios') studioRequests++;
+    if (path === '/v1/portfolios' && req.method() === 'POST') {
+      creates++;
+      album = { ...album, ...req.postDataJSON() };
+      data = album;
+    }
+    if (path === '/v1/uploads') data = { storagePath: 'fresh/' + ++transfers + '.webp' };
+    if (path === '/v1/portfolios/fresh/images') {
+      const photo = req.postDataJSON();
+      if (photo.sortOrder === 1 && fail) {
+        fail = false;
+        return route.fulfill({ status: 503, json: {} });
+      }
+      const image = {
+        ...photo,
+        id: 'photo-' + photo.sortOrder,
+        width: 1,
+        height: 1,
+        tags: [],
+        url: 'data:image/png;base64,' + pixel,
+      };
+      images.push(image);
+      data = image;
+    }
+    if (path === '/v1/me/portfolios/fresh') data = { portfolio: album, images };
+    if (path === '/v1/portfolios/fresh' && req.method() === 'PATCH') {
+      album = { ...album, ...req.postDataJSON() };
+      data = album;
+    }
+    if (path === '/v1/portfolio-images/photo-0' && req.method() === 'PATCH') {
+      expect(req.postDataJSON()).toEqual({ caption: 'Áo dài trắng' });
+      Object.assign(images[0], req.postDataJSON());
+    }
+    return route.fulfill({ json: { data } });
+  });
+  await page.goto('/portfolio/new');
+  await expect(page.locator('.portfolio-picker label')).toBeInViewport();
+  await page.getByLabel('Tên bộ ảnh').fill('Tháng mười hai');
+  expect(studioRequests).toBe(0);
+  await page.getByLabel('Thêm ảnh', { exact: true }).setInputFiles({
+    name: 'first.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(pixel, 'base64'),
+  });
+  const transfer = await page.evaluateHandle((pixel) => {
+    const data = new DataTransfer();
+    data.items.add(
+      new File([Uint8Array.from(atob(pixel), (c) => c.charCodeAt(0))], 'retry.png', {
+        type: 'image/png',
+      }),
+    );
+    return data;
+  }, pixel);
+  await page.locator('.portfolio-picker').dispatchEvent('drop', { dataTransfer: transfer });
+  await transfer.dispose();
+  await expect(page.locator('.portfolio-upload-thumbnails button')).toHaveCount(2);
+  await page.getByRole('button', { name: 'first.png' }).click();
+  await page.getByLabel('Mô tả ảnh').fill('Khôi phục');
+  await page.getByRole('button', { name: 'Chép mô tả sang ảnh chưa có mô tả (1)' }).click();
+  await page.getByRole('button', { name: 'retry.png' }).click();
+  await expect(page.getByLabel('Mô tả ảnh')).toHaveValue('Khôi phục');
+  await page.getByLabel('Mô tả ảnh').fill('Riêng ảnh thứ hai');
+  await expect(page.getByRole('button', { name: /Chép mô tả/ })).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByLabel('Tên bộ ảnh')).toHaveValue('Tháng mười hai');
+  await expect(page.locator('.portfolio-upload-thumbnails button')).toHaveCount(2);
+  await page.getByRole('button', { name: 'first.png' }).click();
+  await expect(page.getByLabel('Mô tả ảnh')).toHaveValue('Khôi phục');
+  await page.getByRole('button', { name: 'first.png' }).click();
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.screenshot({ path: testInfo.outputPath('new-album-mobile.png'), fullPage: true });
+  await expect(page.getByRole('button', { name: 'Tạo bản nháp và tải ảnh' })).toBeInViewport({
+    ratio: 1,
+  });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+  await page.getByRole('button', { name: 'Tạo bản nháp và tải ảnh' }).click();
+  await expect(page.locator('.portfolio-file-error')).toContainText('retry.png');
+  await expect(page.getByText('Số ảnh đã lưu 1')).toBeVisible();
+  await page.reload();
+  await expect(page.locator('.portfolio-file-error')).toContainText('retry.png');
+  await page.getByRole('button', { name: 'Tải lại ảnh lỗi' }).click();
+  await expect(page).toHaveURL('/portfolios/fresh?edit=1');
+  await expect(page.locator('.album-photo-grid img')).toHaveCount(2);
+  expect(creates).toBe(1);
+  expect(transfers).toBe(2);
+  expect(album.status).toBe('draft');
+  await page.getByRole('button', { name: 'Cài đặt bộ ảnh' }).click();
+  await page.getByLabel('Tên bộ ảnh').fill('Đà Lạt');
+  await page.getByRole('button', { name: 'Lưu thay đổi' }).click();
+  await expect(page.getByRole('heading', { name: 'Đà Lạt' })).toBeVisible();
+  await page.locator('.album-photo-grid img').first().click();
+  await page.getByRole('button', { name: 'Sửa thông tin ảnh' }).click();
+  await page.getByLabel('Mô tả ảnh').fill('Áo dài trắng');
+  await page.getByRole('button', { name: 'Lưu thay đổi' }).click();
+  await expect(page.getByRole('dialog').getByText('Áo dài trắng')).toBeVisible();
+  expect(images[0].caption).toBe('Áo dài trắng');
 });

@@ -23,13 +23,7 @@ export function UserAvatar({
   imageUrl?: string | null;
 }) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
-  const url =
-    imageUrl ??
-    (avatarPath?.startsWith('blob:')
-      ? avatarPath
-      : avatarPath && supabase
-        ? supabase.storage.from('avatars').getPublicUrl(avatarPath).data.publicUrl
-        : null);
+  const url = imageUrl ?? profileImageUrl('avatars', avatarPath);
   return (
     <span className={`user-avatar ${className}`.trim()} aria-hidden="true">
       {url && url !== failedUrl ? (
@@ -41,4 +35,4 @@ export function UserAvatar({
   );
 }
 import { useState } from 'react';
-import { supabase } from '../lib/api';
+import { profileImageUrl } from '../lib/api';

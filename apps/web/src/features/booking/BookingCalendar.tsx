@@ -57,10 +57,7 @@ export function BookingCalendar({ bookings, studioId, readOnly = false }: Calend
   const offset = (new Date(month.getFullYear(), month.getMonth(), 1).getDay() + 6) % 7;
   const total = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
   const weeks = Math.ceil((offset + total) / 7);
-  const available =
-    bookings?.filter((booking) => booking.status !== 'pending') ??
-    studioSchedule.data?.bookings ??
-    [];
+  const available = bookings ?? studioSchedule.data?.bookings ?? [];
   const blocks = studioId ? studioSchedule.data?.blocks : personalBlocks.data;
   const busy = studioId ? (blocks ?? []) : (blocks?.filter((block) => !block.bookingId) ?? []);
   const scheduleReady = studioId
@@ -239,6 +236,7 @@ export function BookingCalendar({ bookings, studioId, readOnly = false }: Calend
                       tabIndex={isOptimisticId(booking.id) ? -1 : undefined}
                     >
                       <strong>{label}</strong>
+                      <span>{t.statuses[booking.status]}</span>
                       {!studioId && <span>{booking.studioName ?? t.messaging.personal}</span>}
                       <span>
                         {booking.clientName ? `${t.client}: ${booking.clientName}` : t.client}

@@ -52,3 +52,11 @@ export async function admin(tx: Transaction) {
   const row = await tx.one<{ allowed: boolean }>('select private.is_admin() as allowed');
   requireCondition(row.allowed);
 }
+
+export async function requireAdminRead(tx: Transaction) {
+  const row = await tx.one<{ allowed: boolean }>(
+    `select exists (select 1 from public.user_roles
+     where user_id = auth.uid() and role in ('system_admin', 'admin_viewer')) as allowed`,
+  );
+  requireCondition(row.allowed);
+}

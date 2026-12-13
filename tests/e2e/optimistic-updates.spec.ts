@@ -69,7 +69,7 @@ async function prepare(page: Page, language = 'en') {
   });
 }
 
-test('studio managers without a photographer profile have no personal portfolio navigation', async ({
+test('studio managers without a photographer profile can manage studio portfolios', async ({
   page,
 }) => {
   await prepare(page);
@@ -79,7 +79,7 @@ test('studio managers without a photographer profile have no personal portfolio 
     }),
   );
   await page.goto('/projects');
-  await expect(page.locator('a[href="/portfolio"]')).toHaveCount(0);
+  await expect(page.locator('.photographer-account-nav a[href="/portfolio"]')).toBeVisible();
   await expect(page.locator('.photographer-account-nav a[href="/studio"]')).toBeVisible();
 });
 

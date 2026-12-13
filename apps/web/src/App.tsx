@@ -1,4 +1,6 @@
 import { lazy } from 'react';
+import { adminRoles } from '@frameroom/shared';
+import { AdminLayout } from './components/AdminLayout';
 import './optimistic.css';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { queryClient } from './lib/query-client';
@@ -227,7 +229,7 @@ export function App() {
                     <Route
                       path="/portfolio"
                       element={
-                        <RequireAuth roles={['photographer']}>
+                        <RequireAuth roles={['photographer', 'studio_manager']}>
                           <PortfolioPage />
                         </RequireAuth>
                       }
@@ -251,19 +253,14 @@ export function App() {
                     <Route
                       path="/admin"
                       element={
-                        <RequireAuth roles={['system_admin']}>
-                          <ModerationPage />
+                        <RequireAuth roles={adminRoles}>
+                          <AdminLayout />
                         </RequireAuth>
                       }
-                    />
-                    <Route
-                      path="/admin/booking-completions"
-                      element={
-                        <RequireAuth roles={['system_admin']}>
-                          <BookingCompletionsPage />
-                        </RequireAuth>
-                      }
-                    />
+                    >
+                      <Route index element={<ModerationPage />} />
+                      <Route path="booking-completions" element={<BookingCompletionsPage />} />
+                    </Route>
                   </Route>
                   <Route path="/bookings/live" element={<Navigate to="/bookings" replace />} />
                   <Route path="/health" element={<HomePage />} />

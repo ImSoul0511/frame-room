@@ -24,6 +24,7 @@ export interface Portfolio {
   tags?: Tag[];
 }
 export interface Tag {
+  aliases?: string[];
   id: string;
   slug: string;
   name: string;
@@ -45,7 +46,7 @@ export interface Image {
   thumbnailUrl?: string;
   caption: string;
   crewCredits?: string;
-  tags?: { id: string; name: string; nameVi?: string | null }[];
+  tags?: { id: string; name: string; nameVi?: string | null; assignmentSource?: string }[];
   provenance: 'captured' | 'manipulated' | 'ai_generated';
 }
 export interface PhotoFeedback {

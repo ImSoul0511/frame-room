@@ -590,3 +590,9 @@
 :root[data-theme='dark'] .assistant-route-link:hover {
   background: #333e59;
 }
+
+:root[data-theme='dark'] .photo-comparison-pick[aria-pressed='true'] {
+  color: #efffe7;
+  background: #335338;
+  border-color: #a2cf95;
+}

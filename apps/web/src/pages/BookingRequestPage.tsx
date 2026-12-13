@@ -74,7 +74,7 @@ export function BookingRequestPage() {
         subtitle={`${provider.data.provider.displayName} · ${service.name}`}
       />
       <BookingForm
-        key={`${service.id}:${project.data?.id ?? ''}`}
+        key={`${service.id}:${project.data?.id ?? ''}:${params.get('start') ?? ''}`}
         service={service}
         project={project.data}
         initialStart={params.get('start') ?? undefined}

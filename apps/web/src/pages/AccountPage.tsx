@@ -3,7 +3,7 @@ import type { Booking, CreativeProject, OwnPhotographer } from '@frameroom/share
 import { useAuth } from '../lib/auth';
 import { useApi } from '../lib/hooks';
 import { useStrings } from '../lib/i18n';
-import { dateTime, patch, supabase, upload } from '../lib/api';
+import { dateTime, patch, supabase, profileImageUrl, upload } from '../lib/api';
 import type { ProviderDetail } from '../lib/types';
 import { QueryState } from '../components/ui';
 import { AvatarEditor, PhotoEditButton } from '../features/catalog/AvatarEditor';
@@ -17,10 +17,7 @@ function PhotographerProfile({ id }: { id: string }) {
   const { profile } = useAuth();
   const detail = useApi<ProviderDetail>(`/v1/photographers/${id}`);
   if (!detail.data) return <QueryState query={detail} />;
-  const cover =
-    detail.data.coverPath && supabase
-      ? supabase.storage.from('profile-covers').getPublicUrl(detail.data.coverPath).data.publicUrl
-      : undefined;
+  const cover = profileImageUrl('profile-covers', detail.data.coverPath);
   return (
     <>
       <ProviderProfile
@@ -62,7 +59,7 @@ function ClientProfile() {
   const cover =
     coverPreview ??
     (typeof coverPath === 'string' && profile && coverPath.startsWith(profile.id + '/')
-      ? supabase?.storage.from('profile-covers').getPublicUrl(coverPath).data.publicUrl
+      ? profileImageUrl('profile-covers', coverPath)
       : undefined);
   const projects = useApi<CreativeProject[]>('/v1/creative-projects');
   const bookings = useApi<Booking[]>('/v1/bookings', true, 60000);

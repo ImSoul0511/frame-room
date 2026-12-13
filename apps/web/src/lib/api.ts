@@ -1,20 +1,15 @@
-import { createClient } from '@supabase/supabase-js';
+import { supabase, loadSessionClient, hasSessionHint } from './session-client';
+export { supabase, profileImageUrl } from './session-client';
 import { z } from 'zod';
 import { errorSchema } from '@frameroom/shared';
 import { env } from './env';
 import { strings } from '../strings';
 import { getLanguage } from './locale-store';
-import { hotSingleton } from './hot-singleton';
 import { optimisticCache, queryClient } from './query-client';
 import { createOptimisticUpdate } from './optimistic-updates';
 import { prepareUploadImage } from './prepare-upload-image';
 export { currency, dateTime } from './format';
 
-export const supabase = hotSingleton(import.meta.hot?.data, 'supabase-client', () =>
-  env.VITE_SUPABASE_URL && env.VITE_SUPABASE_ANON_KEY
-    ? createClient(env.VITE_SUPABASE_URL, env.VITE_SUPABASE_ANON_KEY)
-    : null,
-);
 export class RequestError extends Error {
   constructor(
     readonly status: number,
@@ -39,11 +34,31 @@ async function readRequestError(response: Response) {
   );
 }
 
+const refreshes = new Map<
+  string,
+  ReturnType<NonNullable<typeof supabase>['auth']['refreshSession']>
+>();
+async function renewSession(session: import('@supabase/supabase-js').Session) {
+  const token = session.access_token;
+  let pending = refreshes.get(token);
+  if (!pending) {
+    pending = supabase!.auth.refreshSession(session).finally(() => refreshes.delete(token));
+    refreshes.set(token, pending);
+  }
+  const result = await pending;
+  if (
+    result.error &&
+    (!result.error.status || result.error.status >= 500 || result.error.status === 429)
+  )
+    throw new RequestError(503, 'network_unavailable');
+  return result.data.session;
+}
 export async function request<T>(
   path: string,
   options: RequestInit = {},
   beforeRequest?: (userId: string | undefined) => Promise<void>,
 ): Promise<T> {
+  if (!supabase && hasSessionHint()) await loadSessionClient();
   const { data } = supabase ? await supabase.auth.getSession() : { data: { session: null } };
   await beforeRequest?.(data.session?.user.id);
   const headers = new Headers(options.headers);
@@ -70,7 +85,7 @@ export async function request<T>(
     if (current.session?.user.id !== data.session.user.id) throw rejection;
     const session =
       current.session.access_token === data.session.access_token
-        ? (await supabase.auth.refreshSession(current.session)).data.session
+        ? await renewSession(current.session)
         : current.session;
     if (
       session?.user.id !== data.session.user.id ||
@@ -100,7 +115,7 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
             .findAll({ queryKey: ['api', userId] })
             .find((query) => String(query.queryKey[2]).split('?')[0] === queryPath)?.state.data,
       );
-      if (update) transaction = await optimisticCache.begin(userId, update);
+      if (update) transaction = await optimisticCache.begin(userId, update, path);
     });
     if (response === undefined) {
       transaction?.commit(undefined);

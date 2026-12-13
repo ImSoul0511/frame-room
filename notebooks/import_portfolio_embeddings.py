@@ -12,7 +12,7 @@ MODEL = (
     "google/siglip2-base-patch16-224@75de2d55ec2d0b4efc50b3e9ad70dba96a7b2fa2"
     ":siglip2-rgb-exif-l2-v1"
 )
-COLUMNS = ["image_id", "storage_path", "content_sha256", "model", "embedding"]
+COLUMNS = ["image_id", "storage_path", "content_sha256", "download_sha256", "model", "embedding"]
 
 
 def read_vectors(path: Path) -> dict:
@@ -54,7 +54,7 @@ def main() -> None:
                 if (
                     source
                     and row["content_sha256"]
-                    and source["content_sha256"] == row["content_sha256"]
+                    and source["content_sha256"] == row["content_sha256"] == row.get("download_sha256")
                     and source["storage_path"] == row["storage_path"]
                 ):
                     inputs.append((
@@ -67,7 +67,7 @@ def main() -> None:
                     (description, model, embedding, source_sha256, image_id)
                 select %s, %s, %s::extensions.vector, %s, i.id
                 from public.portfolio_images i
-                where i.id=%s and i.storage_path=%s and i.content_sha256=%s and not i.is_hidden
+                where i.id=%s and i.storage_path=%s and i.stored_sha256=%s and not i.is_hidden
                 on conflict (image_id) do update set
                   description=excluded.description, model=excluded.model,
                   embedding=excluded.embedding, source_sha256=excluded.source_sha256

@@ -173,16 +173,27 @@ export function catalogUpdate(m: Mutation): CacheUpdate | null {
         : upsert(data, created(m, {}, result), m.id);
     };
 
-  const tags = path.match(/^\/v1\/portfolio-images\/([^/]+)\/tags$/);
-  if (tags) {
+  const photo = path.match(/^\/v1\/portfolio-images\/([^/]+)(?:\/tags)?$/);
+  if (photo && (method === 'PATCH' || deleting)) {
     const dictionary = m.lookup('/v1/tags');
-    const selected = Array.isArray(dictionary)
-      ? dictionary.filter((tag: { id: string }) => (body.tagIds as string[]).includes(tag.id))
-      : [];
-    return (_query, data) => {
+    const { tagIds, ...details } = body;
+    return (_query, data, result) => {
       const value = entity(data);
       if (!Array.isArray(value.images)) return data;
-      const images = replaceItem(value.images, tags[1], { tags: selected });
+      const images = mapItems(value.images, (item) => {
+        if (item.id !== photo[1]) return item;
+        if (deleting) return null;
+        if (Array.isArray(result)) return { ...item, ...details, tags: result };
+        if (!Array.isArray(tagIds) || !Array.isArray(dictionary)) return { ...item, ...details };
+        const automatic = Array.isArray(item.tags)
+          ? item.tags.filter((tag) => tag.assignmentSource && tag.assignmentSource !== 'manual')
+          : [];
+        return {
+          ...item,
+          ...details,
+          tags: [...automatic, ...dictionary.filter((tag) => tagIds.includes(tag.id))],
+        };
+      });
       return images === value.images ? data : { ...value, images };
     };
   }

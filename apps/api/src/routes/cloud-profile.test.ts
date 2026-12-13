@@ -29,6 +29,34 @@ afterEach(async () => {
 });
 
 describe('Cloud account route boundary', () => {
+  it('returns the provisioned viewer role without promoting it to full admin', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        const path = new URL(url);
+        if (path.pathname.endsWith('/profiles'))
+          return Response.json([
+            {
+              id: USER,
+              user_name: 'demo_viewer',
+              display_name: 'Viewer',
+              created_at: '2026-11-19T00:00:00Z',
+            },
+          ]);
+        if (path.pathname.endsWith('/user_roles')) {
+          expect(path.searchParams.get('select')).toBe('role');
+          expect(path.searchParams.get('user_id')).toBe('eq.' + USER);
+          return Response.json([{ role: 'admin_viewer' }]);
+        }
+        return Response.json([]);
+      }),
+    );
+    const response = await app().inject({
+      url: '/v1/me',
+      headers: { authorization: 'Bearer test' },
+    });
+    expect(response.json().data.roles).toEqual(['client', 'admin_viewer']);
+  });
   it('rejects an unverified identity before accessing account tables', async () => {
     const fetch = vi.fn();
     vi.stubGlobal('fetch', fetch);

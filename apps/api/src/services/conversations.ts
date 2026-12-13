@@ -103,6 +103,20 @@ export async function postBookingInvitation(tx: Transaction, bookingId: string) 
   );
 }
 
+const directIncoming = (scope: string) => `select m.id from room_messages m
+       where m.conversation_id=c.id ${scope} and m.sender_id <> auth.uid()
+         and (c.studio_id is null or c.client_id=auth.uid() or m.sender_id=c.client_id
+           or m.room_id is not null)
+         and (m.type <> 'system' or m.text = 'booking_requested')
+         and private.can_read_conversation_message(m.id)
+       order by m.created_at desc, m.id desc limit 1`;
+const teamIncoming = `select m.id from room_messages m where m.conversation_id=c.id
+         and m.sender_id <> auth.uid() and private.can_read_conversation_message(m.id)
+       order by m.created_at desc,m.id desc limit 1`;
+const roomIncoming = `select m.id from room_messages m where m.room_id=r.id and m.sender_id <> auth.uid()
+         and m.type <> 'system' and private.can_read_conversation_message(m.id)
+       order by m.created_at desc, m.id desc limit 1`;
+
 export function listConversations(
   tx: Transaction,
   directOnly = false,
@@ -129,13 +143,7 @@ export function listConversations(
      left join studios s on s.id=c.studio_id left join photographers ph on ph.id=c.photographer_id
      left join profiles pp on pp.id=ph.user_id
      left join lateral (
-       select m.id from room_messages m
-       where m.conversation_id=c.id ${scope} and m.sender_id <> auth.uid()
-         and (c.studio_id is null or c.client_id=auth.uid() or m.sender_id=c.client_id
-           or m.room_id is not null)
-         and (m.type <> 'system' or m.text = 'booking_requested')
-         and private.can_read_conversation_message(m.id)
-       order by m.created_at desc, m.id desc limit 1
+       ${directIncoming(scope)}
      ) latest_incoming on true
      where c.kind='client' and private.can_read_conversation(c.id)
        and ($1::uuid is null or (c.studio_id=$1 and c.client_id<>auth.uid())) and ($2::uuid is null or c.id=$2)
@@ -153,9 +161,7 @@ export function listTeamConversations(tx: Transaction) {
      from conversations c left join creative_projects p on p.id=c.project_id
      left join studios s on s.id=coalesce(c.studio_id,p.studio_id)
      left join lateral (
-       select m.id from room_messages m where m.conversation_id=c.id
-         and m.sender_id <> auth.uid() and private.can_read_conversation_message(m.id)
-       order by m.created_at desc,m.id desc limit 1
+       ${teamIncoming}
      ) latest on true
      where c.kind in ('studio_team','project_group') and private.can_read_conversation(c.id)
      order by latest_message_at desc nulls last,c.created_at desc,c.id desc`,
@@ -173,6 +179,29 @@ export function findStudioTeam(tx: Transaction, studioId: string) {
 // The booking creates its shoot room at confirmation, even before anyone sends a message.
 const readableRoom = `private.can_read_booking(b.id) and
   (private.can_read_room(r.id) or private.can_read_conversation(b.conversation_id))`;
+
+// The badge needs only the newest incoming ID per visible thread. Match the inbox page limits.
+export function messageActivity(tx: Transaction) {
+  return tx.rows<{ id: string; latestIncomingMessageId: string }>(`
+    with direct as (
+      select c.id,c.studio_id,c.client_id from conversations c
+      where c.kind='client' and private.can_read_conversation(c.id)
+      order by (select max(m.created_at) from room_messages m where m.conversation_id=c.id and m.room_id is null) desc nulls last,c.created_at desc,c.id desc limit 100
+    ), rooms as (
+      select r.id from shoot_rooms r join bookings b on b.id=r.booking_id
+      where ${readableRoom}
+      order by (select max(m.created_at) from room_messages m where m.room_id=r.id) desc nulls last,r.created_at desc,r.id desc limit 100
+    )
+    select c.id, latest.id as latest_incoming_message_id from direct c
+      cross join lateral (${directIncoming('and m.room_id is null')}) latest
+    union all
+    select c.id, latest.id from conversations c
+      cross join lateral (${teamIncoming}) latest
+      where c.kind in ('studio_team','project_group') and private.can_read_conversation(c.id)
+    union all
+    select r.id, latest.id from rooms r cross join lateral (${roomIncoming}) latest
+  `);
+}
 
 export function listProjectThreads(
   tx: Transaction,
@@ -192,9 +221,7 @@ export function listProjectThreads(
      left join studios s on s.id=b.studio_id left join photographers ph on ph.id=b.photographer_id
      left join profiles pp on pp.id=ph.user_id
      left join lateral (
-       select m.id from room_messages m where m.room_id=r.id and m.sender_id <> auth.uid()
-         and m.type <> 'system' and private.can_read_conversation_message(m.id)
-       order by m.created_at desc, m.id desc limit 1
+       ${roomIncoming}
      ) latest on true
      where ${readableRoom} and ($1::uuid is null or cp.id=$1) and ($2::uuid is null or r.id=$2)
      order by latest_message_at desc nulls last,r.created_at desc,r.id desc limit 100`,

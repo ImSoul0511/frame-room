@@ -41,6 +41,7 @@ for (const path of ['/profile', '/studio/22222222-2222-4222-8222-222222222222'])
     let online = false;
     let profileRequests = 0;
     let inboxRequests = 0;
+    let activityRequests = 0;
     await page.route('**/v1/**', async (route) => {
       const url = new URL(route.request().url());
       expect(url.hostname).toBe('127.0.0.1');
@@ -59,6 +60,7 @@ for (const path of ['/profile', '/studio/22222222-2222-4222-8222-222222222222'])
           },
         });
       }
+      if (url.pathname === '/v1/me/message-activity') activityRequests++;
       if (url.pathname === '/v1/conversations' || url.pathname === '/v1/project-conversations')
         inboxRequests++;
       const data =
@@ -90,10 +92,13 @@ for (const path of ['/profile', '/studio/22222222-2222-4222-8222-222222222222'])
     await page.clock.fastForward(46_000);
     expect(profileRequests).toBe(1);
     expect(inboxRequests).toBe(0);
+    expect(activityRequests).toBe(0);
     online = true;
     await alert.getByRole('button').click();
     await expect(page.getByRole('alert')).toHaveCount(0);
-    await expect.poll(() => inboxRequests).toBeGreaterThan(0);
+    await page.clock.fastForward(4000);
+    await expect.poll(() => activityRequests).toBeGreaterThan(0);
+    expect(inboxRequests).toBe(0);
     expect(profileRequests).toBe(2);
     await expect(page).toHaveURL(new RegExp(`${path}$`));
   });

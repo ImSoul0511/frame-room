@@ -2,13 +2,17 @@ import type { Booking } from '@frameroom/shared';
 
 export const SHOOT_TIME_ZONE = 'Asia/Ho_Chi_Minh';
 
-export function listedBookings(bookings: Booking[]) {
+export function listedBookings(bookings: Booking[], now = Date.now()) {
   return bookings
     .filter((booking) => !['cancelled', 'rejected'].includes(booking.status))
-    .sort(
-      (a, b) =>
-        Date.parse(a.scheduledStart) - Date.parse(b.scheduledStart) || a.id.localeCompare(b.id),
-    );
+    .sort((a, b) => compareShootTimes(a, b, now));
+}
+export function compareShootTimes(a: Booking, b: Booking, now = Date.now()) {
+  const aPast = Date.parse(a.scheduledEnd ?? a.scheduledStart) <= now;
+  const bPast = Date.parse(b.scheduledEnd ?? b.scheduledStart) <= now;
+  if (aPast !== bPast) return aPast ? 1 : -1;
+  const difference = Date.parse(a.scheduledStart) - Date.parse(b.scheduledStart);
+  return (aPast ? -difference : difference) || a.id.localeCompare(b.id);
 }
 
 export function shootDateKey(date: Date) {

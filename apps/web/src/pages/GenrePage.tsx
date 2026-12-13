@@ -1,63 +1,60 @@
 import { SearchPagination } from '../features/catalog/SearchPagination';
 import { useState } from 'react';
-import { useInfiniteQuery } from '@tanstack/react-query';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { genres } from '@frameroom/shared';
-import { api } from '../lib/api';
+import { genres, idSchema } from '@frameroom/shared';
 
 import { Action, Feedback, QueryState, Select } from '../components/ui';
 import { Reveal } from '../components/Reveal';
-import { PhotoDiscoveryGrid, type DiscoveryPhoto } from '../features/catalog/PhotoDiscoveryGrid';
+import { PhotoDiscoveryGrid } from '../features/catalog/PhotoDiscoveryGrid';
+import { useDiscoveryPhotos } from '../features/catalog/useDiscoveryPhotos';
 import { TagFilterDialog } from '../features/catalog/TagFilterDialog';
 import type { Genre } from '../features/catalog/genre-art';
 import { useStrings } from '../lib/i18n';
 
-const PAGE_SIZE = 12;
 export function GenrePage() {
   const { genre } = useParams();
+  const [params] = useSearchParams();
   return (
     <GenreCollection
-      key={genre ?? 'all'}
+      key={params.get('q') ?? ''}
       genre={genres.includes(genre as Genre) ? (genre as Genre) : undefined}
     />
   );
 }
 function GenreCollection({ genre }: { genre?: Genre }) {
   const t = useStrings();
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
-  const [draft, setDraft] = useState('');
-  const [keyword, setKeyword] = useState('');
-  const [selectedTags, setSelectedTags] = useState<string[]>([]);
-  const [sortChoice, setSortChoice] = useState('');
-  const sort =
-    !keyword && sortChoice === 'relevance'
-      ? 'newest'
-      : sortChoice || (keyword ? 'relevance' : 'newest');
-  const collection = useInfiniteQuery({
-    queryKey: ['api', 'discovery-photos', keyword, genre, selectedTags, sort],
-    staleTime: 60_000,
-    gcTime: 15 * 60_000,
-    initialPageParam: 1,
-    queryFn: ({ pageParam, signal }) => {
-      const query = new URLSearchParams({
-        page: String(pageParam),
-        pageSize: String(PAGE_SIZE),
-        sort,
-      });
-      if (keyword) query.set('q', keyword);
-      if (genre) query.set('genre', genre);
-      if (selectedTags.length) query.set('tags', selectedTags.join(','));
-      return api<DiscoveryPhoto[]>(`/v1/photos?${query}`, { signal });
-    },
-    getNextPageParam: (last, pages) => (last.length === PAGE_SIZE ? pages.length + 1 : undefined),
+  const keyword = (params.get('q') ?? '').normalize('NFC').trim().slice(0, 120);
+  const [draft, setDraft] = useState(keyword);
+  const selectedTags = (params.get('tags') ?? '').split(',').filter(Boolean).slice(0, 10);
+  const photographerId = idSchema.safeParse(params.get('photographerId')).data;
+  const studioId = !photographerId ? idSchema.safeParse(params.get('studioId')).data : undefined;
+  const choice = params.get('sort') ?? '';
+  const sort = ['name', 'oldest', 'newest'].includes(choice)
+    ? choice
+    : keyword
+      ? 'relevance'
+      : 'newest';
+  const changeParam = (name: string, value: string) => {
+    const next = new URLSearchParams(params);
+    if (value) next.set(name, value);
+    else next.delete(name);
+    setParams(next);
+  };
+  const { query: collection, photos: displayed } = useDiscoveryPhotos({
+    keyword,
+    genre,
+    tags: selectedTags,
+    sort,
+    photographerId,
+    studioId,
   });
-  const displayed = collection.data?.pages.flat() ?? [];
   const clear = () => {
-    setSelectedTags([]);
+    const next = new URLSearchParams(params);
+    for (const key of ['q', 'tags', 'sort', 'photographerId', 'studioId']) next.delete(key);
     setDraft('');
-    setKeyword('');
-    setSortChoice('');
+    setParams(next);
   };
   return (
     <div className="explore-page photo-explore-page">
@@ -82,12 +79,22 @@ function GenreCollection({ genre }: { genre?: Genre }) {
             </button>
           </div>
         </Reveal>
+        {(photographerId || studioId) && (
+          <button
+            type="button"
+            className="chip selected"
+            onClick={() => changeParam(photographerId ? 'photographerId' : 'studioId', '')}
+          >
+            {t.site.selectedAuthor}
+            {displayed[0]?.ownerName ? ' · ' + displayed[0].ownerName : ''} ×
+          </button>
+        )}
         <form
           className="collection-search"
           role="search"
           onSubmit={(event) => {
             event.preventDefault();
-            setKeyword(draft.trim());
+            changeParam('q', draft.trim());
           }}
         >
           <label className="sr-only" htmlFor="collection-search">
@@ -109,9 +116,10 @@ function GenreCollection({ genre }: { genre?: Genre }) {
               label={t.genres}
               value={genre ?? ''}
               onChange={(value) =>
-                navigate(
-                  `${value ? `/genres/${value}` : '/inspiration'}${params.get('project') ? `?project=${encodeURIComponent(params.get('project')!)}` : ''}`,
-                )
+                navigate({
+                  pathname: value ? `/genres/${value}` : '/inspiration',
+                  search: params.toString(),
+                })
               }
             >
               <option value="">{t.all}</option>
@@ -122,12 +130,19 @@ function GenreCollection({ genre }: { genre?: Genre }) {
               ))}
             </Select>
           </div>
-          <TagFilterDialog selected={selectedTags} onChange={setSelectedTags} />
-          <Select label={t.discovery.sort} value={sort} onChange={setSortChoice}>
+          <TagFilterDialog
+            selected={selectedTags}
+            onChange={(tags) => changeParam('tags', tags.join(','))}
+          />
+          <Select
+            label={t.discovery.sort}
+            value={sort}
+            onChange={(value) => changeParam('sort', value)}
+          >
             <option value="newest">{t.design.newest}</option>
             {keyword ? <option value="relevance">{t.workspaceUi.photoRelevance}</option> : null}
             <option value="oldest">{t.design.oldest}</option>
-            <option value="name">{t.discovery.name}</option>
+            <option value="name">{t.portfolio.caption}</option>
           </Select>
         </div>
         <div className="search-start" />
@@ -136,9 +151,12 @@ function GenreCollection({ genre }: { genre?: Genre }) {
           <p className="empty-state">{t.explore.noResults}</p>
         ) : null}
         <PhotoDiscoveryGrid photos={displayed} />
-        <div className="load-more">
+        <div className="photo-page-status">
           <span className="muted" role="status" aria-live="polite">
             {displayed.length} {t.site.photosLoaded}
+            {collection.isSuccess && !collection.hasNextPage && displayed.length > 0 && (
+              <span> · {t.discovery.allLoaded}</span>
+            )}
           </span>
           <SearchPagination query={collection} label={t.site.loadMorePhotos} />
           <Feedback error={collection.isFetchNextPageError ? collection.error : null} />

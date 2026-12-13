@@ -2,7 +2,7 @@ import type { z } from 'zod';
 import type { reportDecisionSchema, reportInputSchema, reviewInputSchema } from '@frameroom/shared';
 import type { Transaction } from '../repositories/database.js';
 import { requireCondition } from '../lib/errors.js';
-import { admin, booking } from './access.js';
+import { admin, booking, requireAdminRead } from './access.js';
 
 const publicConditions = {
   portfolio: `select pf.id from portfolios pf where pf.id=$1 and pf.status='published'
@@ -61,26 +61,25 @@ export async function getReport(
   id: string,
   imageUrl: (path: string) => Promise<string>,
 ) {
-  await admin(tx);
-  const report = await tx.one<ModerationTarget>('select * from content_reports where id=$1', [id]);
+  await requireAdminRead(tx);
+  const report = await tx.one<ModerationTarget>(
+    'select id,target_type,target_id,reason,description,status,outcome,created_at from content_reports where id=$1',
+    [id],
+  );
   const targets = {
-    portfolio: 'portfolios',
-    portfolio_image: 'portfolio_images',
-    review: 'reviews',
-    photographer: 'photographers',
-    studio: 'studios',
+    portfolio: 'title, description from portfolios',
+    portfolio_image: 'caption, storage_path from portfolio_images',
+    review: 'comment, rating from reviews',
+    photographer: 'display_name as title, bio as description from photographers',
+    studio: 'name as title, description from studios',
   } as const;
-  const table = Object.hasOwn(targets, report.targetType)
+  const projection = Object.hasOwn(targets, report.targetType)
     ? targets[report.targetType as keyof typeof targets]
     : null;
-  const target = table
-    ? ((await tx.optional<{
-        storagePath?: string;
-        photographerId?: string;
-        studioId?: string;
-        bookingId?: string;
-        portfolioId?: string;
-      }>(`select * from ${table} where id=$1`, [report.targetId])) ?? null)
+  const target = projection
+    ? ((await tx.optional<{ storagePath?: string }>(`select ${projection} where id=$1`, [
+        report.targetId,
+      ])) ?? null)
     : null;
   return {
     report,
@@ -92,7 +91,7 @@ export async function getReport(
         ? await imageUrl(target.storagePath)
         : null,
     history: await tx.rows(
-      'select * from private.moderation_events where target_type=$1 and target_id=$2 order by created_at,id',
+      'select id,action,reason,created_at from private.moderation_events where target_type=$1 and target_id=$2 order by created_at,id',
       [report.targetType, report.targetId],
     ),
   };

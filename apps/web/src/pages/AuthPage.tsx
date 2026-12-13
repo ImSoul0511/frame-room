@@ -9,11 +9,51 @@ import {
 import { supabase, post, api, isUnauthorized, RequestError } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { useTask } from '../lib/hooks';
-import { Action, Area, Field, Feedback, Form, Select } from '../components/ui';
+import { Action, Area, Field, Feedback, Form } from '../components/ui';
 import { GenreChoices } from '../features/catalog/GenreChoices';
 import { Botanical } from '../components/Botanical';
 import { useStrings } from '../lib/i18n';
 import { accountDestination, safeReturnPath, authErrorReason } from '../lib/auth-navigation';
+
+function RoleChoices({
+  value,
+  onChange,
+  disabled,
+  details = false,
+}: {
+  value: string;
+  onChange: (role: 'client' | 'photographer') => void;
+  disabled: boolean;
+  details?: boolean;
+}) {
+  const t = useStrings();
+  return (
+    <fieldset className="registration-role" disabled={disabled}>
+      <legend>{t.role}</legend>
+      <div className={details ? 'role-options' : 'role-options compact-roles'}>
+        {(['client', 'photographer'] as const).map((role) => (
+          <label key={role} className={value === role ? 'role-option selected' : 'role-option'}>
+            <input
+              type="radio"
+              name="registration-role"
+              value={role}
+              checked={value === role}
+              onChange={() => onChange(role)}
+            />
+            <strong>{t[role]}</strong>
+            {details && (
+              <span>
+                {role === 'client'
+                  ? t.discovery.clientDescription
+                  : t.discovery.photographerDescription}
+              </span>
+            )}
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
 
 export function AuthPage({
   recovery = false,
@@ -56,7 +96,7 @@ export function AuthPage({
       if (error) throw new RequestError(400, authErrorReason(error.code));
       setPassword('');
       setConfirmation('');
-      navigate('/settings', { replace: true });
+      navigate(safeReturnPath(requested, '/settings'), { replace: true });
     } else if (mode === 'login') {
       const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
       if (error) throw new RequestError(400, authErrorReason(error.code));
@@ -100,7 +140,7 @@ export function AuthPage({
       else setNotice('checkEmail');
     } else {
       const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
-        redirectTo: location.origin + '/reset-password',
+        redirectTo: location.origin + '/reset-password' + returnQuery,
       });
       if (error) throw new RequestError(400, authErrorReason(error.code));
       setNotice('checkEmail');
@@ -117,7 +157,11 @@ export function AuthPage({
     setNotice('emailSent');
   });
   const changeMode = (value: string) => {
-    setParams(requested ? { mode: value, next: safeReturnPath(requested) } : { mode: value });
+    setParams({
+      ...(requested ? { next: safeReturnPath(requested) } : {}),
+      mode: value,
+      ...(params.has('reauth') ? { reauth: '1' } : {}),
+    });
     task.reset();
     resend.reset();
     setNotice('');
@@ -163,6 +207,11 @@ export function AuthPage({
       : mode === 'reset'
         ? t.discovery.resetDescription
         : t.discovery.loginDescription;
+  const invalidRecovery =
+    recovery &&
+    (!auth.session ||
+      params.has('error') ||
+      new URLSearchParams(location.hash.slice(1)).has('error'));
   const callbackError = callback && (!auth.session || params.has('error'));
   return (
     <div className="auth-layout">
@@ -177,13 +226,32 @@ export function AuthPage({
         <div>
           <p className="eyebrow">FRAMEROOM</p>
           <h2>{title}</h2>
-          {!notice && !callback ? <p className="auth-description">{description}</p> : null}
+          {!notice && !callback && !invalidRecovery ? (
+            <p className="auth-description">{description}</p>
+          ) : null}
         </div>
         {auth.profileError && !profileMissing ? <Feedback error={auth.profileError} /> : null}
-        {callbackError ? (
+        {reauth && (
+          <p className="notice" role="status">
+            {t.site.sessionInterrupted}
+          </p>
+        )}
+        {invalidRecovery ? (
+          <>
+            <p role="alert">{t.site.recoveryUnavailable}</p>
+            <Link
+              className="button-link dark"
+              to={
+                requested ? '/auth?mode=reset&next=' + encodeURIComponent(next) : '/auth?mode=reset'
+              }
+            >
+              {t.reset}
+            </Link>
+          </>
+        ) : callbackError ? (
           <>
             <p role="alert">{t.discovery.callbackFailed}</p>
-            <Link className="button-link dark" to="/auth">
+            <Link className="button-link dark" to={'/auth' + returnQuery}>
               {t.discovery.backToLogin}
             </Link>
           </>
@@ -225,10 +293,7 @@ export function AuthPage({
                     description={t.discovery.usernameHint}
                     required
                   />
-                  <Select label={t.role} value={role} onChange={setRole}>
-                    <option value="client">{t.client}</option>
-                    <option value="photographer">{t.photographer}</option>
-                  </Select>
+                  <RoleChoices value={role} onChange={setRole} disabled={task.isPending} />
                   {role === 'photographer' && <GenreChoices value={genres} onChange={setGenres} />}
                 </>
               ) : null}
@@ -276,27 +341,35 @@ export function AuthPage({
               </Action>
             </Form>
             {!recovery ? (
-              <div className="auth-secondary">
-                {mode === 'login' ? (
-                  <button className="text-button" onClick={() => changeMode('reset')}>
-                    {t.forgot}
-                  </button>
-                ) : null}
-                <p>
-                  {mode === 'signup' ? t.discovery.haveAccount : t.discovery.newAccount}{' '}
-                  <button
-                    className="text-button"
-                    onClick={() => changeMode(mode === 'signup' ? 'login' : 'signup')}
-                  >
-                    {mode === 'signup' ? t.login : t.signup}
-                  </button>
-                </p>
-                {mode === 'reset' ? (
-                  <button className="text-button" onClick={() => changeMode('login')}>
-                    {t.discovery.backToLogin}
-                  </button>
-                ) : null}
-              </div>
+              <>
+                <small className="muted">
+                  {t.site.signInStorage}{' '}
+                  <Link className="text-button" to="/privacy">
+                    {t.site.privacyShort}
+                  </Link>
+                </small>
+                <div className="auth-secondary">
+                  {mode === 'login' ? (
+                    <button className="text-button" onClick={() => changeMode('reset')}>
+                      {t.forgot}
+                    </button>
+                  ) : null}
+                  <p>
+                    {mode === 'signup' ? t.discovery.haveAccount : t.discovery.newAccount}{' '}
+                    <button
+                      className="text-button"
+                      onClick={() => changeMode(mode === 'signup' ? 'login' : 'signup')}
+                    >
+                      {mode === 'signup' ? t.login : t.signup}
+                    </button>
+                  </p>
+                  {mode === 'reset' ? (
+                    <button className="text-button" onClick={() => changeMode('login')}>
+                      {t.discovery.backToLogin}
+                    </button>
+                  ) : null}
+                </div>
+              </>
             ) : null}
           </>
         ) : null}
@@ -371,29 +444,16 @@ function OnboardingForm() {
           if (!task.isPending) task.mutate();
         }}
       >
-        <div className="role-options">
-          {(['client', 'photographer'] as const).map((value) => (
-            <button
-              key={value}
-              type="button"
-              className={role === value ? 'role-option selected' : 'role-option'}
-              aria-pressed={role === value}
-              onClick={() => setRole(value)}
-              disabled={
-                metadata?.registration_role === 'client' ||
-                metadata?.registration_role === 'photographer' ||
-                task.isPending
-              }
-            >
-              <strong>{t[value]}</strong>
-              <span>
-                {value === 'client'
-                  ? t.discovery.clientDescription
-                  : t.discovery.photographerDescription}
-              </span>
-            </button>
-          ))}
-        </div>
+        <RoleChoices
+          value={role}
+          onChange={setRole}
+          details
+          disabled={
+            metadata?.registration_role === 'client' ||
+            metadata?.registration_role === 'photographer' ||
+            task.isPending
+          }
+        />
         <Field label={t.displayName} value={name} onChange={setName} autoComplete="name" required />
         <Field
           label={t.userName}

@@ -1,5 +1,8 @@
 import { driveFolderId } from '@frameroom/shared';
-import { useState } from 'react';
+import { z } from 'zod';
+import { useAuth } from '../../lib/auth';
+import { readTabDraft, writeTabDraft } from '../../lib/tab-draft';
+import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { Image, PhotoFeedback, Workspace } from '../../lib/types';
 import { api, post } from '../../lib/api';
@@ -7,12 +10,27 @@ import { useTask } from '../../lib/hooks';
 import { useStrings } from '../../lib/i18n';
 import { FittedImage } from '../../components/FittedImage';
 import { Action, Area, Feedback, Provenance } from '../../components/ui';
+import { PhotoGroups, previewGroups, PreviewThumbnail } from './PhotoGroups';
 import { PhotoComparison } from './PhotoComparison';
 import { PreviewSources } from './PreviewSources';
 import './proofing-groups.css';
 
 type DraftPin = { x: number; y: number; note: string };
 type PhotoDraft = { general: string; pins: DraftPin[] };
+
+const proofDraft = z.object({
+  selection: z.array(z.string()),
+  albumNote: z.string(),
+  driveNames: z.record(z.string()),
+  step: z.enum(['select', 'annotate']),
+  annotationIndex: z.number().int().nonnegative(),
+  drafts: z.record(
+    z.object({
+      general: z.string(),
+      pins: z.array(z.object({ x: z.number(), y: z.number(), note: z.string() })),
+    }),
+  ),
+});
 
 export function GalleryPanel({
   workspace: w,
@@ -21,15 +39,42 @@ export function GalleryPanel({
   workspace: Workspace;
   onUploadBusyChange?: (busy: boolean) => void;
 }) {
+  const { session } = useAuth();
+  const draftKey = `proof:${session?.user.id}:${w.booking.id}:${w.gallery?.round ?? 1}`;
+  return (
+    <GalleryEditor
+      key={`${draftKey}:${w.gallery?.status}`}
+      draftKey={draftKey}
+      workspace={w}
+      onUploadBusyChange={onUploadBusyChange}
+    />
+  );
+}
+function GalleryEditor({
+  draftKey,
+  workspace: w,
+  onUploadBusyChange,
+}: {
+  draftKey: string;
+  workspace: Workspace;
+  onUploadBusyChange?: (busy: boolean) => void;
+}) {
   const t = useStrings();
   const client = useQueryClient();
-  const [selection, setSelection] = useState<string[]>(w.selections.map((s) => s.imageId));
-  const [albumNote, setAlbumNote] = useState('');
-  const [driveNames, setDriveNames] = useState<Record<string, string>>({});
+  const [duplicateConfirmed, setDuplicateConfirmed] = useState('');
+  const [saveFailed, setSaveFailed] = useState(false);
+  const [saved] = useState(() => readTabDraft(draftKey, proofDraft));
+  const [selection, setSelection] = useState<string[]>(
+    saved?.selection.filter((id) => w.images.some((image) => image.id === id)) ??
+      w.selections.map((s) => s.imageId),
+  );
+  const [albumNote, setAlbumNote] = useState(saved?.albumNote ?? '');
+  const [driveNames, setDriveNames] = useState<Record<string, string>>(saved?.driveNames ?? {});
+  const [compact, setCompact] = useState(false);
   const [page, setPage] = useState(1);
-  const [step, setStep] = useState<'select' | 'annotate'>('select');
-  const [annotationIndex, setAnnotationIndex] = useState(0);
-  const [drafts, setDrafts] = useState<Record<string, PhotoDraft>>({});
+  const [step, setStep] = useState<'select' | 'annotate'>(saved?.step ?? 'select');
+  const [annotationIndex, setAnnotationIndex] = useState(saved?.annotationIndex ?? 0);
+  const [drafts, setDrafts] = useState<Record<string, PhotoDraft>>(saved?.drafts ?? {});
   const [comparisonKey, setComparisonKey] = useState<string>();
   const b = w.booking;
   const remove = useTask(async (id: string) => {
@@ -50,6 +95,19 @@ export function GalleryPanel({
     post(`/v1/bookings/${b.id}/selections/revision-request`),
   );
   const canSelect = w.isClient && w.gallery?.status === 'open_for_selection';
+  useEffect(() => {
+    if (canSelect) {
+      const ok = writeTabDraft(draftKey, {
+        selection,
+        albumNote,
+        driveNames,
+        step,
+        annotationIndex,
+        drafts,
+      });
+      queueMicrotask(() => setSaveFailed(!ok));
+    }
+  }, [canSelect, draftKey, selection, albumNote, driveNames, step, annotationIndex, drafts]);
   const albumMode = w.proofing.mode === 'album';
   const round = w.gallery?.round ?? 1;
   const currentSources = (w.driveSources ?? []).filter((source) => source.round === round);
@@ -82,7 +140,17 @@ export function GalleryPanel({
   ]
     .filter(Boolean)
     .map((name) => name.normalize('NFC').trim().toLowerCase());
-  const possibleDuplicate = new Set(selectedNames).size !== selectedNames.length;
+  const possibleDuplicate =
+    namedPhotos.length > 0 && new Set(selectedNames).size !== selectedNames.length;
+  const duplicateKey = JSON.stringify([selection, pickedSources]);
+  const checkDuplicates = allowPick && possibleDuplicate && duplicateConfirmed !== duplicateKey;
+  const excluded = allowPick
+    ? visibleImages.filter(
+        (image) =>
+          !selection.includes(image.id) &&
+          (drafts[image.id]?.general.trim() || drafts[image.id]?.pins.length),
+      )
+    : [];
   const selectedCount = selection.length + namedPhotos.length;
   const activeDrafts = Object.entries(drafts).filter(
     ([imageId]) => !allowPick || selection.includes(imageId),
@@ -93,11 +161,12 @@ export function GalleryPanel({
       .filter((pin) => pin.note.trim())
       .map((pin) => ({ imageId, note: pin.note.trim(), x: pin.x, y: pin.y })),
   ]);
-  const validFeedback = activeDrafts.every(
+  const invalidNotes = activeDrafts.filter(
     ([, draft]) =>
-      draft.general.length <= 1000 &&
-      draft.pins.every((pin) => pin.note.trim().length > 0 && pin.note.length <= 1000),
+      draft.general.length > 1000 ||
+      draft.pins.some((pin) => !pin.note.trim() || pin.note.length > 1000),
   );
+  const validFeedback = invalidNotes.length === 0;
   const choose = useTask(async () => {
     await post(`/v1/bookings/${b.id}/selections`, {
       imageIds: reviewing ? [] : selection,
@@ -109,17 +178,21 @@ export function GalleryPanel({
         : {}),
       feedback,
     });
+    writeTabDraft(draftKey, undefined);
     await client.invalidateQueries({
       predicate: ({ queryKey }) => queryKey[2] === `/v1/bookings/${b.id}/workspace`,
     });
   });
-  const groups = new Map<string, Image[]>();
-  for (const photo of visibleImages) {
-    if (!photo.similarityGroupKey) continue;
-    const group = groups.get(photo.similarityGroupKey) ?? [];
-    group.push(photo);
-    groups.set(photo.similarityGroupKey, group);
+  const groups = previewGroups(visibleImages);
+  const groupLeads = new Map<string, string>();
+  const groupSelections = new Map<string, number>();
+  const chosen = new Set(selection);
+  for (const [key, images] of groups) {
+    const picks = images.filter((image) => chosen.has(image.id));
+    groupLeads.set(key, (picks[0] ?? images[0]).id);
+    groupSelections.set(key, picks.length);
   }
+  const editablePhotos = visibleImages.filter((image) => (image.proofRound ?? 1) === round);
   const annotationStep = canSelect && (!allowPick || step === 'annotate');
   const annotationPhotos = allowPick
     ? visibleImages.filter((photo) => selection.includes(photo.id))
@@ -132,8 +205,16 @@ export function GalleryPanel({
   );
   const displayedPhotos = annotationStep
     ? annotationPhotos.slice(currentAnnotationIndex, currentAnnotationIndex + 1)
-    : visibleImages;
-  const compared = comparisonKey ? groups.get(comparisonKey) : undefined;
+    : compact && allowPick
+      ? visibleImages.filter(
+          (photo) =>
+            !photo.similarityGroupKey ||
+            !groupLeads.has(photo.similarityGroupKey) ||
+            groupLeads.get(photo.similarityGroupKey) === photo.id,
+        )
+      : visibleImages;
+  const groupKey = visibleImages.find((photo) => photo.id === comparisonKey)?.similarityGroupKey;
+  const compared = groupKey ? groups.get(groupKey) : undefined;
   const canPick = (id: string) =>
     !canSelect || albumMode || selectedCount < w.proofing.quota || selection.includes(id);
   const changeSelection = (id: string, checked: boolean) =>
@@ -220,6 +301,11 @@ export function GalleryPanel({
           ) : null}
         </div>
       ) : null}
+      {canUpload &&
+        editablePhotos.length > 0 &&
+        !['pending', 'running'].includes(w.gallery?.groupingStatus ?? '') && (
+          <PhotoGroups bookingId={b.id} round={round} photos={editablePhotos} />
+        )}
       {allowPick && !annotationStep ? (
         <div className="proofing-stage-heading">
           <h3>{t.workspaceUi.choosePreviewPhotos}</h3>
@@ -230,8 +316,23 @@ export function GalleryPanel({
       ) : null}
       {annotationStep ? (
         <div className="proofing-stage-heading">
-          <h3>{t.workspaceUi.annotateSelectedPhotos}</h3>
-          <p className="muted">{t.workspaceUi.pinHint}</p>
+          <h3>
+            {allowPick && !annotationPhotos.length
+              ? t.site.reviewPhotos
+              : t.workspaceUi.annotateSelectedPhotos}
+          </h3>
+          <p className="muted">
+            {annotationPhotos.length ? t.workspaceUi.pinHint : t.site.reviewHint}
+          </p>
+          {pickedSources.map((source) => (
+            <p key={source.sourceId}>
+              <strong>
+                {currentSources.find((item) => item.id === source.sourceId)?.label ||
+                  t.site.reviewNames}
+              </strong>{' '}
+              · {source.names.join(', ')}
+            </p>
+          ))}
         </div>
       ) : null}
       {allowPick &&
@@ -254,14 +355,41 @@ export function GalleryPanel({
             />
           );
         })}
-      {allowPick && possibleDuplicate && <p role="alert">{t.workspaceUi.duplicatePhotos}</p>}
+      {saveFailed && <p role="alert">{t.site.draftError}</p>}
+      {allowPick && possibleDuplicate && (
+        <div className="notice">
+          <p role="alert">{t.workspaceUi.duplicatePhotos}</p>
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              checked={!checkDuplicates}
+              onChange={(e) => setDuplicateConfirmed(e.target.checked ? duplicateKey : '')}
+            />
+            {t.site.duplicateCheck}
+          </label>
+        </div>
+      )}
+      {allowPick && !annotationStep && groups.size > 0 && (
+        <label className="checkbox-row">
+          <input
+            type="checkbox"
+            checked={compact}
+            onChange={(event) => {
+              setCompact(event.target.checked);
+              setPage(1);
+            }}
+          />
+          {t.site.compactPhotos} · {displayedPhotos.length}/{visibleImages.length}
+        </label>
+      )}
       {compared && compared.length > 1 ? (
         <PhotoComparison
           key={comparisonKey}
+          initialPhotoId={comparisonKey}
           photos={compared}
           selected={selection}
           canPick={canPick}
-          onPick={allowPick ? changeSelection : undefined}
+          onPick={allowPick && !annotationStep ? changeSelection : undefined}
           onClose={() => setComparisonKey(undefined)}
         />
       ) : null}
@@ -300,11 +428,7 @@ export function GalleryPanel({
                 disabled={!canPick(i.id)}
                 onClick={() => changeSelection(i.id, !selection.includes(i.id))}
               >
-                <img
-                  loading="lazy"
-                  src={i.thumbnailUrl ?? i.url}
-                  alt={i.caption || t.booking.gallery}
-                />
+                <PreviewThumbnail photo={i} />
                 <span className="proofing-selection-state">
                   {selection.includes(i.id)
                     ? t.workspaceUi.unselectPhoto
@@ -342,17 +466,23 @@ export function GalleryPanel({
             {allowPick && !annotationStep ? (
               <figcaption className="proofing-photo-caption">
                 <strong>
-                  {index + 1}. {i.caption || t.booking.gallery}
+                  {(compact ? visibleImages.indexOf(i) : index) + 1}.{' '}
+                  {i.caption || t.booking.gallery}
                 </strong>
               </figcaption>
             ) : null}
-            {i.similarityGroupKey &&
-            (groups.get(i.similarityGroupKey)?.length ?? 0) > 1 &&
-            allowPick &&
-            !annotationStep ? (
+            {i.similarityGroupKey && (groups.get(i.similarityGroupKey)?.length ?? 0) > 1 ? (
               <div className="proofing-group-action">
-                <Action secondary onClick={() => setComparisonKey(i.similarityGroupKey!)}>
-                  {t.workspaceUi.comparePhotos}
+                {compact && allowPick && !annotationStep && (
+                  <small>
+                    {groupSelections.get(i.similarityGroupKey)} {t.site.inGroupSelected}
+                  </small>
+                )}
+                <Action secondary onClick={() => setComparisonKey(i.id)}>
+                  {t.workspaceUi.comparePhotos +
+                    ' (' +
+                    groups.get(i.similarityGroupKey)!.length +
+                    ')'}
                 </Action>
               </div>
             ) : null}
@@ -369,7 +499,14 @@ export function GalleryPanel({
                 }
                 title={t.workspaceUi.deletePhoto}
                 disabled={remove.isPending && remove.variables === i.id}
-                onClick={() => remove.mutate(i.id)}
+                onClick={() => {
+                  if (
+                    window.confirm(
+                      t.workspaceUi.deletePhoto + ' · ' + (i.caption || index + 1) + '?',
+                    )
+                  )
+                    remove.mutate(i.id);
+                }}
               >
                 <svg
                   aria-hidden="true"
@@ -410,50 +547,85 @@ export function GalleryPanel({
         </>
       )}
       {canSelect ? (
-        <div className="row wrap proofing-step-actions">
-          {annotationStep ? (
-            <>
-              {allowPick ? (
-                <Action
-                  secondary
-                  disabled={choose.isPending}
-                  onClick={() => {
-                    setStep('select');
-                    setPage(1);
-                  }}
-                >
-                  {t.workspaceUi.changeSelection}
-                </Action>
-              ) : null}
-              {annotationPhotos.length > 1 &&
-              currentAnnotationIndex < annotationPhotos.length - 1 ? (
-                <Action secondary onClick={() => setAnnotationIndex(currentAnnotationIndex + 1)}>
-                  {t.workspaceUi.nextPhoto}
-                </Action>
-              ) : null}
-              {currentAnnotationIndex === annotationPhotos.length - 1 ||
-              annotationPhotos.length === 0 ? (
-                <Action
-                  pending={choose.isPending}
-                  disabled={!canSubmit || !validFeedback}
-                  onClick={() => choose.mutate()}
-                >
-                  {t.workspaceUi.sendSelectionFeedback}
-                </Action>
-              ) : null}
-            </>
-          ) : (
-            <Action
-              disabled={!canSubmit}
-              onClick={() => {
-                setStep('annotate');
-                setPage(1);
-                setAnnotationIndex(0);
-              }}
-            >
-              {t.workspaceUi.continueToAnnotation}
-            </Action>
+        <div>
+          {excluded.length > 0 && (
+            <p role="status">
+              {t.site.excludedNotes} ·{' '}
+              {excluded
+                .map((image) => image.caption || visibleImages.indexOf(image) + 1)
+                .join(', ')}
+            </p>
           )}
+          {(!validFeedback || checkDuplicates) && (
+            <div role="alert" className="notice error">
+              {checkDuplicates && t.site.duplicateCheck}
+              {invalidNotes.map(([id]) => {
+                const position = annotationPhotos.findIndex((image) => image.id === id);
+                return (
+                  <button
+                    className="text-button"
+                    type="button"
+                    key={id}
+                    onClick={() => {
+                      setStep('annotate');
+                      setAnnotationIndex(position);
+                      requestAnimationFrame(() =>
+                        document
+                          .querySelector<HTMLElement>('.proofing-note-panel textarea')
+                          ?.focus(),
+                      );
+                    }}
+                  >
+                    {t.site.fixPhoto} {position + 1} · {annotationPhotos[position]?.caption}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          <div className="row wrap proofing-step-actions">
+            {annotationStep ? (
+              <>
+                {allowPick ? (
+                  <Action
+                    secondary
+                    disabled={choose.isPending}
+                    onClick={() => {
+                      setStep('select');
+                      setPage(1);
+                    }}
+                  >
+                    {t.workspaceUi.changeSelection}
+                  </Action>
+                ) : null}
+                {annotationPhotos.length > 1 &&
+                currentAnnotationIndex < annotationPhotos.length - 1 ? (
+                  <Action secondary onClick={() => setAnnotationIndex(currentAnnotationIndex + 1)}>
+                    {t.workspaceUi.nextPhoto}
+                  </Action>
+                ) : null}
+              </>
+            ) : (
+              <Action
+                disabled={!canSubmit || checkDuplicates}
+                onClick={() => {
+                  setStep('annotate');
+                  setPage(1);
+                  setAnnotationIndex(0);
+                }}
+              >
+                {annotationPhotos.length ? t.workspaceUi.continueToAnnotation : t.site.reviewPhotos}
+              </Action>
+            )}
+            {annotationStep && (
+              <Action
+                pending={choose.isPending}
+                disabled={!canSubmit || !validFeedback || checkDuplicates}
+                onClick={() => choose.mutate()}
+              >
+                {t.workspaceUi.sendSelectionFeedback}
+              </Action>
+            )}
+          </div>
         </div>
       ) : null}
       {w.isClient &&

@@ -63,7 +63,32 @@ export const uploadsModule: ApiModule = {
       }
       requireCondition(file, 400, 'file_required');
       requireCondition(file.length <= inputLimit, 413, 'request_too_large');
-      const result = await media.upload(query.bucket, prefix, file, mime);
+      const uploader =
+        query.bucket === 'gallery-previews'
+          ? await deps.db.run(
+              actor.id,
+              async (tx) =>
+                (
+                  await tx.optional<{ userName: string }>(
+                    'select user_name from profiles where id=$1',
+                    [actor.id],
+                  )
+                )?.userName,
+            )
+          : undefined;
+      const result =
+        query.bucket === 'portfolio-images'
+          ? await media.upload(query.bucket, prefix, file, mime, (path) =>
+              deps.db.run(actor.id, (tx) =>
+                tx.execute(
+                  'insert into private.pending_portfolio_uploads(storage_path) values ($1)',
+                  [path],
+                ),
+              ),
+            )
+          : uploader
+            ? await media.upload(query.bucket, prefix, file, mime, undefined, uploader)
+            : await media.upload(query.bucket, prefix, file, mime);
       return reply.code(201).send({ data: outputSchema.parse(result) });
     });
   },

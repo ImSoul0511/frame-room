@@ -5,7 +5,8 @@ import { NotificationText, useNotificationTitle } from '../components/Notificati
 import { useApi } from '../lib/hooks';
 import { useStrings } from '../lib/i18n';
 import {
-  useMarkAllNotificationsRead,
+  notificationDestination,
+  useReadNotifications,
   useNotificationSummary,
   type NoticePage,
 } from '../lib/notifications';
@@ -26,7 +27,8 @@ export function NotificationsPage() {
   });
   const list = useApi<NoticePage>(`/v1/me/notifications/pages?${params}`, true, 30000);
   const summary = useNotificationSummary();
-  const mark = useMarkAllNotificationsRead();
+  const mark = useReadNotifications();
+  const read = useReadNotifications();
   const notices = list.data?.items.filter((notice) => !unreadOnly || !notice.readAt) ?? [];
   const hasUnread = Boolean(summary.data?.unreadCount) || notices.some((notice) => !notice.readAt);
   return (
@@ -85,17 +87,11 @@ export function NotificationsPage() {
         empty={list.isSuccess && !notices.length}
         emptyMessage={unreadOnly ? t.design.noUnread : undefined}
       />
-      <Feedback error={mark.error} />
+      <Feedback error={mark.error ?? read.error} />
       <div className="notification-list">
         {notices.map((notice) => {
           const title = titleOf(notice);
-          const destination = notice.bookingId
-            ? `/bookings/${notice.bookingId}`
-            : notice.studioId
-              ? notice.event === 'newInvitation'
-                ? '/studio#studio-invitations'
-                : `/studio/${notice.studioId}`
-              : null;
+          const destination = notificationDestination(notice);
           const characters = Array.from(title);
           const isLong = characters.length > TITLE_LIMIT;
           const expanded = expandedId === notice.id;
@@ -109,7 +105,20 @@ export function NotificationsPage() {
               <NotificationText
                 notice={notice}
                 heading
-                title={destination ? <Link to={destination}>{visibleTitle}</Link> : visibleTitle}
+                title={
+                  destination ? (
+                    <Link
+                      to={destination}
+                      onClick={() => {
+                        if (!notice.readAt && !mark.isPending) read.mutate(notice.id);
+                      }}
+                    >
+                      {visibleTitle}
+                    </Link>
+                  ) : (
+                    visibleTitle
+                  )
+                }
               />
               {isLong ? (
                 <button

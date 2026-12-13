@@ -1,8 +1,9 @@
+import { authorPhotos } from './photo-links';
 import { UserAvatar } from '../../components/UserAvatar';
 import { useVisible } from './use-visible';
 import { useState } from 'react';
 import { MediaCard } from './MediaCard';
-import { supabase } from '../../lib/api';
+import { profileImageUrl } from '../../lib/api';
 import { Link, useSearchParams } from 'react-router-dom';
 import type { Provider } from '@frameroom/shared';
 import { useApi } from '../../lib/hooks';
@@ -15,21 +16,30 @@ export function ProviderCard({
   provider,
   inlineProfile = false,
 }: {
-  provider: Provider & { avatarPath?: string | null; userName?: string | null };
+  provider: Provider & {
+    coverUrl?: string | null;
+    coverPath?: string | null;
+    avatarPath?: string | null;
+    userName?: string | null;
+  };
   inlineProfile?: boolean;
 }) {
   const t = useStrings();
   const [params] = useSearchParams();
   const plural = provider.type === 'studio' ? 'studios' : 'photographers';
   const { ref, visible } = useVisible<HTMLElement>();
-  const detail = useApi<ProviderDetail>(`/v1/${plural}/${provider.id}`, visible, undefined, 60_000);
+  const detail = useApi<ProviderDetail>(
+    `/v1/${plural}/${provider.id}`,
+    visible && !inlineProfile,
+    undefined,
+    60_000,
+  );
   const portfolios = detail.data?.portfolios ?? [];
   const featured = portfolios.find((portfolio) => portfolio.coverUrl) ?? portfolios[0];
   const [failedCover, setFailedCover] = useState<string>();
-  const coverPath = detail.data?.coverPath;
-  const coverUrl = coverPath?.startsWith('blob:')
-    ? coverPath
-    : coverPath && supabase?.storage.from('profile-covers').getPublicUrl(coverPath).data.publicUrl;
+  const coverPath = provider.coverPath ?? detail.data?.coverPath;
+  const albumCover = provider.coverUrl ?? featured?.coverUrl;
+  const coverUrl = profileImageUrl('profile-covers', coverPath);
   const profileCover = coverUrl && coverUrl !== failedCover ? coverUrl : undefined;
   const project = params.get('project');
   const destination = `/providers/${provider.type}/${encodeURIComponent(provider.type === 'photographer' ? (provider.userName ?? detail.data?.userName ?? provider.id) : provider.id)}${project ? `?project=${encodeURIComponent(project)}` : ''}`;
@@ -39,19 +49,23 @@ export function ProviderCard({
     </Link>
   );
   return (
-    <article className={`directory-card directory-card-${provider.type}`} ref={ref}>
+    <article
+      className={`directory-card directory-card-${provider.type}`}
+      ref={ref}
+      data-provider-id={provider.id}
+    >
       <div className="directory-featured" aria-label={t.curation.recentWork}>
-        {profileCover || featured ? (
+        {profileCover || albumCover ? (
           <MediaCard
             portfolio={{ id: provider.id, title: provider.displayName }}
-            image={profileCover ?? featured?.coverUrl}
+            image={profileCover ?? albumCover}
             description={profileCover ? undefined : featured?.description}
             destination={destination}
             onImageError={profileCover ? setFailedCover : undefined}
           />
         ) : (
           <Link to={destination} className="directory-no-photo" aria-label={provider.displayName}>
-            <p>{detail.isPending ? t.pending : t.curation.noWork}</p>
+            <p>{!inlineProfile && detail.isPending ? t.pending : t.curation.noWork}</p>
           </Link>
         )}
       </div>
@@ -93,15 +107,19 @@ export function ProviderCard({
             <Link
               className="card-tag"
               key={genre}
-              to={`/genres/${genre}${project ? `?project=${encodeURIComponent(project)}` : ''}`}
+              to={authorPhotos(provider.type, provider.id, project, { genre })}
             >
               {t.genreLabels[genre]}
             </Link>
           ))}
           {provider.styles.slice(0, 3).map((style) => (
-            <span className="card-tag" key={style}>
+            <Link
+              className="card-tag"
+              key={style}
+              to={'/explore?' + new URLSearchParams({ q: style, ...(project ? { project } : {}) })}
+            >
               {style}
-            </span>
+            </Link>
           ))}
         </div>
         <div
@@ -122,7 +140,7 @@ export function ProviderCard({
           ) : null}
           {inlineProfile && profileLink}
         </div>
-        {detail.isError ? <QueryState query={detail} /> : null}
+        {!inlineProfile && detail.isError ? <QueryState query={detail} /> : null}
         {!inlineProfile && profileLink}
       </div>
     </article>

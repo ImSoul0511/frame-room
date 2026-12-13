@@ -2,8 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../lib/auth';
 import { useStrings } from '../lib/i18n';
-import { useNotificationSummary } from '../lib/notifications';
-import { QueryState } from './ui';
+import {
+  notificationDestination,
+  useReadNotifications,
+  useNotificationSummary,
+} from '../lib/notifications';
+import { Feedback, QueryState } from './ui';
 import { NotificationText, useNotificationTitle } from './NotificationText';
 
 export function NotificationBell() {
@@ -15,6 +19,7 @@ export function NotificationBell() {
   const container = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const summary = useNotificationSummary(Boolean(profile), 30_000);
+  const read = useReadNotifications();
   const count = summary.data?.unreadCount ?? 0;
   const items = summary.data?.items ?? [];
   useEffect(() => {
@@ -75,13 +80,17 @@ export function NotificationBell() {
             </Link>
           </div>
           <div className="notification-preview-list">
+            <Feedback error={read.error} />
             <QueryState query={summary} empty={summary.isSuccess && items.length === 0} />
             {items.map((notice) => (
               <Link
                 key={notice.id}
-                to="/notifications"
+                to={notificationDestination(notice) ?? '/notifications'}
                 className={`notification-preview-item ${notice.readAt ? '' : 'is-unread'}`}
-                onClick={() => setOpen(false)}
+                onClick={() => {
+                  setOpen(false);
+                  if (!notice.readAt && notificationDestination(notice)) read.mutate(notice.id);
+                }}
               >
                 <NotificationText notice={notice} title={titleOf(notice)} />
               </Link>

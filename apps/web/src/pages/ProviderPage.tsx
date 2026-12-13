@@ -11,7 +11,8 @@ import { StudioProfilePhoto } from '../features/profiles/StudioProfilePhoto';
 import { useLanguage, useStrings } from '../lib/i18n';
 import { openDirectChat } from '../features/messaging/inbox-data';
 import { Availability, type AvailableSlot } from '../features/booking/Availability';
-import { genreSchema, type OwnPhotographer, type Service } from '@frameroom/shared';
+import { readMessageDraft, writeTabDraft } from '../lib/tab-draft';
+import { idSchema, genreSchema, type OwnPhotographer, type Service } from '@frameroom/shared';
 import type { Studio } from '../lib/types';
 
 export function ProviderPage() {
@@ -47,6 +48,12 @@ export function ProviderPage() {
       providerType: type,
       providerId: id,
     });
+    const projectId = idSchema.safeParse(params.get('project')).data;
+    if (!slot && auth.profile && projectId) {
+      writeTabDraft(JSON.stringify(['booking-slot', auth.profile.id, conversation.id]), {
+        projectId,
+      });
+    }
     if (slot && auth.profile) {
       const key = ['message-draft', auth.profile.id, conversation.id];
       const dateTime = new Intl.DateTimeFormat(language === 'vi' ? 'vi-VN' : 'en-GB', {
@@ -58,15 +65,32 @@ export function ProviderPage() {
       const text = [`${t.workspaceUi.slotInquiry} ${time}`, slot.genre && t.genreLabels[slot.genre]]
         .filter(Boolean)
         .join(' · ');
-      if (!client.getQueryData(key))
+
+      const previous =
+        client.getQueryData<{ text?: string; storagePath?: string | null }>(key) ??
+        readMessageDraft(key);
+      if ((!previous?.text && !previous?.storagePath) || window.confirm(t.site.slotConflict)) {
+        writeTabDraft(JSON.stringify(['booking-slot', auth.profile.id, conversation.id]), {
+          start: slot.start,
+          end: slot.end,
+          genre: slot.genre,
+          projectId,
+        });
         client.setQueryData(key, {
+          ...previous,
           submissionId: crypto.randomUUID(),
           text,
-          storagePath: null,
+          storagePath: previous?.storagePath ?? null,
         });
+      }
     }
     openDirectChat(conversation.id);
-    if (params.get('intent') === 'contact') navigate(providerPath, { replace: true });
+    if (params.get('intent') === 'contact')
+      navigate(
+        providerPath +
+          (params.get('project') ? '?project=' + encodeURIComponent(params.get('project')!) : ''),
+        { replace: true },
+      );
   });
   const resumeContact = contactTask.mutate;
   const contactIntent = params.get('intent') === 'contact';
@@ -114,6 +138,7 @@ export function ProviderPage() {
   const ask = (slot?: AvailableSlot) => {
     if (!auth.session || auth.onboardingRequired) {
       const query = new URLSearchParams({ intent: 'contact' });
+      if (params.has('project')) query.set('project', params.get('project')!);
       if (slot) {
         query.set('askStart', slot.start);
         query.set('askEnd', slot.end);
@@ -145,7 +170,7 @@ export function ProviderPage() {
         canRequest={!own}
         avatar={studioPhoto('avatar', detail.data.avatarPath)}
         coverAction={studioPhoto('cover', detail.data.coverPath)}
-        onContact={ask}
+        onContact={() => ask()}
         onBook={book}
         availability={
           own ? undefined : (

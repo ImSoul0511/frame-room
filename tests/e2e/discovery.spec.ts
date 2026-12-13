@@ -24,7 +24,12 @@ for (const width of [1280, 375]) {
   test(`photographers remain visible across every page at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     const requestedPages: number[] = [];
-    await page.route('**/v1/photographers?*', async (route) => {
+    const detailRequests: string[] = [];
+    page.on('request', (request) => {
+      if (new URL(request.url()).pathname.startsWith('/v1/photographers/'))
+        detailRequests.push(request.url());
+    });
+    await page.route('**/v1/explore?*', async (route) => {
       const params = new URL(route.request().url()).searchParams;
       const number = Number(params.get('page'));
       requestedPages.push(number);
@@ -40,7 +45,7 @@ for (const width of [1280, 375]) {
       });
     });
     await page.goto('/explore?project=project-1');
-    const cards = page.locator('.photographer-search-card');
+    const cards = page.locator('.directory-card-photographer');
     await expect(cards).toHaveCount(12);
     const more = page.getByRole('button', { name: 'Xem thêm nhiếp ảnh gia', exact: true });
     await expect(more).toHaveCount(1);
@@ -49,7 +54,7 @@ for (const width of [1280, 375]) {
     await expect(cards.first()).toContainText(photographer.bio);
     await expect(cards.first().getByRole('link').last()).toHaveAttribute(
       'href',
-      '/providers/photographer/person-0?project=project-1',
+      '/providers/photographer/linh.nguyen?project=project-1',
     );
     await page.screenshot({ path: `.artifacts/discovery-${width}.png`, fullPage: true });
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
@@ -62,15 +67,45 @@ for (const width of [1280, 375]) {
     await expect(page.getByText('Bạn đã xem hết kết quả phù hợp.')).toBeVisible();
     await expect(more).toHaveCount(0);
     expect(requestedPages).toEqual([1, 2, 3]);
+    expect(detailRequests).toEqual([]);
   });
 }
+
+test('mobile search keeps the draft price and shows a result in the first viewport', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.route('**/v1/**', (route) =>
+    route.fulfill({
+      json: {
+        data: new URL(route.request().url()).pathname === '/v1/explore' ? [photographer] : [],
+      },
+    }),
+  );
+  await page.goto('/explore');
+  const tile = page.locator('.directory-card').first();
+  await expect(tile).toBeVisible();
+  const top = await tile.evaluate((el) => el.getBoundingClientRect().top);
+  expect(top).toBeLessThan(812);
+  await page.locator('.mobile-filters-toggle').click();
+  await page
+    .locator('#discovery-filters')
+    .getByLabel('Giá tối đa', { exact: false })
+    .fill('550000');
+  const search = page.locator('#discovery-sidebar-query');
+  await search.fill('Linh');
+  await search.press('Enter');
+  await expect.poll(() => new URL(page.url()).searchParams.get('priceMax')).toBe('550000');
+  await expect.poll(() => new URL(page.url()).searchParams.get('q')).toBe('Linh');
+  await expect(page.locator('#discovery-filters')).toBeHidden();
+});
 
 test('a stationary pagination sentinel continues loading and recovers from failure', async ({
   page,
 }) => {
   let failed = false;
   await page.setViewportSize({ width: 1280, height: 1000 });
-  await page.route('**/v1/photographers?*', async (route) => {
+  await page.route('**/v1/explore?*', async (route) => {
     const number = Number(new URL(route.request().url()).searchParams.get('page'));
     if (number === 2 && !failed) {
       failed = true;
@@ -91,14 +126,14 @@ test('a stationary pagination sentinel continues loading and recovers from failu
   await page.goto('/explore');
   // Keep the sentinel in view as results append, reproducing the observer stall.
   await page.addStyleTag({
-    content: '.photographer-search-list { height: 80px; overflow: auto; }',
+    content: '.directory-grid { height: 80px; overflow: auto; }',
   });
   const retry = page.locator('.load-more button');
   await retry.scrollIntoViewIfNeeded();
   await expect(retry).toHaveText('Kiểm tra lại');
-  await expect(page.locator('.photographer-search-card')).toHaveCount(12);
+  await expect(page.locator('.directory-card-photographer')).toHaveCount(12);
   await retry.click();
-  await expect(page.locator('.photographer-search-card')).toHaveCount(37);
+  await expect(page.locator('.directory-card-photographer')).toHaveCount(37);
   await expect(page.locator('.load-more')).toHaveCount(0);
 });
 
@@ -221,13 +256,12 @@ test('search, genre filters, reset, and style mode use their own results', async
   await search.getByRole('combobox').press('Enter');
   await page.getByRole('button', { name: 'Phong cách', exact: true }).click();
   await expect(page.locator('.discovery-results h2')).toHaveCount(0);
-  await expect(page.locator('.photographer-search-card')).toHaveCount(0);
+  await expect(page.locator('.directory-card-photographer')).toHaveCount(0);
   await expect(page.locator('.discovery-results .empty-state')).toBeVisible();
   await page.locator('.tag-filter-trigger').click();
   await page.getByRole('dialog').getByRole('button', { name: 'Ánh sáng dịu', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Hoài cổ', exact: true }).click();
-  await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'Áp dụng bộ lọc' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Áp dụng bộ lọc' }).click();
   await expect.poll(() => portfolios.at(-1)?.get('tags')).toBe('soft-light,vintage');
 });
 
@@ -235,7 +269,7 @@ test('live catalog can reach every public photographer', async ({ page }) => {
   const people = new Set<string>();
   for (let number = 1; ; number++) {
     const response = await page.request.get(
-      `http://localhost:4000/v1/photographers?page=${number}&pageSize=12`,
+      `${process.env.VITE_API_URL || 'http://127.0.0.1:4000'}/v1/photographers?page=${number}&pageSize=12`,
     );
     expect(response.ok()).toBe(true);
     const { data } = await response.json();
@@ -244,17 +278,23 @@ test('live catalog can reach every public photographer', async ({ page }) => {
     expect(number).toBeLessThan(100);
   }
   await page.goto('/explore');
-  const cards = page.locator('.photographer-search-card');
+  const cards = page.locator('.directory-card-photographer');
   await expect(cards.first()).toBeVisible();
   while (await page.locator('.load-more').count()) {
-    const before = await cards.count();
+    const all = page.locator('.directory-card');
+    const before = await all.count();
     await page.locator('.load-more').scrollIntoViewIfNeeded();
-    await expect.poll(() => cards.count(), { timeout: 30000 }).toBeGreaterThan(before);
+    await expect
+      .poll(
+        async () => (await all.count()) > before || !(await page.locator('.load-more').count()),
+        { timeout: 30000 },
+      )
+      .toBe(true);
   }
   await expect(cards).toHaveCount(people.size);
-  const ids = await cards
-    .locator('.photographer-search-link')
-    .evaluateAll((links) => links.map((link) => link.getAttribute('href')!.split('/').at(-1)));
+  const ids = await cards.evaluateAll((items) =>
+    items.map((item) => item.getAttribute('data-provider-id')),
+  );
   expect(new Set(ids)).toEqual(people);
   await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
   await page.screenshot({ path: '.artifacts/discovery-live-desktop.png' });

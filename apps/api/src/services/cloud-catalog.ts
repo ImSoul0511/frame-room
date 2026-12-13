@@ -21,6 +21,7 @@ import type {
   PhotoListQuery,
 } from '../schemas/catalog.js';
 import {
+  photoPageWindow,
   providerDetailSchema,
   portfolioDetailSchema,
   publicPortfolioSchema,
@@ -124,7 +125,11 @@ export function createCloudCatalog(env: ApiEnv) {
   }
 
   const list = async (query: ExploreQuery | ProviderListQuery, type?: Provider['type']) => {
-    let request = publicClient.from('providers').select('*');
+    const email = lookupEmailSchema.safeParse(query.q);
+    let request =
+      query.q && !email.success
+        ? publicClient.rpc('search_provider_names', { keyword: query.q }).select('*')
+        : publicClient.from('providers').select('*');
     if (type) request = request.eq('type', type);
     if (query.genre) request = request.contains('genres', [query.genre]);
     if (query.city) {
@@ -135,7 +140,6 @@ export function createCloudCatalog(env: ApiEnv) {
           : request.or(names.map((name) => `city.ilike.${name}`).join(','));
     }
     if (query.district) request = request.ilike('district', query.district);
-    const email = lookupEmailSchema.safeParse(query.q);
     if (email.success) {
       const pattern = email.data.replace(/_/g, '\\_');
       const types = type ? [type] : (['photographer', 'studio'] as const);
@@ -153,35 +157,6 @@ export function createCloudCatalog(env: ApiEnv) {
       const ids = matches.flatMap(({ data }) => (data ?? []).map(({ id }) => id));
       if (!ids.length) return [];
       request = request.in('id', ids);
-    } else if (query.q) {
-      const keyword = query.q.replace(/[\\%_]/g, '\\$&');
-      const matches = await Promise.all(
-        ['display_name', 'user_name', 'photographers.display_name'].map((column) =>
-          publicClient
-            .from('profiles')
-            .select('photographers!inner(id,display_name,is_hidden)')
-            .eq('photographers.is_hidden', false)
-            .ilike(column, `%${keyword}%`)
-            .limit(1000),
-        ),
-      );
-      for (const result of matches) check(result.error);
-      const ids = [
-        ...new Set(
-          matches.flatMap((result) =>
-            (result.data ?? []).flatMap((row) =>
-              row.photographers.map((photographer) => photographer.id),
-            ),
-          ),
-        ),
-      ];
-      const pattern = `%${keyword}%`.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
-      request = request.or(
-        [
-          `display_name.ilike."${pattern}"`,
-          ...(ids.length ? [`id.in.(${ids.join(',')})`] : []),
-        ].join(','),
-      );
     }
     if ('priceMax' in query && query.priceMax !== undefined)
       request = request.lte('price_from', query.priceMax);
@@ -200,24 +175,6 @@ export function createCloudCatalog(env: ApiEnv) {
     const photographerIds = providers
       .filter((item) => item.type === 'photographer')
       .map((item) => item.id);
-    const identities = new Map<string, { userName: string | null; avatarPath: string | null }>();
-    if (photographerIds.length && type === 'photographer') {
-      const identityRows = await publicClient
-        .from('photographers')
-        .select('id,profiles(user_name,avatar_path)')
-        .in('id', photographerIds);
-      check(identityRows.error);
-      for (const row of identityRows.data ?? []) {
-        const profile = Array.isArray(row.profiles) ? row.profiles[0] : row.profiles;
-        identities.set(row.id, {
-          userName: profile?.user_name ?? null,
-          avatarPath: profile?.avatar_path ?? null,
-        });
-      }
-    }
-    if (type || !providers.length) {
-      return providers.map((provider) => ({ ...provider, ...identities.get(provider.id) }));
-    }
     const studioIds = providers
       .filter((provider) => provider.type === 'studio')
       .map(({ id }) => id);
@@ -225,25 +182,67 @@ export function createCloudCatalog(env: ApiEnv) {
       photographerIds.length ? `photographer_id.in.(${photographerIds.join(',')})` : '',
       studioIds.length ? `studio_id.in.(${studioIds.join(',')})` : '',
     ].filter(Boolean);
-    const { data: portfolios, error: portfolioError } = await publicClient
-      .from('portfolios')
-      .select('photographer_id,studio_id,portfolio_images(storage_path)')
-      .eq('status', 'published')
-      .is('deleted_at', null)
-      .or(ownerFilters.join(','))
-      .order('published_at', { ascending: false })
-      .order('id')
-      .eq('portfolio_images.is_hidden', false)
-      .order('sort_order', { referencedTable: 'portfolio_images' })
-      .order('created_at', { referencedTable: 'portfolio_images' })
-      .order('id', { referencedTable: 'portfolio_images' })
-      .limit(1, { referencedTable: 'portfolio_images' });
+    const identities = new Map<
+      string,
+      { userName?: string | null; avatarPath: string | null; coverPath: string | null }
+    >();
+    const [works, photographers, studios] = await Promise.all([
+      !type && providers.length
+        ? publicClient
+            .from('portfolios')
+            .select('photographer_id,studio_id,portfolio_images(storage_path)')
+            .eq('status', 'published')
+            .is('deleted_at', null)
+            .or(ownerFilters.join(','))
+            .order('published_at', { ascending: false })
+            .order('id')
+            .eq('portfolio_images.is_hidden', false)
+            .order('sort_order', { referencedTable: 'portfolio_images' })
+            .order('created_at', { referencedTable: 'portfolio_images' })
+            .order('id', { referencedTable: 'portfolio_images' })
+            .limit(1, { referencedTable: 'portfolio_images' })
+        : null,
+      photographerIds.length
+        ? publicClient
+            .from('photographers')
+            .select('id,cover_path,profiles(user_name,avatar_path)')
+            .in('id', photographerIds)
+        : null,
+      !type && studioIds.length
+        ? publicClient.from('studios').select('id,avatar_path,cover_path').in('id', studioIds)
+        : null,
+    ]);
+    if (photographers) {
+      check(photographers.error);
+      for (const row of photographers.data ?? []) {
+        const profile = Array.isArray(row.profiles) ? row.profiles[0] : row.profiles;
+        identities.set(row.id, {
+          userName: profile?.user_name ?? null,
+          avatarPath: profile?.avatar_path ?? null,
+          coverPath: row.cover_path ?? null,
+        });
+      }
+    }
+    if (studios) {
+      check(studios.error);
+      for (const row of studios.data ?? []) {
+        identities.set(row.id, {
+          avatarPath: row.avatar_path ?? null,
+          coverPath: row.cover_path ?? null,
+        });
+      }
+    }
+    if (!works)
+      return providers.map((provider) => ({ ...provider, ...identities.get(provider.id) }));
+    const { data: portfolios, error: portfolioError } = works;
     check(portfolioError);
     return providers.map((provider) => {
-      const portfolio = portfolios?.find((p) =>
-        provider.type === 'photographer'
-          ? p.photographer_id === provider.id
-          : p.studio_id === provider.id,
+      const portfolio = portfolios?.find(
+        (p) =>
+          p.portfolio_images.length > 0 &&
+          (provider.type === 'photographer'
+            ? p.photographer_id === provider.id
+            : p.studio_id === provider.id),
       );
       const path = portfolio?.portfolio_images[0]?.storage_path;
       return {
@@ -273,7 +272,7 @@ export function createCloudCatalog(env: ApiEnv) {
         .eq('user_id', userId)
         .eq('role', 'manager')
         .limit(1),
-      client.from('user_roles').select('user_id').eq('user_id', userId).limit(1),
+      client.from('user_roles').select('role').eq('user_id', userId).limit(1),
     ]);
     for (const result of [photographer, membership, admin]) check(result.error);
     return profileSchema.parse({
@@ -282,7 +281,7 @@ export function createCloudCatalog(env: ApiEnv) {
         'client',
         ...(photographer.data ? ['photographer'] : []),
         ...(membership.data?.length ? ['studio_manager'] : []),
-        ...(admin.data?.length ? ['system_admin'] : []),
+        ...(admin.data ?? []).map(({ role }) => role),
       ],
     });
   };
@@ -335,10 +334,8 @@ export function createCloudCatalog(env: ApiEnv) {
           ascending: query.sort === 'oldest' || query.sort === 'name',
         })
         .order('id');
-      const start = (query.page - 1) * query.pageSize;
-      const { data, error } = await request
-        .range(start, start + query.pageSize - 1)
-        .returns<unknown[]>();
+      const { offset, limit } = photoPageWindow(query);
+      const { data, error } = await request.range(offset, offset + limit - 1).returns<unknown[]>();
       check(error);
       return (data ?? []).map((input) => {
         const row = z
@@ -696,19 +693,45 @@ export function createCloudCatalog(env: ApiEnv) {
       await publicService(id);
       return publicServiceAddOns(id);
     },
-    async publicImageExists(path: string) {
+    async publicImageOwner(path: string) {
       const { data, error } = await publicClient
         .from('portfolio_images')
-        .select('id,portfolios!inner(id)')
+        .select(
+          'id,portfolios!inner(photographers(display_name,profiles(user_name)),studios(name))',
+        )
         .eq('storage_path', path)
         .eq('is_hidden', false)
         .eq('portfolios.status', 'published')
         .is('portfolios.deleted_at', null)
-        .limit(1);
+        .limit(1)
+        .overrideTypes<
+          {
+            portfolios: {
+              photographers: {
+                display_name: string;
+                profiles: { user_name: string } | null;
+              } | null;
+              studios: { name: string } | null;
+            };
+          }[],
+          { merge: false }
+        >();
       check(error);
-      return Boolean(data?.length);
+      if (!data?.length) return null;
+      const p = data[0].portfolios;
+      const uploader = path.split('/')[0];
+      if (p?.studios && /^[a-f0-9-]{36}$/i.test(uploader)) {
+        const profile = await publicClient
+          .from('profiles')
+          .select('user_name')
+          .eq('id', uploader)
+          .maybeSingle();
+        if (profile.data?.user_name) return '@' + profile.data.user_name;
+      }
+      if (p?.photographers?.profiles?.user_name) return '@' + p.photographers.profiles.user_name;
+      return p?.studios?.name ?? p?.photographers?.display_name ?? 'FrameRoom';
     },
-    async portfolio(id: string) {
+    async portfolio(id: string, photoId?: string) {
       const { data: portfolio, error } = await publicClient
         .from('portfolios')
         .select('*')
@@ -720,24 +743,30 @@ export function createCloudCatalog(env: ApiEnv) {
       if (!portfolio) throw new ApiError(404, 'NOT_FOUND', 'portfolio_not_found');
       const providerType = portfolio.photographer_id ? 'photographer' : 'studio';
       const providerId = portfolio.photographer_id ?? portfolio.studio_id;
-      const [provider, images] = await Promise.all([
+      const visibleImages = () =>
+        publicClient
+          .from('portfolio_images')
+          .select('*,image_tags(tags(*))')
+          .eq('portfolio_id', id)
+          .eq('is_hidden', false);
+      const related = visibleImages().order('sort_order').order('created_at').order('id');
+      const [provider, images, focus] = await Promise.all([
         publicClient
           .from('providers')
           .select('id,display_name')
           .eq('id', providerId)
           .eq('type', providerType)
           .maybeSingle(),
-        publicClient
-          .from('portfolio_images')
-          .select('*,image_tags(tags(*))')
-          .eq('portfolio_id', id)
-          .eq('is_hidden', false)
-          .order('sort_order')
-          .order('id'),
+        photoId ? related.neq('id', photoId).limit(6) : related,
+        photoId ? visibleImages().eq('id', photoId).maybeSingle() : null,
       ]);
       check(provider.error);
       if (!provider.data) throw new ApiError(404, 'NOT_FOUND', 'portfolio_not_found');
       check(images.error);
+      if (focus) check(focus.error);
+      if (photoId && !focus?.data)
+        throw new ApiError(404, 'NOT_FOUND', 'portfolio_image_not_found');
+      const rows = focus?.data ? [focus.data, ...(images.data ?? [])] : (images.data ?? []);
       const linksSchema = z.array(
         z.object({ tags: z.union([tagSchema, z.array(tagSchema)]).nullish() }),
       );
@@ -746,7 +775,7 @@ export function createCloudCatalog(env: ApiEnv) {
           ...(normalizeRow(portfolio) as object),
           ownerName: provider.data.display_name,
         },
-        images: (images.data ?? []).map((image) => ({
+        images: rows.map((image) => ({
           ...(normalizeRow(image) as object),
           source: image.source ?? null,
           licenseNote: image.license_note ?? null,

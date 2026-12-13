@@ -109,6 +109,65 @@ const deliveryTypes: Record<string, string> = {
   raw: 'application/octet-stream',
 };
 
+// Cache only encoded thumbnails. Visibility is checked by the route on every request.
+export function thumbnailCache(limit = 24 * 1024 * 1024, ttl = 300_000) {
+  const ready = new Map<string, { data: Buffer; expires: number }>();
+  const pending = new Map<string, Promise<Buffer>>();
+  let bytes = 0;
+  function remove(key: string) {
+    bytes -= ready.get(key)?.data.length ?? 0;
+    ready.delete(key);
+  }
+  return async (key: string, render: () => Promise<Buffer>) => {
+    const hit = ready.get(key);
+    if (hit && hit.expires > Date.now()) {
+      ready.delete(key);
+      ready.set(key, hit);
+      return hit.data;
+    }
+    if (hit) remove(key);
+    const running = pending.get(key);
+    if (running) return running;
+    const job = render()
+      .then((data) => {
+        if (data.length <= limit) {
+          while (bytes + data.length > limit && ready.size) remove(ready.keys().next().value!);
+          ready.set(key, { data, expires: Date.now() + ttl });
+          bytes += data.length;
+        }
+        return data;
+      })
+      .finally(() => pending.delete(key));
+    pending.set(key, job);
+    return job;
+  };
+}
+
+export async function portfolioDisplayImage(bytes: Buffer, owner: string, small: boolean) {
+  const side = small ? 320 : 1280;
+  const { data, info } = await sharp(bytes, { limitInputPixels: 40_000_000 })
+    .rotate()
+    .resize(side, side, { fit: 'inside', withoutEnlargement: true })
+    .toColourspace('srgb')
+    .ensureAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  const label = (owner && owner !== 'FrameRoom' ? `FrameRoom · ${owner}` : 'FrameRoom').replace(
+    /[<>&"']/g,
+    (char) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;' })[char]!,
+  );
+  const font = Math.max(
+    1,
+    Math.min(info.height / 10, (info.width / (owner.length + 12)) * 1.35, 29),
+  );
+  const mark = Buffer.from(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${info.width}" height="${info.height}"><text x="97%" y="94%" text-anchor="end" font-family="sans-serif" font-size="${font}" fill="white" stroke="#222" stroke-width="${font / 18}" paint-order="stroke" opacity=".62">${label}</text></svg>`,
+  );
+  return sharp(data, { raw: { width: info.width, height: info.height, channels: 4 } })
+    .composite([{ input: mark }])
+    .webp({ quality: small ? 76 : 86 })
+    .toBuffer();
+}
 export class MediaService {
   readonly storage?: SupabaseClient;
   constructor(env: ApiEnv) {
@@ -146,11 +205,10 @@ export class MediaService {
     if (error || !data) throw new ApiError(503, 'SERVICE_UNAVAILABLE', 'signed_url_unavailable');
     return data.signedUrl;
   }
-  async galleryUrls(paths: string[]) {
-    if (paths.length <= 48)
-      return Promise.all(paths.map((path) => this.url('gallery-previews', path)));
+  private async signedBatch(bucket: string, paths: string[]) {
+    if (!paths.length) return new Map<string, string>();
     paths.forEach((path) => requireStoragePath(path));
-    const storage = this.client().storage.from('gallery-previews');
+    const storage = this.client().storage.from(bucket);
     const results = await Promise.all(
       Array.from({ length: Math.ceil(paths.length / 200) }, (_, index) =>
         storage.createSignedUrls(paths.slice(index * 200, (index + 1) * 200), 300),
@@ -161,11 +219,27 @@ export class MediaService {
       if (error || !data) throw new ApiError(503, 'SERVICE_UNAVAILABLE', 'signed_url_unavailable');
       for (const file of data) if (file.path && file.signedUrl) urls.set(file.path, file.signedUrl);
     }
-    return paths.map((path) => {
+    return urls;
+  }
+  async portfolioUrls(paths: string[]) {
+    return this.photoUrls('portfolio-images', paths);
+  }
+  async galleryUrls(paths: string[]) {
+    return this.photoUrls('gallery-previews', paths);
+  }
+  private async photoUrls(bucket: 'gallery-previews' | 'portfolio-images', paths: string[]) {
+    const thumbs = paths.filter((path) => path.endsWith('.webp')).map(thumbnailPath);
+    const urls = await this.signedBatch(bucket, [...paths, ...thumbs]);
+    const result = new Map<string, { url: string; thumbnailUrl?: string }>();
+    for (const path of paths) {
       const url = urls.get(path);
       requireCondition(url, 503, 'signed_url_unavailable');
-      return url;
-    });
+      result.set(path, {
+        url,
+        thumbnailUrl: path.endsWith('.webp') ? urls.get(thumbnailPath(path)) : undefined,
+      });
+    }
+    return result;
   }
   async prepareDelivery(bookingId: string, fileName: string, size: number) {
     const ext = fileName.match(/\.([a-z0-9]+)$/i)?.[1]?.toLowerCase();
@@ -252,7 +326,14 @@ export class MediaService {
     }
     return userId;
   }
-  async upload(bucket: UploadBucket, prefix: string, input: Buffer, declaredMime: string) {
+  async upload(
+    bucket: UploadBucket,
+    prefix: string,
+    input: Buffer,
+    declaredMime: string,
+    stage?: (path: string) => Promise<void>,
+    uploader?: string,
+  ) {
     this.client();
     requireCondition(input.length <= uploadInputLimit(bucket), 413, 'image_too_large');
     await inspectImage(input, declaredMime);
@@ -267,11 +348,13 @@ export class MediaService {
     let main: { data: Buffer; info: OutputInfo } = await encodeWebp(input, 1280, 85, 2097152);
     if (bucket === 'gallery-previews') {
       const { width, height } = main.info;
+      const label =
+        uploader && /^[a-zA-Z0-9_.-]+$/.test(uploader) ? 'FrameRoom · @' + uploader : 'FrameRoom';
       const marks = Buffer.from(
         `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">
           <text x="50%" y="50%" text-anchor="middle" dominant-baseline="middle"
             fill="white" stroke="#222" stroke-width="0.8" opacity="0.48"
-            font-family="sans-serif" font-size="${Math.max(8, Math.round(width / 12))}">FrameRoom</text>
+            font-family="sans-serif" font-size="${Math.max(1, Math.min(height / 9, width / (label.length * 0.75)))}">${label}</text>
         </svg>`,
       );
       main = await sharp(main.data)
@@ -295,6 +378,7 @@ export class MediaService {
       .webp({ quality: 75 })
       .toBuffer();
     requireCondition(thumbnail.length <= 2097152, 400, 'image_too_large');
+    if (bucket === 'portfolio-images') await stage?.(path);
     await this.put(bucket, path, main.data, 'image/webp');
     try {
       await this.put(bucket, thumbnailPath(path), thumbnail, 'image/webp');

@@ -530,6 +530,70 @@ test('quick chat expands into the same direct conversation and keeps its draft',
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
 });
 
+test('closed chat loads only activity until the user opens the inbox', async ({ page }) => {
+  await prepare(page);
+  const lists: string[] = [];
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname;
+    if (['/v1/conversations', '/v1/project-conversations', '/v1/team-conversations'].includes(path))
+      lists.push(path);
+  });
+  await page.route('**/v1/me/message-activity', (route) =>
+    route.fulfill({ json: { data: [{ id: 'direct-thread', latestIncomingMessageId: 'new' }] } }),
+  );
+  await page.goto('/about');
+  await expect(page.locator('.floating-chat .message-unread-dot')).toBeVisible({ timeout: 15000 });
+  expect(lists).toEqual([]);
+  await page.locator('.floating-chat').click();
+  await expect(
+    page.locator('#quick-chat').getByRole('link', { name: 'Alex', exact: true }),
+  ).toBeVisible();
+  expect(lists).toContain('/v1/conversations');
+});
+test('slow and failed sends keep the next draft, including after reload', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  const { sentMessages } = await prepare(page);
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const attempts: string[] = [];
+  await page.route('**/v1/conversations/direct-thread/messages', async (route) => {
+    attempts.push(route.request().headers()['idempotency-key']);
+    if (attempts.length > 1) return route.fallback();
+    await gate;
+    return route.fulfill({ status: 503, json: {} });
+  });
+  await page.goto('/messages?conversation=direct-thread');
+  const composer = page.locator('.messenger-composer');
+  const input = composer.locator('textarea');
+  await input.fill('Hẹn bạn sáng mai');
+  await input.press('Enter');
+  try {
+    await expect(input).toHaveValue('');
+    await input.fill('Ở cổng chính nhé');
+    await input.press('Enter');
+    await expect.poll(() => attempts.length).toBe(1);
+  } finally {
+    release();
+  }
+  const retry = composer.getByRole('button', { name: 'Try again' });
+  await expect(retry).toBeVisible();
+  await page.reload();
+  await expect(input).toHaveValue('Ở cổng chính nhé');
+  await retry.click();
+  await expect.poll(() => sentMessages.length).toBe(1);
+  expect(attempts[0]).toBeTruthy();
+  expect(attempts[1]).toBe(attempts[0]);
+  await expect(composer.getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
+  await expect(input).toHaveValue('Ở cổng chính nhé');
+  await input.press('Enter');
+  await expect
+    .poll(() => sentMessages.map((m) => m.text))
+    .toEqual(['Hẹn bạn sáng mai', 'Ở cổng chính nhé']);
+  expect(attempts[2]).not.toBe(attempts[0]);
+});
+
 test('chat preserves Vietnamese input replacements and waits for IME confirmation', async ({
   page,
 }) => {
@@ -1023,6 +1087,99 @@ test('saving a quote closes the popup immediately and restores the draft on fail
   await expect(dialog.getByRole('textbox').first()).toHaveValue('Preserved quote');
   await expect(dialog.getByRole('alert')).toBeVisible();
 });
+
+for (const fromProject of [false, true])
+  test(
+    fromProject
+      ? 'a customer carries a project into chat booking without a slot'
+      : 'a customer carries an availability inquiry into the booking form in Vietnam time',
+    async ({ page }) => {
+      await prepare(page, 'client');
+      await page.route(`**/v1/photographers/${photographerId}`, (route) =>
+        route.fulfill({
+          json: {
+            data: {
+              provider: {
+                id: photographerId,
+                type: 'photographer',
+                displayName: 'Alex',
+                genres: ['portrait'],
+                styles: [],
+                bio: '',
+                city: 'Hà Nội',
+                ratingAvg: null,
+                reviewCount: 0,
+                priceFrom: null,
+              },
+              portfolios: [],
+              services: [service],
+              reviews: [],
+            },
+          },
+        }),
+      );
+      await page.route('**/v1/photographers/*/availability*', (route) =>
+        route.fulfill({
+          json: {
+            data: {
+              availabilityPublic: true,
+              slots: [
+                {
+                  start: '2040-01-01T03:00:00Z',
+                  end: '2040-01-01T05:00:00Z',
+                  available: true,
+                  availablePhotographers: 1,
+                },
+              ],
+            },
+          },
+        }),
+      );
+      await page.route('**/v1/conversations', (route) =>
+        route.request().method() === 'POST'
+          ? route.fulfill({ json: { data: { id: 'direct-thread' } } })
+          : route.fallback(),
+      );
+      if (fromProject) {
+        const project = { id: projectId, title: 'Winter sun', idea: 'Morning light' };
+        await page.route('**/v1/creative-projects/' + projectId, (route) =>
+          route.fulfill({ json: { data: project } }),
+        );
+        await page.route('**/v1/creative-projects', (route) =>
+          route.fulfill({ json: { data: [project] } }),
+        );
+      }
+      await page.goto(
+        '/providers/photographer/' + photographerId + (fromProject ? '?project=' + projectId : ''),
+      );
+      await page
+        .getByRole('button', { name: fromProject ? 'Contact' : 'Ask about this time', exact: true })
+        .first()
+        .click();
+      const chat = page.locator('#quick-chat');
+      await expect(chat.locator('textarea')).toHaveValue(fromProject ? '' : /10:00/);
+      await chat.getByRole('button', { name: 'Create brief and book' }).click();
+      await page
+        .getByRole('dialog', { name: 'Book a shoot' })
+        .locator('.list-row')
+        .filter({ hasText: service.name })
+        .getByRole('button')
+        .click();
+      if (fromProject) {
+        await expect(
+          page
+            .getByRole('dialog', { name: 'Create brief and book' })
+            .locator('input[value="Winter sun"]'),
+        ).toBeVisible();
+        return;
+      }
+      await expect(
+        page
+          .getByRole('dialog', { name: 'Create brief and book' })
+          .getByLabel('Starts', { exact: true }),
+      ).toHaveValue('2040-01-01T10:00');
+    },
+  );
 
 test('the customer can book from a received quote in compact chat without provider tools', async ({
   page,

@@ -2,6 +2,7 @@ import type { Query, QueryClient } from '@tanstack/react-query';
 
 export type CacheUpdate = (path: string, data: unknown, result?: unknown) => unknown;
 type Operation = {
+  resource?: string;
   userId: string;
   update: CacheUpdate;
   pending: boolean;
@@ -55,8 +56,8 @@ export class OptimisticCache {
     this.publish(null);
   }
 
-  async begin(userId: string, update: CacheUpdate) {
-    const operation: Operation = { userId, update, pending: true };
+  async begin(userId: string, update: CacheUpdate, resource?: string) {
+    const operation: Operation = { userId, update, pending: true, resource };
     this.operations.push(operation);
     this.publish(null);
     const affected = this.client.getQueryCache().findAll({
@@ -92,12 +93,60 @@ export class OptimisticCache {
     this.render();
     this.publish(error ?? this.state.error);
     if (this.operations.some((item) => item.pending)) return;
+    const changed = new Set(this.entries.keys());
+    const resources = new Set(
+      [...this.operations, operation].map((op) => op.resource?.split('?')[0].split('/')[2]),
+    );
+    const broad = resources.has(undefined);
+    const related = (path: string) => {
+      const root = path.split('?')[0].split('/')[2];
+      if (resources.has(root)) return true;
+      const families = [
+        [
+          'bookings',
+          'booking-requests',
+          'creative-projects',
+          'shoot-rooms',
+          'galleries',
+          'selections',
+          'conversations',
+          'project-conversations',
+          'team-conversations',
+        ],
+        [
+          'me',
+          'studios',
+          'portfolio-images',
+          'portfolios',
+          'photographers',
+          'services',
+          'explore',
+          'photos',
+          'tags',
+        ],
+      ];
+      return families.some(
+        (family) => family.includes(root) && family.some((item) => resources.has(item)),
+      );
+    };
     this.operations = [];
     this.entries.clear();
     // Revalidation runs in the background; it must not keep forms submitting.
     void this.client.invalidateQueries({
       predicate: (query) =>
-        ['api', 'profile', 'conversation', 'people-search'].includes(String(query.queryKey[0])),
+        changed.has(query.queryHash) ||
+        (query.queryKey[0] === 'api' &&
+          String(query.queryKey[1]).startsWith('discovery-') &&
+          related('/v1/photos')) ||
+        (broad && Boolean(queryPath(query, operation.userId))) ||
+        (query.queryKey[1] === operation.userId &&
+          ((query.queryKey[0] === 'api' && related(String(query.queryKey[2]))) ||
+            (query.queryKey[0] === 'conversation' && related('/v1/conversations')) ||
+            query.queryKey[0] === 'people-search' ||
+            (query.queryKey[0] === 'api' &&
+              /^\/v1\/(?:me\/notifications|me\/studios|bookings(?:\?|$)|creative-projects(?:\?|$)|studios\/[^/]+\/(?:dashboard|schedule))/.test(
+                String(query.queryKey[2]),
+              )))),
     });
   }
 

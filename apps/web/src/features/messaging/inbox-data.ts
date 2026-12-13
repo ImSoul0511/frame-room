@@ -36,22 +36,35 @@ export function useTeamConversations(enabled = true) {
   return useInboxConversations('/v1/team-conversations', enabled);
 }
 
+const activityPath = '/v1/me/message-activity';
+export function useMessageActivity(enabled: boolean) {
+  return useApi<{ id: string; latestIncomingMessageId: string }[]>(
+    activityPath,
+    enabled,
+    60000,
+    15000,
+  );
+}
+
 export function refreshInbox(client: QueryClient, userId: string) {
   return client.invalidateQueries({
     predicate: ({ queryKey: [kind, user, path] }) =>
       kind === 'api' &&
       user === userId &&
       typeof path === 'string' &&
-      ['/v1/conversations', '/v1/project-conversations', '/v1/team-conversations'].includes(
-        path.split('?')[0],
-      ),
+      [
+        activityPath,
+        '/v1/conversations',
+        '/v1/project-conversations',
+        '/v1/team-conversations',
+      ].includes(path.split('?')[0]),
   });
 }
 
 export function useInbox(enabled: boolean, selection: InboxSelection = {}) {
   const direct = useInboxConversations('/v1/conversations?scope=direct', enabled);
   const projects = useInboxConversations('/v1/project-conversations', enabled);
-  const teams = useTeamConversations(enabled);
+  const teams = useInboxConversations('/v1/team-conversations', enabled);
   const selected = useInboxConversations(
     `/v1/project-conversations?room=${selection.id}`,
     enabled && Boolean(selection.id && selection.kind === 'project'),

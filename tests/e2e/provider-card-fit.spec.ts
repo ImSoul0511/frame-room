@@ -10,6 +10,7 @@ const providers = [...covers, { id: 'empty' }, { id: 'broken' }].map(({ id }, in
   id,
   type: index % 2 ? 'studio' : 'photographer',
   displayName: `Provider ${id}`,
+  coverUrl: id === 'empty' ? null : `/__card-fit__/${id}.svg`,
   bio: 'Natural light photography.',
   city: '',
   district: '',
@@ -95,6 +96,9 @@ test('Explore aligns the price, rating and profile link on photographer and stud
 test('Explore prefers the profile cover and opens the provider profile', async ({ page }) => {
   test.skip(!process.env.VITE_SUPABASE_URL, 'Requires the configured image storage client.');
   const coverPath = 'fixture/profile-cover.webp';
+  await page.route('**/v1/explore?*', (route) =>
+    route.fulfill({ json: { data: [{ ...providers[0], coverPath }] } }),
+  );
   await page.route('**/storage/v1/object/public/profile-covers/**', (route) =>
     route.fulfill({
       contentType: 'image/svg+xml',
@@ -177,7 +181,10 @@ test('Explore crops covers to a consistent size aligned with provider details', 
         `/providers/${providers[index].type}/${cover.id}?project=fit-preview`,
       );
       await card.locator('.media-card-image').focus();
-      await expect(card.locator('.media-card-caption')).toHaveCSS('opacity', '1');
+      await expect(card.locator('.media-card-image')).toBeFocused();
+      await expect(card.locator('.media-card-image')).toHaveAccessibleName(
+        providers[index].displayName,
+      );
     }
     for (const index of [4, 5]) {
       await cards.nth(index).scrollIntoViewIfNeeded();
@@ -187,7 +194,10 @@ test('Explore crops covers to a consistent size aligned with provider details', 
       await expect(cards.nth(index).locator('.directory-card-copy')).toBeVisible();
       const placeholder = await cards.nth(index).locator('.directory-featured').boundingBox();
       const reference = await cards.first().locator('.directory-featured').boundingBox();
-      expect(Math.abs(placeholder!.height - reference!.height)).toBeLessThan(1);
+      if (viewport.width <= 760 && index === 4) {
+        expect(placeholder!.height).toBeGreaterThanOrEqual(72);
+        expect(placeholder!.height).toBeLessThan(reference!.height);
+      } else expect(Math.abs(placeholder!.height - reference!.height)).toBeLessThan(1);
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       viewport.width,

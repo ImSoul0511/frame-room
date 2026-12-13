@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { lookupEmailSchema, type CatalogService, type OwnPhotographer } from '@frameroom/shared';
 import type { Studio, Member, Resource } from '../lib/types';
 import { api, post, patch, currency, dateTime, RequestError } from '../lib/api';
@@ -328,7 +328,15 @@ function StudioManager({ studio }: { studio: Studio }) {
   const client = useQueryClient();
   const { session } = useAuth();
   const nav = useNavigate();
-  const [tab, setTab] = useState('dashboard');
+  const [params, setParams] = useSearchParams();
+  const tab = ['team', 'services', 'resources'].includes(params.get('tab') ?? '')
+    ? params.get('tab')
+    : 'dashboard';
+  const setTab = (value: string) => {
+    const next = new URLSearchParams(params);
+    next.set('tab', value);
+    setParams(next);
+  };
   const [creatingPhotographer, setCreatingPhotographer] = useState(false);
   const [modal, setModal] = useState<'service' | 'resource' | null>(null);
   const [editing, setEditing] = useState<CatalogService>();
@@ -400,20 +408,22 @@ function StudioManager({ studio }: { studio: Studio }) {
             </Link>
           </div>
           <QueryState query={dashboard} />
-          <div className="stats-grid">
-            <article>
-              <span>{t.booking.title}</span>
-              <strong>{dashboard.data?.stats.bookings ?? 0}</strong>
-            </article>
-            <article>
-              <span>{t.studio.completed}</span>
-              <strong>{dashboard.data?.stats.completed ?? 0}</strong>
-            </article>
-            <article>
-              <span>{t.studio.value}</span>
-              <strong>{currency(Number(dashboard.data?.stats.completedValue ?? 0))}</strong>
-            </article>
-          </div>
+          {dashboard.isSuccess && (
+            <div className="stats-grid">
+              <article>
+                <span>{t.booking.title}</span>
+                <strong>{dashboard.data?.stats.bookings ?? 0}</strong>
+              </article>
+              <article>
+                <span>{t.studio.completed}</span>
+                <strong>{dashboard.data?.stats.completed ?? 0}</strong>
+              </article>
+              <article>
+                <span>{t.studio.value}</span>
+                <strong>{currency(Number(dashboard.data?.stats.completedValue ?? 0))}</strong>
+              </article>
+            </div>
+          )}
           <BookingCalendar studioId={studio.id} />
         </>
       ) : null}
@@ -653,6 +663,7 @@ function StudioManager({ studio }: { studio: Studio }) {
       {tab === 'resources' ? (
         <>
           <Action onClick={() => setModal('resource')}>{t.studio.newResource}</Action>
+          <QueryState query={resources} empty={resources.data?.length === 0} />
           {resources.data?.map((r) => (
             <div className="list-row" key={r.id}>
               <strong>{r.name}</strong>

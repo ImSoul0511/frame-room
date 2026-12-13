@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { provinceNames } from '../lib/provinces.js';
-import type { PhotoListQuery } from '../schemas/catalog.js';
+import { photoPageWindow, type PhotoListQuery } from '../schemas/catalog.js';
 
 export const portfolioEmbeddingModel =
   'google/siglip2-base-patch16-224@75de2d55ec2d0b4efc50b3e9ad70dba96a7b2fa2:siglip2-rgb-exif-l2-v1';
@@ -13,7 +13,7 @@ const embeddingResponse = z.object({
 export function createPhotoSearch(encoderUrl?: string) {
   const cache = new Map<string, Promise<string | null>>();
   async function encode(text: string) {
-    if (!encoderUrl) return null;
+    if (!text || !encoderUrl) return null;
     try {
       const response = await fetch(new URL('/internal/photo-search/embed', encoderUrl), {
         method: 'POST',
@@ -31,7 +31,8 @@ export function createPhotoSearch(encoderUrl?: string) {
     }
   }
   return async (query: PhotoListQuery) => {
-    const keyword = query.q!.normalize('NFC');
+    const { offset, limit } = photoPageWindow(query);
+    const keyword = (query.q ?? '').normalize('NFC');
     const existing = cache.get(keyword);
     const pending = existing ?? encode(keyword);
     if (!existing) {
@@ -48,12 +49,12 @@ export function createPhotoSearch(encoderUrl?: string) {
       city_names: query.city
         ? provinceNames(query.city).map((name) => name.toLocaleLowerCase('vi'))
         : null,
-      tag_slugs: [...(query.tags ?? []), ...(query.tag ? [query.tag] : [])],
+      tag_slugs: [...new Set([...(query.tags ?? []), ...(query.tag ? [query.tag] : [])])],
       photographer_filter: query.photographerId ?? null,
       studio_filter: query.studioId ?? null,
-      order_by: query.sort ?? 'relevance',
-      page_limit: query.pageSize,
-      page_offset: (query.page - 1) * query.pageSize,
+      order_by: query.sort ?? (keyword ? 'relevance' : 'newest'),
+      page_limit: limit,
+      page_offset: offset,
     };
   };
 }

@@ -4,19 +4,14 @@ import {
   profileInputSchema,
   studioInputSchema,
   invitationInputSchema,
-  type Profile,
 } from '@frameroom/shared';
 import { Transaction } from '../repositories/database.js';
 import { ApiError, requireCondition } from '../lib/errors.js';
 import { manager } from './access.js';
-
-export const profileSql = `select p.*, array_remove(array['client',
- case when exists(select 1 from photographers where user_id=p.id) then 'photographer' end,
- case when exists(select 1 from studio_members m join studios s on s.id=m.studio_id where user_id=p.id and role='manager' and s.deleted_at is null) then 'studio_manager' end,
- case when exists(select 1 from user_roles where user_id=p.id) then 'system_admin' end],null) as roles from profiles p where id=$1`;
+import { findProfile } from '../repositories/profiles.js';
 
 export async function getProfile(tx: Transaction, userId: string) {
-  const result = await tx.optional<Profile>(profileSql, [userId]);
+  const result = await findProfile(tx, userId);
   if (!result) throw new ApiError(404, 'NOT_FOUND', 'profile_required');
   return result;
 }
@@ -26,7 +21,7 @@ export async function createProfile(
   input: z.infer<typeof profileInputSchema>,
 ) {
   await tx.execute('select pg_advisory_xact_lock(hashtextextended($1,0))', [userId]);
-  const existing = await tx.optional<Profile>(profileSql, [userId]);
+  const existing = await findProfile(tx, userId);
   if (existing) return { data: existing, created: false };
   await tx.execute('insert into profiles(id,user_name,display_name) values($1,$2,$3)', [
     userId,

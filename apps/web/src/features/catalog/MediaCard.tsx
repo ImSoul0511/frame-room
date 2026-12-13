@@ -16,7 +16,7 @@ export function MediaCard({
   destination,
   edit = false,
 }: {
-  portfolio: Pick<Portfolio, 'id' | 'title'>;
+  portfolio: Pick<Portfolio, 'id' | 'title'> & Partial<Pick<Portfolio, 'status' | 'ownerName'>>;
   image?: string | null;
   title?: string;
   description?: string;
@@ -50,9 +50,15 @@ export function MediaCard({
       ) : (
         <span className="image-unavailable">{t.discovery.noImage}</span>
       )}
-      {description ? (
+      {description || edit ? (
         <span className="media-card-caption" id={captionId}>
-          <span>{description}</span>
+          {edit ? <strong>{portfolio.title}</strong> : null}
+          {edit && portfolio.status ? (
+            <small className="muted">
+              {[portfolio.ownerName, t.portfolio[portfolio.status]].filter(Boolean).join(' · ')}
+            </small>
+          ) : null}
+          {description ? <span>{description}</span> : null}
         </span>
       ) : null}
     </>
@@ -64,7 +70,7 @@ export function MediaCard({
           className="media-card-image collection-image"
           onClick={onOpen}
           aria-label={`${t.view} · ${imageLabel}`}
-          aria-describedby={description ? captionId : undefined}
+          aria-describedby={description || edit ? captionId : undefined}
         >
           {visual}
         </button>
@@ -75,7 +81,7 @@ export function MediaCard({
           aria-disabled={isOptimisticId(portfolio.id)}
           tabIndex={isOptimisticId(portfolio.id) ? -1 : undefined}
           aria-label={imageLabel}
-          aria-describedby={description ? captionId : undefined}
+          aria-describedby={description || edit ? captionId : undefined}
         >
           {visual}
         </Link>

@@ -1,4 +1,5 @@
 import sharp from 'sharp';
+import { createHash } from 'node:crypto';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { envSchema } from '../config/env.js';
@@ -37,6 +38,9 @@ describe('portfolio upload verification', () => {
     await expect(createPortfolioUploadVerifier(env)(path)).resolves.toEqual({
       width: 640,
       height: 480,
+      contentSha256: createHash('sha256').update(main).digest('hex'),
+      visualColors: expect.stringMatching(/^[a-f0-9]{432}$/),
+      visualEdges: expect.stringMatching(/^[01]{64}$/),
     });
     expect(storage.from).toHaveBeenCalledWith('portfolio-images');
     expect(storage.download.mock.calls).toEqual([[path], ['user/portfolio/image_thumb.webp']]);

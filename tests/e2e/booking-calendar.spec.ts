@@ -229,7 +229,7 @@ test('the month marks occupied dates in purple and opens a timeline only on sele
     '24:00',
   ]);
   const segments = timeline.locator('.agenda-timeline-range');
-  await expect(segments).toHaveCount(4);
+  await expect(segments).toHaveCount(5);
   for (const segment of await segments.all())
     await expect(segment).toHaveCSS('background-color', lavenderAccent);
   await expect(segments.nth(1)).toHaveAttribute('title', 'Chuẩn bị thiết bị');
@@ -237,6 +237,7 @@ test('the month marks occupied dates in purple and opens a timeline only on sele
     'Chụp qua nửa đêm',
     'Chuẩn bị thiết bị',
     'Chụp buổi sáng',
+    pending.serviceName,
     'Chụp buổi tối',
   ]);
   await days.nth(5).focus();
@@ -271,7 +272,7 @@ test('the month marks occupied dates in purple and opens a timeline only on sele
 test('booking statuses and calendar form fields are readable in both themes', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 900 });
   await prepare(page);
-  await page.route('**/v1/bookings/pending/workspace', (route) =>
+  await page.route('**/v1/bookings/pending/workspace?view=brief', (route) =>
     route.fulfill({
       json: {
         data: {

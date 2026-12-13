@@ -1,3 +1,4 @@
+import type { PortfolioFingerprint } from '../lib/portfolio-upload.js';
 import type { Transaction } from './database.js';
 import { lookupEmailSchema } from '@frameroom/shared';
 import { provinceNames } from '../lib/provinces.js';
@@ -31,6 +32,7 @@ import type {
   StudioTeamMember,
   Tag,
 } from '../schemas/catalog.js';
+import { photoPageWindow } from '../schemas/catalog.js';
 
 export type PortfolioImageRow = Omit<PortfolioImage, 'url' | 'tags'>;
 
@@ -105,10 +107,10 @@ function providerSearchCondition(term: string, parameter: number) {
       select 1 from studios st where st.id = p.id and lower(st.contact_email) = ${value}
     )))`;
   }
-  return `(strpos(lower(p.display_name), ${value}) > 0 or (p.type = 'photographer' and exists (
+  return `(trim(private.photo_search_text($${parameter})) <> '' and (strpos(private.photo_search_text(array_to_string(p.styles,' ')),private.photo_search_text($${parameter})) > 0 or strpos(private.photo_search_text(p.display_name), private.photo_search_text($${parameter})) > 0 or (p.type = 'photographer' and exists (
     select 1 from photographers ph join profiles pr on pr.id = ph.user_id where ph.id = p.id
-      and (strpos(lower(pr.user_name), ${value}) > 0 or strpos(lower(pr.display_name), ${value}) > 0)
-  )))`;
+      and (strpos(lower(pr.user_name), ${value}) > 0 or strpos(private.photo_search_text(pr.display_name), private.photo_search_text($${parameter})) > 0)
+  ))))`;
 }
 
 /** Queries visible public providers for GET /v1/explore with filters, pagination, and cover image. */
@@ -148,8 +150,13 @@ export async function discoverProviders(
   const rows = await tx.rows<ExploreProvider>(
     `select p.id, p.type, p.display_name, p.bio, p.city, p.district,
             p.genres, p.styles, p.price_from, p.rating_avg, p.review_count,
-            cover.storage_path as cover_url
+            cover.storage_path as cover_url, pr.user_name,
+            coalesce(pr.avatar_path, st.avatar_path) as avatar_path,
+            coalesce(ph.cover_path, st.cover_path) as cover_path
      from providers p
+     left join photographers ph on p.type='photographer' and ph.id=p.id
+     left join profiles pr on pr.id=ph.user_id
+     left join studios st on p.type='studio' and st.id=p.id
      left join lateral (
        select pi.storage_path
        from portfolios pf
@@ -352,22 +359,35 @@ export async function listVisibleReviewsByProvider(
 /** Lists all taxonomy tags ordered by kind and name. */
 export async function listTags(tx: Transaction): Promise<Tag[]> {
   return tx.rows<Tag>(`select id, name, slug, kind,
-    to_jsonb(tags)->>'name_vi' as name_vi, to_jsonb(tags)->>'category' as category
+    coalesce(to_jsonb(tags)->'aliases', '[]'::jsonb) as aliases, to_jsonb(tags)->>'name_vi' as name_vi, to_jsonb(tags)->>'category' as category
     from tags where coalesce((to_jsonb(tags)->>'is_active')::boolean,true)
     order by kind, name`);
 }
 
 // ---------- 102b: Studios & Team ----------
 
+// Preserve punctuation in usernames and ignore Vietnamese tone marks in display names.
+function invitationMatch(includeProfile: boolean) {
+  const normalized = 'trim(private.photo_search_text($2))';
+  const nameMatch = (column: string) =>
+    'strpos(private.photo_search_text(' + column + '),' + normalized + ') > 0';
+  return (
+    '(strpos(lower(pr.user_name), lower($2)) > 0 or (' +
+    normalized +
+    " <> '' and (" +
+    [nameMatch('p.display_name'), ...(includeProfile ? [nameMatch('pr.display_name')] : [])].join(
+      ' or ',
+    ) +
+    ')))'
+  );
+}
+
 export function listInvitablePhotographers(
   tx: Transaction,
   studioId: string,
   search: { term: string } | { userId: string },
 ) {
-  const condition =
-    'userId' in search
-      ? 'p.user_id = $2'
-      : '(strpos(lower(p.display_name), lower($2)) > 0 or strpos(lower(pr.user_name), lower($2)) > 0)';
+  const condition = 'userId' in search ? 'p.user_id = $2' : invitationMatch(false);
   return tx.rows<{ id: string; displayName: string; userName: string }>(
     `select p.id, p.display_name, pr.user_name from photographers p join profiles pr on pr.id = p.user_id
      where not p.is_hidden and ${condition}
@@ -384,12 +404,7 @@ export function listInvitableAccounts(
   role: StudioInvitationInput['role'],
   search: { term: string } | { userId: string },
 ) {
-  const condition =
-    'userId' in search
-      ? 'pr.id = $2'
-      : `(strpos(lower(pr.display_name), lower($2)) > 0
-          or strpos(lower(pr.user_name), lower($2)) > 0
-          or strpos(lower(p.display_name), lower($2)) > 0)`;
+  const condition = 'userId' in search ? 'pr.id = $2' : invitationMatch(true);
   return tx.rows<{ id: string; displayName: string; userName: string }>(
     `select pr.id, pr.display_name, pr.user_name
      from profiles pr join auth.users u on u.id=pr.id and u.email_confirmed_at is not null
@@ -941,8 +956,9 @@ export async function listDiscoveryPhotos(tx: Transaction, query: PhotoListQuery
     conditions.push(
       `exists (select 1 from image_tags it join tags t on t.id=it.tag_id where it.portfolio_image_id=pi.id and t.is_active and t.slug=any($${params.push(tags)}::text[]))`,
     );
-  const limit = params.push(query.pageSize);
-  const offset = params.push((query.page - 1) * query.pageSize);
+  const window = photoPageWindow(query);
+  const limit = params.push(window.limit);
+  const offset = params.push(window.offset);
   const order =
     query.sort === 'name'
       ? 'caption asc, id'
@@ -1039,14 +1055,16 @@ export async function isPortfolioProviderVisible(
 export async function listPortfolioImages(
   tx: Transaction,
   portfolioId: string,
+  photoId?: string,
 ): Promise<PortfolioImageRow[]> {
   const rows = await tx.rows<PortfolioImageRow>(
     `select id, portfolio_id, storage_path, width, height, caption, sort_order,
             provenance, source, license_note, crew_credits, is_hidden, created_at
      from portfolio_images
      where portfolio_id = $1 and is_hidden = false
-     order by sort_order asc, created_at asc, id`,
-    [portfolioId],
+     order by (id=$2::uuid) desc,sort_order asc,created_at asc,id
+     limit case when $2::uuid is null then null else 7 end`,
+    [portfolioId, photoId ?? null],
   );
   return rows.map((row) => ({
     ...row,
@@ -1062,7 +1080,7 @@ export async function listTagsForImages(tx: Transaction, imageIds: string[]) {
   if (imageIds.length === 0) return grouped;
 
   const rows = await tx.rows<Tag & { portfolioImageId: string }>(
-    `select pit.portfolio_image_id, t.id, t.name, t.slug, t.kind,
+    `select pit.portfolio_image_id, pit.source as assignment_source, t.id, t.name, t.slug, t.kind,
        to_jsonb(t)->>'name_vi' as name_vi, to_jsonb(t)->>'category' as category
      from image_tags pit
      join tags t on t.id = pit.tag_id
@@ -1173,18 +1191,88 @@ export async function softDeletePortfolio(tx: Transaction, portfolioId: string):
   ]);
 }
 
+export async function lockPendingPortfolioUpload(tx: Transaction, path: string) {
+  await tx.execute(
+    'select storage_path from private.pending_portfolio_uploads where storage_path=$1 for update',
+    [path],
+  );
+}
+
+export function similarColors(left: string | null, right: string | null) {
+  if (!left || !right || left.length !== 432 || right.length !== 432) return false;
+  const a = Buffer.from(left, 'hex');
+  const b = Buffer.from(right, 'hex');
+  const detailed = (pixels: Buffer) =>
+    [0, 1, 2].some((channel) => {
+      const samples = pixels.filter((_, index) => index % 3 === channel);
+      return Math.max(...samples) - Math.min(...samples) >= 48;
+    });
+  return (
+    a.length === 216 &&
+    b.length === 216 &&
+    detailed(a) &&
+    detailed(b) &&
+    a.reduce((sum, value, index) => sum + Math.abs(value - b[index]), 0) <= a.length * 3
+  );
+}
+
+/** Serialize registration and publication. Unpublished albums must not reserve someone else's photos. */
+export async function matchesAnotherPortfolioOwner(
+  tx: Transaction,
+  portfolioId: string,
+  image?: PortfolioFingerprint & { width: number; height: number; storagePath: string },
+) {
+  await tx.execute("select pg_advisory_xact_lock(hashtext('portfolio-image-registration'))");
+  const candidates = await tx.rows<{
+    exact: boolean;
+    visualColors: string | null;
+    sourceColors: string | null;
+  }>(
+    `with incoming as (
+      select $2::text as digest,$3::bit(64) as edges,$4::float as ratio,$5::text as colors,$6::text as path
+      where $6 is not null
+      union all
+      select stored_sha256,visual_edges,width::float/nullif(height,0),visual_colors,storage_path
+      from portfolio_images where $6 is null and portfolio_id=$1 and not is_hidden
+    )
+    select (src.digest=i.stored_sha256 or src.digest=i.content_sha256) as exact,
+           i.visual_colors,src.colors as source_colors
+    from incoming src cross join public.portfolio_images i
+    join public.portfolios p on p.id=i.portfolio_id
+    join public.portfolios target on target.id=$1
+    where p.status='published' and not i.is_hidden and p.deleted_at is null
+      and (p.photographer_id,p.studio_id) is distinct from (target.photographer_id,target.studio_id)
+      and not (split_part(src.path,'/',2)=target.id::text and split_part(i.storage_path,'/',2)=p.id::text
+        and split_part(src.path,'/',1)=split_part(i.storage_path,'/',1))
+      and (src.digest=i.stored_sha256 or src.digest=i.content_sha256 or
+        (bit_count(i.visual_edges # src.edges)<=3 and abs(ln((i.width::float/nullif(i.height,0))/src.ratio))<0.015))`,
+    [
+      portfolioId,
+      image?.contentSha256 ?? null,
+      image?.visualEdges ?? null,
+      image ? image.width / image.height : null,
+      image?.visualColors ?? null,
+      image?.storagePath ?? null,
+    ],
+  );
+  if (candidates.some((row) => row.exact)) return true;
+  if (candidates.some((row) => similarColors(row.sourceColors, row.visualColors)))
+    return 'similar' as const;
+  return false;
+}
+
 /** Inserts an image row with dimensions and provenance metadata into a portfolio. */
 export async function insertPortfolioImage(
   tx: Transaction,
   portfolioId: string,
-  input: PortfolioImageInput & { width: number; height: number },
+  input: PortfolioImageInput & PortfolioFingerprint & { width: number; height: number },
 ): Promise<PortfolioImageRow> {
   const row = await tx.one<PortfolioImageRow>(
     `insert into portfolio_images (
        portfolio_id, storage_path, width, height, caption, sort_order,
-       provenance, source, license_note, crew_credits
+       provenance, source, license_note, crew_credits, stored_sha256, visual_edges, visual_colors
      )
-     values ($1, $2, $3, $4, $5, $6, $7::provenance, $8, $9, $10)
+     values ($1, $2, $3, $4, $5, $6, $7::provenance, $8, $9, $10, $11, $12::bit(64), $13)
      on conflict (storage_path) do update set storage_path=excluded.storage_path
      returning id, portfolio_id, storage_path, width, height, caption, sort_order,
                provenance, source, license_note, crew_credits, is_hidden, created_at`,
@@ -1199,8 +1287,14 @@ export async function insertPortfolioImage(
       input.source ?? null,
       input.licenseNote ?? null,
       input.crewCredits ?? '',
+      input.contentSha256,
+      input.visualEdges,
+      input.visualColors,
     ],
   );
+  await tx.execute('delete from private.pending_portfolio_uploads where storage_path=$1', [
+    input.storagePath,
+  ]);
   return {
     ...row,
     width: Number(row.width),
@@ -1218,8 +1312,21 @@ export async function findPortfolioImageOwnership(
     `select pi.id as image_id, pf.id, pf.photographer_id, pf.studio_id, pf.status, pf.published_at
      from portfolio_images pi
      join portfolios pf on pf.id = pi.portfolio_id
-     where pi.id = $1 and pf.deleted_at is null`,
+     where pi.id = $1 and not pi.is_hidden and pf.deleted_at is null`,
     [imageId],
+  );
+}
+
+export async function editPortfolioImageDetails(
+  tx: Transaction,
+  imageId: string,
+  input: Partial<Pick<PortfolioImageInput, 'caption' | 'provenance'>>,
+) {
+  await tx.execute(
+    `update portfolio_images set caption=coalesce($2,caption),
+      provenance=coalesce($3::provenance,provenance), updated_at=now()
+     where id=$1 and not is_hidden`,
+    [imageId, input.caption ?? null, input.provenance ?? null],
   );
 }
 

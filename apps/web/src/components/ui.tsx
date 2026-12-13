@@ -142,6 +142,7 @@ export function Area({
 export function Select({
   label,
   hideLabel = false,
+  disabled = false,
   value,
   onChange,
   children,
@@ -150,6 +151,7 @@ export function Select({
 }: {
   label: string;
   hideLabel?: boolean;
+  disabled?: boolean;
   value: string;
   onChange: (v: string) => void;
   children: ReactNode;
@@ -185,6 +187,7 @@ export function Select({
         ref={trigger}
         label={label}
         isLabelHidden={hideLabel}
+        isDisabled={disabled}
         placement="below"
         options={options}
         value={value}

@@ -26,7 +26,17 @@ vi.mock('../services/media.js', async (importOriginal) => {
       return {
         url: vi.fn().mockResolvedValue('https://signed.example.com/file'),
         galleryUrls: vi.fn((paths: string[]) =>
-          Promise.resolve(paths.map(() => 'https://signed.example.com/file')),
+          Promise.resolve(
+            new Map(
+              paths.map((path) => [
+                path,
+                {
+                  url: 'https://signed.example.com/file',
+                  thumbnailUrl: 'https://signed.example.com/thumbnail',
+                },
+              ]),
+            ),
+          ),
         ),
         verify: vi.fn(),
       };

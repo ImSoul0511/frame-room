@@ -16,9 +16,11 @@ import {
 } from '@frameroom/shared';
 import { api, patch, post, RequestError, upload } from '../../lib/api';
 import { isOptimisticId } from '../../lib/optimistic-cache';
-import type { Image, Portfolio, Tag } from '../../lib/types';
+import type { Image, Portfolio } from '../../lib/types';
+import { refreshPortfolio, runPhotoBatch } from './photo-batch';
 import { GenreChoices } from './GenreChoices';
-import { TagPicker } from './TagPicker';
+import { CopyPhotoInfo, fillMissingPhotoInfo, PhotoFields } from './PhotoFields';
+import { validatePhoto, mustReplace } from './portfolio-drafts';
 import { useAuth } from '../../lib/auth';
 import { useApi, useTask } from '../../lib/hooks';
 import { ProvinceSelect } from './ProvinceSelect';
@@ -123,7 +125,7 @@ export function ServiceForm({
   const portfolios = useApi<Portfolio[]>('/v1/me/portfolios', !onQuote);
   const eligiblePortfolios = portfolios.data?.filter(
     (portfolio) =>
-      portfolio.status === 'published' &&
+      portfolio.status !== 'hidden' &&
       !isOptimisticId(portfolio.id) &&
       (studioId ? portfolio.studioId === studioId : portfolio.ownerType === 'photographer'),
   );
@@ -283,6 +285,7 @@ export function ServiceForm({
                 {albumDraft || pendingAlbumPhotos ? t.serviceUi.resumeAlbum : t.portfolio.new}
               </Action>
             </div>
+            <p className="muted">{t.site.serviceDraftHint}</p>
             {pendingAlbumPhotos && !albumOpen ? (
               <p className="muted">{t.serviceUi.pendingAlbumPhotos}</p>
             ) : null}
@@ -298,7 +301,10 @@ export function ServiceForm({
                   return (
                     <label key={album.id} className="service-portfolio-option">
                       {album.coverUrl ? <img src={album.coverUrl} alt="" loading="lazy" /> : null}
-                      <span>{album.title}</span>
+                      <span>
+                        {album.title}
+                        {album.status === 'draft' && ` · ${t.portfolio.draft}`}
+                      </span>
                       <input
                         type="checkbox"
                         checked={checked}
@@ -349,6 +355,8 @@ type AlbumPhotoDraft = {
   preview: string;
   caption: string;
   tagIds: string[];
+  provenance: Image['provenance'];
+  error?: Error;
   attached?: boolean;
 };
 
@@ -377,7 +385,7 @@ function ServiceExampleAlbum({
   const [photos, setPhotos] = useState<AlbumPhotoDraft[]>([]);
   const previewUrls = useRef(new Set<string>());
   const transfers = useRef(new Map<string, { storagePath: string; imageId?: string }>());
-  const tags = useApi<Tag[]>('/v1/tags', open && photos.length > 0);
+
   useEffect(() => {
     const urls = previewUrls.current;
     return () => urls.forEach((url) => URL.revokeObjectURL(url));
@@ -401,7 +409,17 @@ function ServiceExampleAlbum({
     setPhotos(remaining);
     onPhotosPendingChange(remaining.length > 0);
   });
-  const publish = useTask(async () => {
+  const saveAlbum = useTask(async () => {
+    const checked = await runPhotoBatch(photos, async (p) => {
+      if (p.attached) return;
+      try {
+        await validatePhoto(p.file);
+      } catch (error) {
+        updatePhoto(p.id, { error: error as Error });
+        throw error;
+      }
+    });
+    if (checked.some((r) => r.status === 'rejected')) return;
     const input = portfolioInputSchema.parse({ title, description: '', genre, status: 'draft' });
     const draft =
       album ??
@@ -410,34 +428,32 @@ function ServiceExampleAlbum({
         input,
       ));
     if (!album) onCreate(draft);
-    const results = await Promise.allSettled(
-      photos.map(async (photo, sortOrder) => {
-        const stored = transfers.current.get(photo.id);
-        const transfer = stored ?? {
-          storagePath: (await upload(photo.file, 'portfolio-images', draft.id)).storagePath,
-        };
-        transfers.current.set(photo.id, transfer);
-        if (stored?.imageId) return;
-        const image = await post<Image>(
-          `/v1/portfolios/${draft.id}/images`,
-          {
-            storagePath: transfer.storagePath,
-            caption: photo.caption,
-            tagIds: photo.tagIds,
-            sortOrder,
-          },
-          photo.id,
-        );
-        transfers.current.set(photo.id, { storagePath: transfer.storagePath, imageId: image.id });
-        updatePhoto(photo.id, { attached: true });
-      }),
-    );
-    const failure = results.find((result) => result.status === 'rejected');
-    if (failure) throw failure.reason;
-    await patch(`/v1/portfolios/${draft.id}`, { ...input, status: 'published' });
-    await client.invalidateQueries({
-      predicate: ({ queryKey }) => queryKey[2] === '/v1/me/portfolios',
+    const results = await runPhotoBatch(photos, async (photo, sortOrder) => {
+      const stored = transfers.current.get(photo.id);
+      const transfer = stored ?? {
+        storagePath: (await upload(photo.file, 'portfolio-images', draft.id)).storagePath,
+      };
+      transfers.current.set(photo.id, transfer);
+      if (stored?.imageId) return;
+      const image = await post<Image>(
+        `/v1/portfolios/${draft.id}/images`,
+        {
+          storagePath: transfer.storagePath,
+          caption: photo.caption,
+          provenance: photo.provenance,
+          tagIds: photo.tagIds,
+          sortOrder,
+        },
+        photo.id,
+      );
+      transfers.current.set(photo.id, { storagePath: transfer.storagePath, imageId: image.id });
+      updatePhoto(photo.id, { attached: true, error: undefined });
     });
+    await refreshPortfolio(client, draft.id);
+    results.forEach((result, index) => {
+      if (result.status === 'rejected') updatePhoto(photos[index].id, { error: result.reason });
+    });
+    if (results.some((r) => r.status === 'rejected')) return;
     photos.forEach((photo) => revokePreview(photo.preview));
     transfers.current.clear();
     setPhotos([]);
@@ -445,9 +461,11 @@ function ServiceExampleAlbum({
     onPhotosPendingChange(false);
     onAttach(draft.id);
   });
-  const pending = publish.isPending || remove.isPending;
+  const pending = saveAlbum.isPending || remove.isPending;
   const valid =
     title.trim() &&
+    title.trim().length <= 120 &&
+    !photos.some((photo) => mustReplace(photo.error)) &&
     photos.length > 0 &&
     photos.every((photo) => photo.caption.trim().length <= 300);
   return (
@@ -461,12 +479,19 @@ function ServiceExampleAlbum({
       <div className="service-album-editor">
         <Form
           onSubmit={() => {
-            if (valid && !pending) publish.mutate();
+            if (valid && !pending) saveAlbum.mutate();
           }}
         >
           <fieldset className="photo-upload-fields" disabled={pending}>
             <div className="service-album-name-and-files">
-              <Field label={t.portfolio.name} value={title} onChange={setTitle} required />
+              <Field
+                label={t.portfolio.name}
+                disabled={Boolean(album)}
+                error={title.trim().length > 120 ? t.errors.invalid_input : undefined}
+                value={title}
+                onChange={setTitle}
+                required
+              />
               <FilePicker
                 label={t.portfolio.upload}
                 multiple
@@ -474,7 +499,14 @@ function ServiceExampleAlbum({
                   const selected = files.map((file) => {
                     const preview = URL.createObjectURL(file);
                     previewUrls.current.add(preview);
-                    return { id: crypto.randomUUID(), file, preview, caption: '', tagIds: [] };
+                    return {
+                      id: crypto.randomUUID(),
+                      file,
+                      preview,
+                      caption: '',
+                      tagIds: [],
+                      provenance: 'captured' as const,
+                    };
                   });
                   setPhotos((current) => [...current, ...selected]);
                   onPhotosPendingChange(true);
@@ -491,40 +523,46 @@ function ServiceExampleAlbum({
                   >
                     <img src={photo.preview} alt={photo.caption || photo.file.name} />
                     <fieldset className="photo-upload-fields" disabled={photo.attached}>
-                      <Area
-                        label={t.portfolio.caption}
-                        value={photo.caption}
-                        onChange={(caption) => updatePhoto(photo.id, { caption })}
-                        error={
-                          photo.caption.trim().length > 300 ? t.errors.invalid_input : undefined
+                      <PhotoFields
+                        value={photo}
+                        onChange={(changes) => updatePhoto(photo.id, changes)}
+                      />
+                      <CopyPhotoInfo
+                        photos={photos}
+                        source={photo}
+                        onCopy={(key) =>
+                          setPhotos((items) => fillMissingPhotoInfo(items, photo, key))
                         }
                       />
-                      {tags.data?.length ? (
-                        <details>
-                          <summary>{t.design.allTags}</summary>
-                          <TagPicker
-                            tags={tags.data}
-                            selected={photo.tagIds}
-                            onChange={(tagIds) => updatePhoto(photo.id, { tagIds })}
-                          />
-                        </details>
-                      ) : null}
                     </fieldset>
-                    <Action secondary disabled={pending} onClick={() => remove.mutate(photo)}>
-                      {t.workspaceUi.deletePhoto}
+                    {photo.error && (
+                      <div className="portfolio-file-error">
+                        <strong>{photo.file.name}</strong>
+                        <Feedback error={photo.error} />
+                      </div>
+                    )}
+                    <Action
+                      secondary
+                      disabled={pending}
+                      onClick={() => {
+                        if (!photo.attached || window.confirm(t.workspaceUi.deletePhoto + '?'))
+                          remove.mutate(photo);
+                      }}
+                    >
+                      {photo.attached ? t.workspaceUi.deletePhoto : t.site.removeFile}
                     </Action>
                   </article>
                 ))}
               </div>
             ) : null}
           </fieldset>
-          <Feedback error={publish.error ?? remove.error} />
+          <Feedback error={saveAlbum.error ?? remove.error} />
           <div className="service-album-actions">
             <Action secondary disabled={pending} onClick={onClose}>
               {t.serviceUi.backToPackage}
             </Action>
-            <Action type="submit" disabled={!valid || pending} pending={publish.isPending}>
-              {t.workspaceUi.publishExampleAlbum}
+            <Action type="submit" disabled={!valid || pending} pending={saveAlbum.isPending}>
+              {t.workspaceUi.saveExampleAlbum}
             </Action>
           </div>
         </Form>

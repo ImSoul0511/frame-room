@@ -487,6 +487,9 @@
   width: 260px;
   margin-right: auto;
 }
+.tag-filter-trigger svg {
+  display: none;
+}
 .photo-discovery-toolbar {
   align-items: flex-end;
 }
@@ -588,7 +591,7 @@
   }
   .photo-discovery-toolbar {
     display: grid;
-    grid-template-columns: minmax(64px, 0.8fr) auto minmax(110px, 1.2fr);
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
     gap: 8px;
   }
   .photo-discovery-toolbar .photo-genre-filter,
@@ -596,7 +599,15 @@
     width: 100%;
     min-width: 0;
   }
+  .photo-discovery-toolbar .tag-filter-trigger span {
+    display: none;
+  }
+  .photo-discovery-toolbar .tag-filter-trigger svg {
+    display: inline-block;
+    vertical-align: middle;
+  }
   .photo-discovery-toolbar .tag-filter-trigger {
+    min-width: 44px;
     max-width: none;
     padding-inline: 8px;
     font-size: 0.875rem;
@@ -608,6 +619,14 @@
   .photo-detail-visual img {
     max-height: none;
   }
+}
+.photo-page-status {
+  margin-top: 24px;
+  text-align: center;
+  text-wrap: balance;
+}
+.photo-page-status .load-more {
+  padding-top: 12px;
 }
 .photo-explore-page .section-header {
   padding: clamp(24px, 4vw, 44px);
@@ -720,5 +739,344 @@
   }
   .tag-filter-trigger {
     max-width: 50%;
+  }
+}
+
+/* Keep the navigation and primary task within the same viewport. */
+@media (min-width: 761px) and (max-width: 1160px) {
+  .site-header .masthead {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 24px;
+    padding-block: 12px;
+    justify-content: space-between;
+  }
+  .site-header .masthead .topbar-actions {
+    display: flex;
+    flex-wrap: wrap;
+    flex: 1 1 620px;
+    gap: 12px;
+    align-items: center;
+    justify-content: flex-end;
+  }
+  .masthead .topbar-actions .user-search {
+    flex: 1 1 170px;
+    min-width: 155px;
+    max-width: 340px;
+  }
+  .masthead .topbar-actions .theme-switcher {
+    flex-shrink: 0;
+  }
+}
+@media (max-width: 960px) {
+  .discovery-dashboard .discovery-results .directory-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .main-content .auth-layout {
+    grid-template-columns: minmax(0, 1fr);
+    max-width: 32rem;
+    gap: 1rem;
+    margin: 1rem auto;
+    padding: 0;
+  }
+  .auth-layout .auth-story {
+    display: none;
+  }
+  .auth-layout .auth-form {
+    padding: 0;
+    min-width: 0;
+    gap: 12px;
+  }
+  .auth-form .form-stack {
+    gap: 14px;
+  }
+  .auth-layout .auth-form .eyebrow,
+  .auth-layout .auth-description {
+    display: none;
+  }
+}
+.main-content .auth-layout {
+  margin-block: 1.25rem;
+}
+.auth-form h2 {
+  margin-block: 4px;
+}
+.auth-form .auth-description {
+  margin-block: 6px;
+}
+.auth-layout .auth-form {
+  padding-block: 0;
+  gap: 14px;
+}
+.auth-form .form-stack {
+  gap: 14px;
+}
+.auth-form a {
+  text-decoration: underline;
+}
+.album-description {
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+  margin-block: 1rem;
+}
+.main-content .photo-explore-page .photographer-collection {
+  margin-top: 0;
+  padding-top: 0;
+}
+.photo-explore-page .section-header {
+  padding: 16px 20px;
+  margin-block: 0 16px;
+}
+.photo-explore-page .section-header .section-description {
+  margin-block: 6px;
+}
+.photo-explore-page .collection-search,
+.photo-explore-page .collection-toolbar {
+  margin-block: 14px;
+}
+@media (max-width: 760px) {
+  .site-header .masthead:has(.masthead-auth) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+  .site-header .masthead:has(.masthead-auth) .topbar-actions {
+    display: contents;
+  }
+  .site-header .masthead:has(.masthead-auth) .brand {
+    grid-row: 1;
+    grid-column: 1/-1;
+    justify-self: start;
+  }
+  .masthead:has(.masthead-auth) .theme-switcher {
+    grid-row: 1;
+    grid-column: 2;
+    justify-self: end;
+  }
+  .masthead:has(.masthead-auth) .language-switcher {
+    grid-row: 2;
+    grid-column: 1;
+    min-width: 0;
+    justify-self: start;
+  }
+  .site-header .masthead .topbar-actions .language-switcher .fr-selector-control {
+    padding-inline: 4px;
+  }
+  .site-header .masthead .topbar-actions .masthead-auth {
+    grid-row: 2;
+    grid-column: 2;
+  }
+  .site-header .masthead:has(.masthead-auth) .user-search {
+    grid-row: 3;
+    grid-column: 1/-1;
+    width: 100%;
+  }
+  .site-header .masthead {
+    padding-block: 8px;
+    gap: 4px;
+  }
+  .site-header .masthead .topbar-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 4px;
+  }
+  .site-header .masthead .topbar-actions .user-search {
+    order: 5;
+    flex: 1 1 100%;
+    margin-top: 4px;
+  }
+  .app-body:has(
+      .discovery-dashboard,
+      .portfolio-create,
+      .portfolio-editor,
+      .photographer-workspace,
+      .photo-explore-page,
+      .gallery-heading,
+      .photo-detail-page
+    )
+    .masthead
+    .user-search {
+    display: none;
+  }
+  .masthead .topbar-actions .masthead-auth {
+    margin-inline-start: auto;
+  }
+  .navigation-sticky .navigation-bar {
+    padding-block: 0;
+  }
+  .navigation-bar .primary-navigation.photographer-primary-navigation {
+    flex-wrap: wrap;
+    gap: 0 14px;
+    overflow: visible;
+  }
+  .navigation-bar .primary-navigation.photographer-primary-navigation > a {
+    min-height: 36px;
+    display: flex;
+    align-items: center;
+  }
+  .photographer-account-nav a.active {
+    order: -1;
+  }
+  .photographer-account-nav a[href='/portfolio'] {
+    order: -1;
+  }
+  .main-content .page-heading {
+    display: flex;
+    flex-wrap: wrap;
+    flex-direction: row;
+    align-items: center;
+    gap: 10px;
+    justify-content: space-between;
+    padding: 0;
+    background: transparent;
+    min-height: 0;
+    border: none;
+    margin: 12px 0 18px;
+  }
+  .main-content .page-heading > div {
+    min-width: 0;
+  }
+  .main-content .page-heading h1 {
+    font-size: clamp(1.55rem, 6vw, 2rem);
+    line-height: 1.25;
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+  .main-content .page-heading :is(.eyebrow, .page-heading-flower),
+  .main-content .page-heading .muted:empty {
+    display: none;
+  }
+  .main-content .page-heading .muted {
+    font-size: 0.875rem;
+    line-height: 1.4;
+    margin-top: 4px;
+  }
+  .main-content .gallery-heading {
+    display: flex;
+    align-items: center;
+    min-height: 0;
+    justify-content: space-between;
+    margin: 12px 0;
+    padding: 0;
+  }
+  .main-content .detail-back {
+    margin: 8px 0;
+    min-height: 36px;
+  }
+  .photo-explore-page .section-header {
+    padding: 0;
+    background: transparent;
+    border: 0;
+    gap: 8px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .photo-explore-page .section-header h1 {
+    font-size: 1.625rem;
+    margin: 0;
+  }
+  .photo-explore-page .section-header :is(.eyebrow, .section-description) {
+    display: none;
+  }
+  .photo-explore-page .photo-discovery-toolbar {
+    align-items: end;
+  }
+  .main-content .editorial-hero {
+    min-height: 0;
+    padding-top: clamp(24px, 5svh, 54px);
+    padding-inline: 4px;
+  }
+  .main-content .editorial-hero .hero-content h1 {
+    font-size: clamp(1.85rem, 10vw, 3.4rem);
+    line-height: 1.25;
+    margin-block: 0;
+  }
+  .main-content .editorial-hero .hero-description {
+    margin: 1rem auto 1.25rem;
+    line-height: 1.55;
+  }
+  .main-content .editorial-hero .eyebrow {
+    margin-bottom: 1rem;
+  }
+  @media (max-height: 700px) {
+    .main-content .editorial-hero .eyebrow {
+      display: none;
+    }
+  }
+  .app-body .site-footer.page-footer {
+    padding-bottom: 84px;
+  }
+  .app-body:has(
+      .photo-detail-page,
+      .portfolio-create,
+      .portfolio-editor,
+      .album-photo-grid,
+      .proofing-gallery-grid
+    )
+    .floating-chat {
+    position: static;
+    margin: 16px 0 16px auto;
+  }
+  .discovery-dashboard .directory-card .directory-no-photo {
+    min-height: 72px;
+    aspect-ratio: auto;
+    height: auto;
+    padding: 12px;
+  }
+  .discovery-dashboard .directory-featured:has(.directory-no-photo) {
+    aspect-ratio: auto;
+    min-height: 72px;
+    height: auto;
+  }
+}
+@media (min-width: 761px) and (max-width: 980px) {
+  .navigation-bar .primary-navigation.photographer-primary-navigation {
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 8px 12px;
+    font-size: 0.925rem;
+    overflow: visible;
+  }
+}
+@media (max-width: 440px) {
+  .masthead:has(.masthead-auth) .language-switcher {
+    grid-row: 1;
+    grid-column: 2;
+    justify-self: end;
+  }
+  .masthead:has(.masthead-auth) .theme-switcher {
+    grid-row: 2;
+    grid-column: 1;
+    justify-self: start;
+  }
+}
+@media (max-width: 369px) {
+  .navigation-bar .primary-navigation {
+    column-gap: 8px;
+    flex-wrap: wrap;
+    font-size: 0.8rem;
+  }
+  .navigation-bar .primary-navigation:has(.nav-genres) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    justify-items: center;
+    gap: 0 8px;
+    overflow: visible;
+  }
+  .site-header .masthead:has(.masthead-auth) .brand {
+    font-size: 1.2rem;
+  }
+  .site-header .masthead:has(.masthead-auth) .brand svg {
+    display: none;
+  }
+  .photo-explore-page .photo-discovery-toolbar {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .photo-explore-page .tag-filter-trigger {
+    grid-column: 1/-1;
+    grid-row: 2;
   }
 }

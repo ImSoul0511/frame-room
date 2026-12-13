@@ -1,7 +1,13 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import sharp from 'sharp';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { MediaService, requireStoragePath, thumbnailPath, webpFileName } from './media.js';
+import {
+  MediaService,
+  portfolioDisplayImage,
+  requireStoragePath,
+  thumbnailPath,
+  webpFileName,
+} from './media.js';
 import { envSchema } from '../config/env.js';
 import type { Transaction } from '../repositories/database.js';
 
@@ -20,6 +26,41 @@ describe('media boundary', () => {
   ])('rejects malformed storage path %s', (path) => {
     expect(() => requireStoragePath(path, 'user')).toThrow();
   });
+  it('signs owner thumbnails in bounded batches and tolerates missing previews', async () => {
+    const paths = Array.from({ length: 101 }, (_, i) => 'user/album/' + i + '.webp');
+    const createSignedUrls = vi.fn(async (paths: string[]) => ({
+      data: [...paths]
+        .reverse()
+        .map((path) => ({ path, signedUrl: 'signed/' + path }))
+        .filter((file) => file.path !== 'user/album/0_thumb.webp'),
+      error: null,
+    }));
+    const from = vi.fn(() => ({ createSignedUrls }));
+    vi.mocked(media.client).mockReturnValue({ storage: { from } } as unknown as SupabaseClient);
+    const result = await media.portfolioUrls(paths);
+    expect(from).toHaveBeenCalledWith('portfolio-images');
+    expect(createSignedUrls).toHaveBeenCalledTimes(2);
+    expect(createSignedUrls).toHaveBeenCalledWith(expect.any(Array), 300);
+    expect(createSignedUrls.mock.calls.map(([batch]) => batch.length)).toEqual([200, 2]);
+    expect(result.get(paths[0])).toEqual({ url: 'signed/' + paths[0], thumbnailUrl: undefined });
+    expect(result.get(paths[100])?.thumbnailUrl).toBe('signed/' + thumbnailPath(paths[100]));
+  });
+  it('embeds the credited author in the pixels of both public WebP sizes', async () => {
+    const source = await sharp({
+      create: { width: 720, height: 480, channels: 3, background: '#ddd' },
+    })
+      .png()
+      .toBuffer();
+    for (const small of [true, false]) {
+      const a = await portfolioDisplayImage(source, 'Đỗ Mai & Co.', small);
+      const b = await portfolioDisplayImage(source, 'Minh', small);
+      expect(await sharp(a).metadata()).toMatchObject({ format: 'webp', width: small ? 320 : 720 });
+      const first = await sharp(a).raw().toBuffer();
+      const second = await sharp(b).raw().toBuffer();
+      expect(first.equals(second)).toBe(false);
+    }
+  });
+
   it('rejects foreign owner paths before reading Storage', async () => {
     const download = vi.spyOn(media, 'download');
     await expect(

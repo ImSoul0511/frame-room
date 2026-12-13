@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
   bookingDeliveryDeadlines,
+  bookingStatusSchema,
   deliveryTermsSchema,
   shootConfirmationWindowMs,
   type Booking,
@@ -24,6 +25,7 @@ import {
   PageHeading,
   QueryState,
   Status,
+  Select,
 } from '../components/ui';
 import { BriefEditor } from '../features/projects/BriefEditor';
 import { BookingControls } from '../features/booking/BookingControls';
@@ -31,7 +33,11 @@ import { GalleryPanel } from '../features/booking/GalleryPanel';
 import { CompletionStatus } from '../features/booking/CompletionStatus';
 import { BookingCalendar } from '../features/booking/BookingCalendar';
 import { BookingTimeRange } from '../features/booking/BookingTimeRange';
-import { listedBookings, SHOOT_TIME_ZONE } from '../features/booking/booking-schedule';
+import {
+  compareShootTimes,
+  listedBookings,
+  SHOOT_TIME_ZONE,
+} from '../features/booking/booking-schedule';
 import { projectMessagesUrl } from '../features/messaging/inbox-data';
 import { useBookingClock } from '../features/booking/use-booking-clock';
 import '../features/booking/booking-detail.css';
@@ -39,11 +45,23 @@ import '../features/booking/booking-detail.css';
 export function BookingsPage() {
   const t = useStrings();
   const list = useApi<Booking[]>('/v1/bookings', true, 30000);
-  const bookings = listedBookings(list.data ?? []);
+  const [status, setStatus] = useState('');
+  const records = list.data ?? [];
+  const bookings = status
+    ? records.filter((b) => b.status === status).sort(compareShootTimes)
+    : listedBookings(records);
   return (
     <>
       <PageHeading title={t.workspaceUi.bookings} subtitle={t.design.calendarDescription} />
       {list.isSuccess ? <BookingCalendar bookings={bookings} /> : null}
+      <Select label={t.site.bookingStatus} value={status} onChange={setStatus}>
+        <option value="">{t.site.activeBookings}</option>
+        {bookingStatusSchema.options.map((value) => (
+          <option value={value} key={value}>
+            {t.statuses[value]}
+          </option>
+        ))}
+      </Select>
       <QueryState query={list} empty={bookings.length === 0} emptyMessage={t.booking.empty} />
       <ol className="booking-list">
         {bookings.map((b) => (
@@ -95,10 +113,40 @@ export function BookingDetails({
 }) {
   const t = useStrings();
   const { language } = useLanguage();
-  const data = useApi<Workspace>(`/v1/bookings/${id}/workspace`, true, (workspace) =>
-    ['pending', 'running'].includes(workspace?.gallery?.groupingStatus ?? '') ? 4000 : 30000,
+  const [params, setParams] = useSearchParams();
+  const tab =
+    !inProject && ['gallery', 'delivery'].includes(params.get('tab') ?? '')
+      ? params.get('tab')
+      : 'brief';
+  const setTab = (value: string) => {
+    const next = new URLSearchParams(params);
+    next.set('tab', value);
+    setParams(next);
+  };
+  const briefOnly = !photosOnly && tab === 'brief';
+  const data = useApi<Workspace>(
+    `/v1/bookings/${id}/workspace${briefOnly ? '?view=brief' : ''}`,
+    true,
+    30000,
   );
-  const [tab, setTab] = useState('brief');
+  const grouping =
+    !briefOnly && ['pending', 'running'].includes(data.data?.gallery?.groupingStatus ?? '');
+  const job = useApi<{ status: string | null }>(
+    `/v1/bookings/${id}/grouping-status`,
+    grouping,
+    4000,
+  );
+  const refresh = data.refetch;
+  useEffect(() => {
+    if (
+      grouping &&
+      job.dataUpdatedAt > data.dataUpdatedAt &&
+      job.data &&
+      !['pending', 'running'].includes(job.data.status ?? '')
+    ) {
+      void refresh();
+    }
+  }, [grouping, job.data, job.dataUpdatedAt, data.dataUpdatedAt, refresh]);
   const [uploadingPreviews, setUploadingPreviews] = useState(false);
   const now = useBookingClock(data.data?.booking.scheduledStart, data.data?.booking.scheduledEnd);
   if (!data.data) return <QueryState query={data} />;
@@ -274,7 +322,7 @@ export function BookingDetails({
         {selected === 'brief' ? (
           <BriefPanel workspace={w} beforeShoot={now < Date.parse(b.scheduledStart)} />
         ) : null}
-        {tabs.length > 1 && (w.gallery || w.isProvider) ? (
+        {selected === 'gallery' && (w.gallery || w.isProvider) ? (
           <div className="booking-gallery-tab" hidden={selected !== 'gallery'}>
             <GalleryPanel
               key={w.gallery?.round}

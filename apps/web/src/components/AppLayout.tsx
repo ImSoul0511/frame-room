@@ -1,5 +1,5 @@
-import { Outlet, Link, useLocation } from 'react-router-dom';
-import { Suspense, useEffect } from 'react';
+import { Outlet, Link, useLocation, useNavigationType } from 'react-router-dom';
+import { Suspense, useEffect, useLayoutEffect } from 'react';
 import { useAuth } from '../lib/auth';
 import { useStrings } from '../lib/i18n';
 import { LanguageSwitcher } from './LanguageSwitcher';
@@ -13,13 +13,47 @@ import { ChatLauncher } from '../features/messaging/ChatLauncher';
 import { MessagingRealtime } from '../features/messaging/MessagingRealtime';
 import { DetailBack, PageFooter, ScrollToTop } from './PageNavigation';
 
+const positions = new Map<string, number>();
 export function AppLayout() {
   const t = useStrings();
   const { profile, session, loading } = useAuth();
-  const { pathname, hash } = useLocation();
+  const { pathname, search, hash, key } = useLocation();
+  const action = useNavigationType();
+  const authScreen = ['/auth', '/auth/callback', '/reset-password', '/onboarding'].includes(
+    pathname,
+  );
+  const next = encodeURIComponent(pathname + search + hash);
+  useLayoutEffect(() => {
+    if (action !== 'POP' || hash || !positions.has(key)) return;
+    const target = positions.get(key)!;
+    const restore = () => {
+      window.scrollTo({ top: target, behavior: 'instant' });
+      if (window.scrollY >= target - 1) observer.disconnect();
+    };
+    const observer = new ResizeObserver(restore);
+    observer.observe(document.body);
+    const stop = () => observer.disconnect();
+    window.addEventListener('pointerdown', stop);
+    window.addEventListener('wheel', stop);
+    const timer = setTimeout(stop, 2500);
+    return () => {
+      stop();
+      clearTimeout(timer);
+      window.removeEventListener('pointerdown', stop);
+      window.removeEventListener('wheel', stop);
+    };
+  }, [key, action, hash]);
+  useLayoutEffect(
+    () => () => {
+      if (positions.size >= 100) positions.delete(positions.keys().next().value!);
+      positions.set(key, window.scrollY);
+    },
+    [key],
+  );
   useEffect(() => {
-    if (!hash) window.scrollTo({ top: 0, behavior: 'instant' });
-  }, [pathname, hash]);
+    if (!hash && !(action === 'POP' && positions.has(key)))
+      window.scrollTo({ top: 0, behavior: 'instant' });
+  }, [pathname, hash, action, key]);
   const content = (
     <div
       className={`app-layout ${pathname === '/messages' ? 'app-layout-messages' : ''}`}
@@ -56,18 +90,18 @@ export function AppLayout() {
             <div className="topbar-actions">
               <ThemeSwitcher />
               <LanguageSwitcher compact />
-              <UserSearch />
-              <NotificationBell />
+              {!authScreen && <UserSearch />}
+              {session && <NotificationBell />}
               {session ? (
                 <AccountMenu
                   key={pathname}
                   displayName={profile?.displayName ?? 'F'}
                   avatarPath={profile?.avatarPath}
                 />
-              ) : !loading ? (
+              ) : !loading && !authScreen ? (
                 <div className="masthead-auth">
-                  <Link to="/auth">{t.login}</Link>
-                  <Link className="button-link dark" to="/auth?mode=signup">
+                  <Link to={`/auth?next=${next}`}>{t.login}</Link>
+                  <Link className="button-link dark" to={`/auth?mode=signup&next=${next}`}>
                     {t.signup}
                   </Link>
                 </div>
@@ -91,7 +125,10 @@ export function AppLayout() {
         {pathname !== '/messages' && (
           <>
             <ScrollToTop />
-            <ChatLauncher key={session?.user.id ?? 'guest'} />
+            {(!authScreen ||
+              (pathname === '/auth' && new URLSearchParams(search).get('reauth') === '1')) && (
+              <ChatLauncher key={session?.user.id ?? 'guest'} />
+            )}
             <PageFooter />
           </>
         )}

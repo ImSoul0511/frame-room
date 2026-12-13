@@ -1,14 +1,20 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { SessionExpired } from '../../components/SessionExpired';
 import { isUnauthorized } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { useStrings } from '../../lib/i18n';
 import { isTextComposition } from '../../lib/text-composition';
-import { Inbox } from './Inbox';
-import { AssistantThread } from '../assistant/AssistantThread';
-import { inboxUrl, useInbox, type InboxSelection } from './inbox-data';
+import './messaging.css';
+import { inboxUrl, useMessageActivity, useInbox, type InboxSelection } from './inbox-data';
 import { useMessageReadState } from './readState';
+
+const Inbox = lazy(() => import('./Inbox').then(({ Inbox }) => ({ default: Inbox })));
+const AssistantThread = lazy(() =>
+  import('../assistant/AssistantThread').then(({ AssistantThread }) => ({
+    default: AssistantThread,
+  })),
+);
 
 export function ChatLauncher() {
   const t = useStrings();
@@ -19,10 +25,17 @@ export function ChatLauncher() {
   const seen = useMessageReadState(session?.user.id);
   const [open, setOpen] = useState(false);
   const [selection, setSelection] = useState<InboxSelection>({});
-  const threads = useInbox(ready, selection);
+  const [badgeReady, setBadgeReady] = useState(false);
+  useEffect(() => {
+    if (!ready || badgeReady) return;
+    const timer = window.setTimeout(() => setBadgeReady(true), 3500);
+    return () => window.clearTimeout(timer);
+  }, [ready, badgeReady]);
+  const threads = useInbox(ready && open, selection);
+  const activity = useMessageActivity(ready && !open && badgeReady);
   const launcher = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLElement>(null);
-  const unread = threads.data?.some(
+  const unread = (open ? threads.data : (activity.data ?? threads.data))?.some(
     (item) => item.latestIncomingMessageId && seen[item.id] !== item.latestIncomingMessageId,
   );
   const close = () => {
@@ -107,27 +120,29 @@ export function ChatLauncher() {
               </svg>
             </button>
           </header>
-          {ready ? (
-            <Inbox
-              compact
-              list={threads}
-              selection={selection}
-              onSelect={setSelection}
-              onOpenProject={close}
-            />
-          ) : isUnauthorized(profileError) ? (
-            <SessionExpired />
-          ) : (
-            <>
-              <div className="chat-guest-signin-bar">
-                <span>{t.messaging.signIn}</span>
-                <Link className="button-link dark" to="/auth?next=%2Fmessages" onClick={close}>
-                  {t.login}
-                </Link>
-              </div>
-              <AssistantThread onNavigate={close} />
-            </>
-          )}
+          <Suspense fallback={<p role="status">{t.pending}</p>}>
+            {ready ? (
+              <Inbox
+                compact
+                list={threads}
+                selection={selection}
+                onSelect={setSelection}
+                onOpenProject={close}
+              />
+            ) : isUnauthorized(profileError) ? (
+              <SessionExpired />
+            ) : (
+              <>
+                <div className="chat-guest-signin-bar">
+                  <span>{t.messaging.signIn}</span>
+                  <Link className="button-link dark" to="/auth?next=%2Fmessages" onClick={close}>
+                    {t.login}
+                  </Link>
+                </div>
+                <AssistantThread onNavigate={close} />
+              </>
+            )}
+          </Suspense>
         </section>
       )}
       <button

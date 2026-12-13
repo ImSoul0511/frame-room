@@ -17,10 +17,11 @@ export function TagPicker({
   const { language } = useLanguage();
   const [search, setSearch] = useState('');
   const label = (tag: Tag) => (language === 'vi' ? tag.nameVi || tag.name : tag.name);
+  const normalize = (text: string) =>
+    text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replaceAll('đ', 'd');
+  const term = normalize(search.trim());
   const matches = tags.filter((tag) =>
-    ` ${label(tag)} ${tag.name} ${tag.slug}`
-      .toLocaleLowerCase(language)
-      .includes(search.trim().toLocaleLowerCase(language)),
+    normalize([label(tag), tag.name, tag.slug, ...(tag.aliases ?? [])].join(' ')).includes(term),
   );
   const categories = [...new Set(matches.map((tag) => tag.category || tag.kind))];
   return (

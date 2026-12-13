@@ -34,6 +34,7 @@ describe('authentication return navigation', () => {
     [['client', 'photographer'], '/bookings'],
     [['client', 'photographer', 'studio_manager'], '/studio'],
     [['client', 'system_admin'], '/admin'],
+    [['client', 'admin_viewer'], '/admin'],
   ] as const)('uses derived account roles %j for the default destination', (roles, destination) => {
     expect(safeReturnPath(null, accountDestination(roles))).toBe(destination);
   });

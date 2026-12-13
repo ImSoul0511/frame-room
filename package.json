@@ -11,6 +11,7 @@
     "dev:worker": "pnpm --filter @frameroom/shared build && pnpm --filter api worker",
     "demo:configure": "node scripts/local-env.mjs",
     "demo:seed": "pnpm --filter api exec tsx src/demo-seed.ts",
+    "media:fingerprints": "pnpm --filter api exec tsx src/backfill-portfolio-fingerprints.ts",
     "media:webp": "pnpm --filter api exec tsx src/migrate-media-webp.ts",
     "test:e2e": "playwright test",
     "test:db": "pnpm --filter api exec tsx src/verify-database.ts",

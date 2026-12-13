@@ -29,7 +29,8 @@ function UserSearchForm() {
           aria-label={t.discovery.userSearch}
           onSubmit={(event) => {
             event.preventDefault();
-            const query = draft.trim();
+            const query = draft.trim().replace(/^@/, '').trim();
+            if (!query) return;
             const params = new URLSearchParams(
               location.pathname === '/explore' ? location.search : '',
             );
@@ -50,7 +51,11 @@ function UserSearchForm() {
             placeholder={t.discovery.searchPhotographersPlaceholder}
             onChange={(event) => onChange(event.target.value)}
           />
-          <button type="submit" aria-label={t.discovery.userSearch} disabled={!draft.trim()}>
+          <button
+            type="submit"
+            aria-label={t.discovery.userSearch}
+            disabled={!draft.trim().replace(/^@/, '').trim()}
+          >
             <svg
               viewBox="0 0 24 24"
               width="19"

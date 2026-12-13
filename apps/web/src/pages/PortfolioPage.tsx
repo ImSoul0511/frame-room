@@ -1,3 +1,5 @@
+import { portfolioInputSchema } from '@frameroom/shared';
+import { AlbumFields, type AlbumInfo } from '../features/catalog/AlbumFields';
 import { EditablePortfolioCard } from '../features/catalog/PortfolioCard';
 import { useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -16,10 +18,7 @@ export function PortfolioPage() {
   const t = useStrings();
   const { profile } = useAuth();
   const list = useApi<Portfolio[]>('/v1/me/portfolios');
-  const albumsWithCovers = (list.data ?? []).flatMap((portfolio) => {
-    const coverUrl = portfolio.coverUrl?.trim();
-    return coverUrl ? [{ ...portfolio, coverUrl }] : [];
-  });
+  const albums = list.data ?? [];
   const personal = Boolean(profile?.roles.includes('photographer'));
   if (!personal && !profile?.roles.includes('studio_manager'))
     return (
@@ -33,7 +32,7 @@ export function PortfolioPage() {
   return (
     <>
       <PageHeading
-        title={t.portfolio.title}
+        title={t.workspaceUi.portfolioNav}
         subtitle={t.portfolio.subtitle}
         action={
           <Link className="button-link dark" to="/portfolio/new">
@@ -42,9 +41,9 @@ export function PortfolioPage() {
         }
       />
       <QueryState query={list} empty={list.data?.length === 0} />
-      {albumsWithCovers.length ? (
+      {albums.length ? (
         <div className="media-grid">
-          {albumsWithCovers.map((portfolio) => (
+          {albums.map((portfolio) => (
             <EditablePortfolioCard key={portfolio.id} portfolio={portfolio} />
           ))}
         </div>
@@ -60,24 +59,34 @@ export function PortfolioDetailPage() {
   const canEdit = Boolean(profile && params.get('edit') === '1');
   const detail = useApi<{ portfolio: Portfolio; images: Image[] }>(
     `/v1/${canEdit ? 'me/' : ''}portfolios/${id}`,
+    true,
+    canEdit ? 240000 : undefined,
+    canEdit ? 0 : 60000,
   );
   const [status, setStatus] = useState<'' | Portfolio['status']>('');
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [info, setInfo] = useState<AlbumInfo | null>(null);
+  const input = portfolioInputSchema.safeParse({ ...info, status });
   const nav = useNavigate();
   const update = useTask(async () => {
-    const p = detail.data!.portfolio;
-    const input = {
-      title: p.title,
-      description: p.description,
-      genre: p.genre,
-      status: status || p.status,
-    };
-    await patch(`/v1/portfolios/${id}`, input);
-    setSettingsOpen(false);
+    if (!input.success) return;
+    await patch(`/v1/portfolios/${id}`, input.data);
+    setInfo(null);
+  });
+  const publish = useTask(async () => {
+    const album = detail.data!.portfolio;
+    await patch('/v1/portfolios/' + id, {
+      title: album.title,
+      description: album.description,
+      genre: album.genre,
+      status: 'published',
+    });
   });
   const remove = useTask(async () => {
     await api(`/v1/portfolios/${id}`, { method: 'DELETE' });
-    nav('/portfolio');
+    nav(
+      detail.data?.portfolio.studioId ? `/studio/${detail.data.portfolio.studioId}` : '/portfolio',
+      { replace: true },
+    );
   });
   if (!detail.data) return <QueryState query={detail} />;
   const p = detail.data.portfolio;
@@ -94,6 +103,16 @@ export function PortfolioDetailPage() {
             {photos.length} {t.profileUi.photos} · {t.portfolio[p.status]}
           </span>
           <div className="row wrap">
+            {p.status === 'published' && (
+              <Link className="text-button" to={'/portfolios/' + id}>
+                {t.site.viewAlbum}
+              </Link>
+            )}
+            {p.status === 'draft' && photos.length > 0 && (
+              <Action pending={publish.isPending} onClick={() => publish.mutate()}>
+                {t.site.publish}
+              </Action>
+            )}
             <PortfolioUpload key={id} portfolioId={id} photos={photos} />
             <Action
               secondary
@@ -101,22 +120,24 @@ export function PortfolioDetailPage() {
                 setStatus(p.status);
                 update.reset();
                 remove.reset();
-                setSettingsOpen(true);
+                setInfo({ title: p.title, description: p.description, genre: p.genre });
               }}
             >
               {t.portfolio.albumSettings}
             </Action>
           </div>
         </div>
+        <Feedback error={publish.error} />
         {photos.length ? <PhotoGallery photos={photos} portfolio={p} canEdit /> : null}
-        {settingsOpen ? (
+        {info ? (
           <Modal
             title={t.portfolio.albumSettings}
             onClose={() => {
-              if (!update.isPending && !remove.isPending) setSettingsOpen(false);
+              if (!update.isPending && !remove.isPending) setInfo(null);
             }}
           >
             <div className="form-stack">
+              <AlbumFields value={info} onChange={setInfo} />
               <Select
                 label={t.portfolio.status}
                 value={status || p.status}
@@ -136,7 +157,15 @@ export function PortfolioDetailPage() {
               <div className="row wrap">
                 <Action
                   pending={update.isPending}
-                  disabled={remove.isPending || status === p.status || p.status === 'hidden'}
+                  disabled={
+                    remove.isPending ||
+                    !input.success ||
+                    p.status === 'hidden' ||
+                    (status === p.status &&
+                      input.data.title === p.title &&
+                      input.data.genre === p.genre &&
+                      input.data.description === p.description)
+                  }
                   onClick={() => update.mutate()}
                 >
                   {t.save}
@@ -145,7 +174,9 @@ export function PortfolioDetailPage() {
                   secondary
                   pending={remove.isPending}
                   disabled={update.isPending}
-                  onClick={() => remove.mutate()}
+                  onClick={() => {
+                    if (window.confirm(`${t.portfolio.deleteAlbum} · ${p.title}?`)) remove.mutate();
+                  }}
                 >
                   {t.portfolio.deleteAlbum}
                 </Action>
@@ -158,10 +189,8 @@ export function PortfolioDetailPage() {
   }
   return (
     <>
-      <PageHeading
-        title={p.description || t.profileUi.gallery}
-        action={<ReportButton targetType="portfolio" targetId={id} />}
-      />
+      <PageHeading title={p.title} action={<ReportButton targetType="portfolio" targetId={id} />} />
+      {p.description && <p className="album-description">{p.description}</p>}
       <div className="gallery-heading">
         <p className="eyebrow">{t.genreLabels[p.genre as keyof typeof t.genreLabels]}</p>
         <span className="muted">

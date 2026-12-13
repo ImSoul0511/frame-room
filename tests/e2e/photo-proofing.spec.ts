@@ -49,6 +49,13 @@ test('clients select previews and providers can add a Drive folder or upload the
   await page.route(`${projectUrl}/**`, (route) => route.fulfill({ json: user }));
   let ready = false;
   let provider = false;
+  let workspaceReads = 0;
+  const groupChanges: string[] = [];
+  const groups = new Map<string, string | null>([
+    [id(5), id(5)],
+    [id(6), id(5)],
+  ]);
+  let rejectChange = true;
   let picked: string[] = [];
 
   let pickedFeedback: { imageId: string; note: string; x: number | null; y: number | null }[] = [];
@@ -81,7 +88,33 @@ test('clients select previews and providers can add a Drive folder or upload the
       };
     if (path === '/v1/creative-projects')
       data = [{ id: projectId, ownerId, bookingId, title: 'Portrait session', idea: 'Soft light' }];
-    if (path === `${bookingPath}/workspace`)
+    if (path === `${bookingPath}/grouping-status`) data = { status: ready ? 'ready' : 'running' };
+    if (path === bookingPath + '/gallery-groups' && route.request().method() === 'PATCH') {
+      const { action, images, round } = route.request().postDataJSON() as {
+        action: string;
+        images: { id: string; key: string | null }[];
+        round: number;
+      };
+      expect(round).toBe(1);
+      if (rejectChange) {
+        rejectChange = false;
+        return route.fulfill({ status: 503, json: {} });
+      }
+      groupChanges.push(action);
+      data = images.map((image) => {
+        expect(image.key).toBe(groups.get(image.id) ?? null);
+        const key =
+          action === 'group'
+            ? 'manual:' + id(90)
+            : action === 'separate'
+              ? 'manual:solo:' + image.id
+              : null;
+        groups.set(image.id, key);
+        return { id: image.id, similarityGroupKey: key };
+      });
+    }
+    if (path === bookingPath + '/workspace') workspaceReads++;
+    if (path === bookingPath + '/workspace')
       data = {
         booking: {
           id: bookingId,
@@ -111,7 +144,8 @@ test('clients select previews and providers can add a Drive folder or upload the
             url: `/src/assets/genres/${part === 5 ? 'portrait' : 'family'}.webp`,
             proofRound: 1,
             provenance: 'captured',
-            similarityGroupKey: ready && part < 7 ? id(5) : null,
+            similarityGroupKey: ready ? (groups.get(id(part)) ?? null) : null,
+            thumbnailUrl: part === 5 ? '/broken-preview.webp' : undefined,
           })),
         selections: [],
         photoFeedback: pickedFeedback.map((item, index) => ({
@@ -155,7 +189,8 @@ test('clients select previews and providers can add a Drive folder or upload the
     }
     return route.fulfill({ json: { data } });
   });
-  await page.goto(`/projects/${projectId}?tab=photos`);
+  await page.route('**/broken-preview.webp', (route) => route.fulfill({ status: 404 }));
+  await page.goto('/projects/' + projectId + '?tab=photos');
   await expect(page.getByRole('tab', { name: 'Photos & retouching' })).toHaveAttribute(
     'aria-selected',
     'true',
@@ -184,6 +219,9 @@ test('clients select previews and providers can add a Drive folder or upload the
         ),
     )
     .toBe(1);
+  await expect(page.getByRole('button', { name: 'Edit photo groups' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Submit photos and feedback' })).toHaveCount(0);
+  await expect(group.getByRole('img')).toHaveAttribute('src', /portrait.webp/);
   await compare.click();
   const dialog = page.getByRole('dialog', { name: 'Compare photos' });
   await expect(dialog.getByRole('button', { name: 'Remove selection' })).toHaveAttribute(
@@ -192,15 +230,38 @@ test('clients select previews and providers can add a Drive folder or upload the
   );
   await expect(dialog.getByRole('img')).toHaveCount(2);
   await page.setViewportSize({ width: 375, height: 850 });
+  await page.setViewportSize({ width: 320, height: 640 });
+  await expect(dialog.getByRole('button', { name: 'Photo A' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect(dialog.getByRole('button', { name: 'Remove selection' })).toBeInViewport({
+    ratio: 1,
+  });
   await dialog.getByRole('button', { name: 'Photo B' }).click();
+  await expect(dialog.getByRole('button', { name: 'Photo B' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect(dialog.getByRole('button', { name: 'Select photo' })).toBeInViewport({ ratio: 1 });
+  await page.setViewportSize({ width: 375, height: 850 });
   await dialog.getByRole('button', { name: 'Select photo' }).click();
   await page.keyboard.press('Escape');
   await expect(page.getByText(/2\/2/)).toBeVisible();
+  await page.getByLabel(/Show one photo per group/).check();
+  await expect(page.getByText('2 selected in group')).toBeVisible();
   await page.getByRole('button', { name: 'Continue to mark photos' }).click();
   await expect(page.getByRole('button', { name: /^(Select photo|Remove selection):/ })).toHaveCount(
     0,
   );
   await expect(page.getByRole('img', { name: 'Frame 7' })).toHaveCount(0);
+  await page
+    .getByRole('button', { name: /Compare photos/ })
+    .first()
+    .click();
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator('.photo-comparison-pick')).toHaveCount(0);
+  await page.keyboard.press('Escape');
   await page.setViewportSize({ width: 1280, height: 900 });
   const frame5 = page
     .getByRole('figure')
@@ -238,7 +299,11 @@ test('clients select previews and providers can add a Drive folder or upload the
     .getByRole('button', { name: 'Annotate photo' })
     .click({ position: { x: 90, y: 90 } });
   await frame5.getByRole('textbox', { name: '2. Annotation' }).fill('Reduce the background glare');
-  await expect(page.getByRole('button', { name: 'Submit photos and feedback' })).toHaveCount(0);
+  await page.reload();
+  await expect(frame5.getByRole('textbox', { name: '2. Annotation' })).toHaveValue(
+    'Reduce the background glare',
+  );
+  await expect(page.getByRole('button', { name: 'Submit photos and feedback' })).toBeEnabled();
   const photoNav = page.getByRole('navigation', { name: 'Mark selected photos' });
   await photoNav.getByRole('button', { name: 'Next photo' }).click();
   await expect(page.getByRole('img', { name: 'Frame 6' })).toBeVisible();
@@ -247,7 +312,6 @@ test('clients select previews and providers can add a Drive folder or upload the
   await expect(frame5.getByRole('textbox', { name: '1. Annotation' })).toHaveValue(
     'Brighten the face',
   );
-  await photoNav.getByRole('button', { name: 'Next photo' }).click();
   await expect(page.getByRole('button', { name: 'Submit photos and feedback' })).toBeEnabled();
   expect(feedbackPosts).toBe(0);
   await page.getByRole('button', { name: 'Submit photos and feedback' }).click();
@@ -284,6 +348,39 @@ test('clients select previews and providers can add a Drive folder or upload the
   await expect(page.getByRole('button', { name: /^(Suggest photos|Edit) with AI$/ })).toHaveCount(
     0,
   );
+  const edit = page.getByRole('button', { name: 'Edit photo groups' });
+  const editor = page.getByRole('dialog', { name: 'Edit photo groups' });
+  await edit.click();
+  const frame = (part: number) => editor.getByRole('button', { name: new RegExp('Frame ' + part) });
+  const merge = editor.getByRole('button', { name: 'Group together' });
+  await frame(5).click();
+  await expect(merge).toBeDisabled();
+  await frame(7).click();
+  await expect(merge).toBeInViewport({ ratio: 1 });
+  await expect
+    .poll(() => editor.evaluate((node) => node.scrollWidth <= node.clientWidth))
+    .toBe(true);
+  await editor.screenshot({ path: '.artifacts/group-editor-mobile.png' });
+  await merge.click();
+  await expect(editor.getByRole('alert')).toBeVisible();
+  await expect(frame(5)).toHaveAttribute('aria-pressed', 'true');
+  await merge.click();
+  await expect(editor).toHaveCount(0);
+  await expect(page.getByText('Photo groups saved')).toBeVisible();
+  await page.reload();
+  await edit.click();
+  await expect(frame(7)).toContainText('Group 1');
+  await expect(frame(6)).toContainText('Single');
+  await frame(7).click();
+  await editor.getByRole('button', { name: 'Keep separate' }).click();
+  await expect(editor).toHaveCount(0);
+  await edit.click();
+  await expect(frame(7)).toContainText('Single');
+  await frame(7).click();
+  await editor.getByRole('button', { name: 'Use automatic grouping' }).click();
+  await expect(editor).toHaveCount(0);
+  await expect(edit).toBeVisible({ timeout: 10000 });
+  expect(groupChanges).toEqual(['group', 'separate', 'automatic']);
   const fixture = (name: string) => ({
     name,
     mimeType: 'image/png',
@@ -293,6 +390,7 @@ test('clients select previews and providers can add a Drive folder or upload the
     ),
   });
   const picker = page.getByLabel('Upload photo set', { exact: true });
+  const beforeBatch = workspaceReads;
   await picker.setInputFiles([fixture('one.png'), fixture('two.png')]);
   await expect(page.getByText('Uploading photo set 0/2')).toBeVisible();
   await expect.poll(() => waitingUploads.length).toBe(1);
@@ -300,6 +398,7 @@ test('clients select previews and providers can add a Drive folder or upload the
   await expect.poll(() => waitingUploads.length).toBe(2);
   await waitingUploads[1]();
   await expect.poll(() => uploadedCaptions).toEqual(['one.png', 'two.png']);
+  await expect.poll(() => workspaceReads - beforeBatch).toBe(1);
   await expect(page.getByRole('button', { name: 'Confirm photo', exact: true })).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Add Drive folder', exact: true }).click();
@@ -341,6 +440,7 @@ test('clients select previews and providers can add a Drive folder or upload the
   const remove = previewTab.getByRole('button', { name: 'Delete photo: Frame 7' });
   await expect(remove.locator('svg')).toHaveCSS('stroke', 'rgb(255, 255, 255)');
   await expect(remove).toHaveText('');
+  page.once('dialog', (dialog) => void dialog.accept());
   await remove.click();
   await expect.poll(() => removedPhoto).toBe(id(7));
   await expect(previewTab.getByRole('img', { name: 'Frame 7' })).toHaveCount(0);
@@ -349,8 +449,12 @@ test('clients select previews and providers can add a Drive folder or upload the
   await page.goto(`/projects/${projectId}?tab=photos`);
   await page.getByLabel('Selected Drive photo names · Camera A').fill('one.png');
   await page.getByLabel('Selected Drive photo names · Camera B').fill('one.png');
+  await expect(page.getByRole('button', { name: 'Review selection' })).toBeDisabled();
+  await page.getByLabel('I checked the matching names', { exact: false }).check();
   await expect(page.getByRole('alert').filter({ hasText: 'share a filename' })).toBeVisible();
-  await page.getByRole('button', { name: 'Continue to mark photos' }).click();
+  await page.getByRole('button', { name: 'Review selection' }).click();
+  await expect(page.locator('.proofing-stage-heading')).toContainText('Camera A');
+  await expect(page.locator('.proofing-stage-heading')).toContainText('Camera B');
   await page.getByRole('button', { name: 'Submit photos and feedback' }).click();
   await expect
     .poll(() => selectedFolders)
@@ -361,6 +465,6 @@ test('clients select previews and providers can add a Drive folder or upload the
   expect(picked).toEqual([]);
   await page.goto('/projects');
   const projectCard = page.getByRole('link', { name: /Portrait session/ });
-  await expect(projectCard.getByText('Idea', { exact: true })).toBeVisible();
+  await expect(projectCard.getByText('Soft light', { exact: true })).toBeVisible();
   await expect(projectCard.getByText('Shoot booking', { exact: true })).toHaveCount(0);
 });

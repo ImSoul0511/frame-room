@@ -933,7 +933,7 @@ export async function approveBrief(
   await bookingEvent(tx, bookingId, userId, 'brief_approved', { briefId, version: v.version });
   return updated;
 }
-export async function workspace(tx: Transaction, id: string, userId: string) {
+export async function workspace(tx: Transaction, id: string, userId: string, briefOnly = false) {
   const b = await booking(tx, id);
   const p = await tx.one<CreativeProject>(
     'select *, $2::uuid as booking_id from creative_projects where id=$1',
@@ -987,7 +987,7 @@ export async function workspace(tx: Transaction, id: string, userId: string) {
           )) ?? null)
         : null,
     messages:
-      room && ['confirmed', 'in_progress'].includes(b.status)
+      !briefOnly && room && ['confirmed', 'in_progress'].includes(b.status)
         ? await tx.rows(
             'select * from (select * from room_messages where room_id=$1 and not is_hidden order by created_at desc,id desc limit 100) m order by created_at,id',
             [room.id],
@@ -1019,20 +1019,22 @@ export async function workspace(tx: Transaction, id: string, userId: string) {
         }
       : null,
     proofing: proofingTerms(b),
-    roundNotes: gallery
-      ? await tx.rows(
-          'select round,note from gallery_round_notes where gallery_id=$1 order by round',
-          [gallery.id],
-        )
-      : [],
-    driveSources: gallery
-      ? await tx.rows(
-          'select id,round,url,label,selected_names from gallery_drive_sources where gallery_id=$1 order by round,id',
-          [gallery.id],
-        )
-      : [],
+    roundNotes:
+      !briefOnly && gallery
+        ? await tx.rows(
+            'select round,note from gallery_round_notes where gallery_id=$1 order by round',
+            [gallery.id],
+          )
+        : [],
+    driveSources:
+      !briefOnly && gallery
+        ? await tx.rows(
+            'select id,round,url,label,selected_names from gallery_drive_sources where gallery_id=$1 order by round,id',
+            [gallery.id],
+          )
+        : [],
     photoFeedback:
-      gallery && gallery.status !== 'draft'
+      !briefOnly && gallery && gallery.status !== 'draft'
         ? await tx.rows(
             `select f.* from photo_feedback f join gallery_images i on i.id=f.image_id
            where i.gallery_id=$1 and ($2 or f.author_id=$3 or f.round<$4 or $5<>'open_for_selection')
@@ -1040,23 +1042,25 @@ export async function workspace(tx: Transaction, id: string, userId: string) {
             [gallery.id, !isProvider.value, userId, gallery.round, gallery.status],
           )
         : [],
-    images: gallery
-      ? await tx.rows(
-          `select i.*, case when j.status='ready' then i.similarity_group_key end as similarity_group_key
+    images:
+      gallery && !briefOnly
+        ? await tx.rows(
+            `select i.*, case when j.status='ready' or i.similarity_group_key like 'manual:%' then i.similarity_group_key end as similarity_group_key
            from gallery_images i
            left join private.gallery_group_jobs j on j.gallery_id=i.gallery_id and j.proof_round=i.proof_round
            where i.gallery_id=$1 order by i.proof_round desc,i.created_at,i.id`,
-          [gallery.id],
-        )
-      : [],
-    selections: gallery
-      ? await tx.rows('select * from gallery_selections where gallery_id=$1 and round=$2', [
-          gallery.id,
-          gallery.round,
-        ])
-      : [],
+            [gallery.id],
+          )
+        : [],
+    selections:
+      !briefOnly && gallery
+        ? await tx.rows('select * from gallery_selections where gallery_id=$1 and round=$2', [
+            gallery.id,
+            gallery.round,
+          ])
+        : [],
     deliveries:
-      isProvider.value || ['delivered', 'completed'].includes(b.status)
+      !briefOnly && (isProvider.value || ['delivered', 'completed'].includes(b.status))
         ? await tx.rows(
             'select * from deliveries where booking_id=$1 and (selection_round=$2 or selection_round is null)',
             [id, gallery?.round ?? null],

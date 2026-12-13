@@ -19,16 +19,17 @@ type GridPhoto = Omit<DiscoveryPhoto, 'tags'>;
 
 function PhotoGridImage({ photo, label }: { photo: GridPhoto; label: string }) {
   const t = useStrings();
-  const [failed, setFailed] = useState(false);
-  return photo.url && !failed ? (
+  const [failedSource, setFailedSource] = useState<string>();
+  const source = photo.thumbnailUrl && !failedSource ? photo.thumbnailUrl : photo.url;
+  return source && failedSource !== photo.url ? (
     <img
-      src={photo.url}
+      src={source}
       alt={label}
       loading="lazy"
       decoding="async"
       width={photo.width || undefined}
       height={photo.height || undefined}
-      onError={() => setFailed(true)}
+      onError={() => setFailedSource(source)}
     />
   ) : (
     <span className="image-unavailable">{t.discovery.noImage}</span>
@@ -109,7 +110,13 @@ export function PhotoDiscoveryGrid({
           style: positions[index],
           'aria-label': label,
         };
-        const content = <PhotoGridImage key={photo.url} photo={photo} label={label} />;
+        const content = (
+          <PhotoGridImage
+            key={`${photo.url}:${photo.thumbnailUrl ?? ''}`}
+            photo={photo}
+            label={label}
+          />
+        );
         return onOpenPhoto ? (
           <button key={photo.id} type="button" {...tileProps} onClick={() => onOpenPhoto(index)}>
             {content}

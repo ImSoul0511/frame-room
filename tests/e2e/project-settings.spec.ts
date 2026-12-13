@@ -1,3 +1,4 @@
+import { mockSession } from './session-fixture';
 import { expect, test, type Page } from '@playwright/test';
 
 const ownerId = '11111111-1111-4111-8111-111111111111';
@@ -8,40 +9,7 @@ const member = { userId: memberId, userName: 'linh', displayName: 'Linh', role: 
 const projectPath = `/v1/creative-projects/${projectId}`;
 
 async function prepare(page: Page, actorId = ownerId) {
-  const projectUrl = process.env.VITE_SUPABASE_URL?.replace(/\/$/, '');
-  test.skip(!projectUrl, 'Requires public Auth configuration; all requests use isolated fixtures.');
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  const now = Math.floor(Date.now() / 1000);
-  const user = {
-    id: actorId,
-    email: 'project@example.test',
-    aud: 'authenticated',
-    role: 'authenticated',
-    app_metadata: { provider: 'email' },
-    user_metadata: { registration_role: 'client' },
-    created_at: new Date().toISOString(),
-    email_confirmed_at: new Date().toISOString(),
-  };
-  const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
-  const token = `${encode({ alg: 'HS256', typ: 'JWT' })}.${encode({ sub: actorId, aud: 'authenticated', exp: now + 3600, iat: now })}.fixture`;
-  await page.addInitScript(
-    ({ key, session }) => {
-      localStorage.setItem('frameroom.language', 'vi');
-      localStorage.setItem(key, JSON.stringify(session));
-    },
-    {
-      key: `sb-${new URL(projectUrl!).hostname.split('.')[0]}-auth-token`,
-      session: {
-        access_token: token,
-        refresh_token: 'fixture',
-        token_type: 'bearer',
-        expires_at: now + 3600,
-        expires_in: 3600,
-        user,
-      },
-    },
-  );
-  await page.route(`${projectUrl}/**`, (route) => route.fulfill({ json: user }));
+  await mockSession(page, actorId);
   let members = [owner, ...(actorId === memberId ? [member] : [])];
   const requests: string[] = [];
   await page.route('**/v1/**', async (route) => {
@@ -232,7 +200,7 @@ test('booking agreement edits reuse the existing project title and concept', asy
     providerApproved: true,
     status: 'open',
   };
-  await page.route(`**/v1/bookings/${bookingId}/workspace`, (route) =>
+  await page.route(`**/v1/bookings/${bookingId}/workspace?view=brief`, (route) =>
     route.fulfill({
       json: {
         data: {

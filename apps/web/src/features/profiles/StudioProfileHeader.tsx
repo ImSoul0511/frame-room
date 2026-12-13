@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { Studio, ProviderDetail } from '../../lib/types';
-import { supabase } from '../../lib/api';
+import { profileImageUrl } from '../../lib/api';
 import { useApi } from '../../lib/hooks';
 import { useStrings } from '../../lib/i18n';
 import { Feedback } from '../../components/ui';
@@ -13,11 +13,7 @@ export function StudioProfileHeader({ studio }: { studio: Studio }) {
   const detail = useApi<ProviderDetail>(`/v1/studios/${studio.id}`);
   const [failedCover, setFailedCover] = useState<string>();
   const coverPath = detail.data?.coverPath;
-  const customCover = coverPath?.startsWith('blob:')
-    ? coverPath
-    : coverPath && supabase
-      ? supabase.storage.from('profile-covers').getPublicUrl(coverPath).data.publicUrl
-      : null;
+  const customCover = profileImageUrl('profile-covers', coverPath);
   const cover = customCover && customCover !== failedCover ? customCover : null;
   const editable = studio.role === 'manager';
 

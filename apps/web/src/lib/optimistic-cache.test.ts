@@ -257,6 +257,19 @@ describe('feature projections', () => {
     expect(s.data()).toEqual(original);
   });
 
+  it('preserves automatic tags while editing a photo and rolls back its caption', async () => {
+    const automatic = { id: 'auto', assignmentSource: 'ai' };
+    const initial = {
+      images: [{ id: 'image', caption: 'Cũ', tags: [automatic, { id: 'manual' }] }],
+    };
+    const s = setup('/v1/me/portfolios/p', initial);
+    s.client.setQueryData(['api', 'alice', '/v1/tags'], []);
+    const tx = await s.begin('/v1/portfolio-images/image', { caption: 'Mới', tagIds: [] }, 'PATCH');
+    expect(s.data()).toMatchObject({ images: [{ caption: 'Mới', tags: [automatic] }] });
+    tx.rollback(new Error('failed'));
+    expect(s.data()).toEqual(initial);
+  });
+
   it('uses real tag metadata for image tag edits', async () => {
     const s = setup('/v1/me/portfolios/p', { images: [{ id: 'image', tags: [] }] });
     s.client.setQueryData(['api', 'alice', '/v1/tags'], [{ id: 'tag', name: 'Soft' }]);

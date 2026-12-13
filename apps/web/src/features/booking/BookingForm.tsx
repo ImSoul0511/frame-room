@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import type { z } from 'zod';
+import { z } from 'zod';
+import { useAuth } from '../../lib/auth';
+import { readTabDraft, writeTabDraft } from '../../lib/tab-draft';
 import {
   bookingDeliveryDeadlines,
   bookingDurationMinutes,
@@ -29,11 +31,24 @@ import { useStrings } from '../../lib/i18n';
 import { SHOOT_TIME_ZONE } from './booking-schedule';
 import { shootLocalDateTime, shootTime } from './booking-time';
 
+const bookingDraft = z.object({
+  projectId: z.string(),
+  start: z.string(),
+  quantity: z.number(),
+  note: z.string(),
+  name: z.string(),
+  idea: z.string(),
+  people: z.number(),
+  referencePaths: z.array(z.string()),
+  addOns: z.array(z.string()),
+});
+
 export function BookingForm({
   service,
   project,
   quote,
   initialStart,
+  inquiry,
   onBooked,
   onPendingChange,
 }: {
@@ -56,40 +71,91 @@ export function BookingForm({
   project?: CreativeProject;
   quote?: PrivateQuote;
   initialStart?: string;
+  inquiry?: { start: string; end: string; genre?: string | null };
   onBooked?: (booking: Booking) => void;
   onPendingChange?: (pending: boolean) => void;
 }) {
   const t = useStrings();
 
-  const [projectId, setProject] = useState(project?.id ?? '');
-  const [start, setStart] = useState(initialStart ?? '');
-  const [quantity, setQuantity] = useState(quote?.terms.quantity ?? 1);
+  const { session } = useAuth();
+  const draftKey = JSON.stringify([
+    'booking',
+    session?.user.id,
+    quote?.id ?? service.id,
+    project?.id,
+    initialStart,
+  ]);
+  const [saveFailed, setSaveFailed] = useState(false);
+  const [draft] = useState(() => readTabDraft(draftKey, bookingDraft));
+  const perProject = useRef(
+    new Map<
+      string,
+      { name: string; idea: string; note: string; people: number; referencePaths: string[] }
+    >(),
+  );
+  const [projectId, setProject] = useState(draft?.projectId ?? project?.id ?? '');
+  const [start, setStart] = useState(draft?.start ?? initialStart ?? '');
+  const [quantity, setQuantity] = useState(quote?.terms.quantity ?? draft?.quantity ?? 1);
   const duration = bookingDurationMinutes(service, quantity);
   const startsAt = shootTime(start);
   const endsAt = duration > 0 ? startsAt + duration * 60000 : NaN;
   const end = shootLocalDateTime(endsAt);
-  const [note, setNote] = useState('');
-  const [name, setName] = useState(project?.title ?? '');
-  const [idea, setIdea] = useState(project?.brief?.concept ?? project?.idea ?? '');
+  const [note, setNote] = useState(draft?.note ?? '');
+  const [name, setName] = useState(draft?.name ?? project?.title ?? '');
+  const [idea, setIdea] = useState(draft?.idea ?? project?.brief?.concept ?? project?.idea ?? '');
   const [scope, setScope] = useState({
     genre: service.genre,
-    people: 1,
+    people: draft?.people ?? 1,
     photoCount: service.photoCount,
     retouchedCount: service.retouchedCount,
     revisionLimit: service.revisionLimit ?? 2,
     budget: service.price,
-    referencePaths: project?.referencePaths ?? [],
+    referencePaths: draft?.referencePaths ?? project?.referencePaths ?? [],
   });
-  const [addOns, setAddOns] = useState<string[]>([]);
+  const [addOns, setAddOns] = useState<string[]>(draft?.addOns ?? []);
+  useEffect(() => {
+    const ok = writeTabDraft(draftKey, {
+      projectId,
+      start,
+      quantity,
+      note,
+      name,
+      idea,
+      people: scope.people,
+      referencePaths: scope.referencePaths,
+      addOns,
+    });
+    queueMicrotask(() => setSaveFailed(!ok));
+  }, [draftKey, projectId, start, quantity, note, name, idea, scope, addOns]);
   const [submittedAt, setSubmittedAt] = useState(0);
   const [invalidFields, setInvalidFields] = useState<string[]>([]);
   const errorSummary = useRef<HTMLDivElement>(null);
-  const lastSubmission = useRef<{ key: string; content: string } | null>(null);
+  const submissionKey = `${draftKey}:submission`;
+  const lastSubmission = useRef<{ key: string; content: string } | undefined>(undefined);
   const nav = useNavigate();
   const projects = useApi<CreativeProject[]>('/v1/creative-projects');
   const extras = useApi<{ id: string; name: string; price: number }[]>(
     `/v1/services/${service.id}/add-ons`,
     Boolean(service.id && !quote),
+  );
+  const missingExtras = addOns.filter((id) => !extras.data?.some((e) => e.id === id));
+  const checkingExtras = Boolean(service.id && !quote && !extras.isSuccess);
+  const invalidExtras = checkingExtras || missingExtras.length > 0;
+  const [acceptedMismatch, setAcceptedMismatch] = useState('');
+  const slotChoice = JSON.stringify([
+    service.id,
+    startsAt,
+    endsAt,
+    service.genre,
+    inquiry?.start,
+    inquiry?.end,
+    inquiry?.genre,
+  ]);
+  const mismatched = Boolean(
+    inquiry &&
+    (Date.parse(inquiry.start) !== startsAt ||
+      Date.parse(inquiry.end) !== endsAt ||
+      (inquiry.genre && inquiry.genre !== service.genre)),
   );
   const total =
     service.price * quantity +
@@ -129,15 +195,17 @@ export function BookingForm({
       if (Date.parse(input.scheduledStart) <= Date.now())
         throw new RequestError(422, 'invalid_interval');
       const content = JSON.stringify(input);
-      if (lastSubmission.current?.content !== content)
-        lastSubmission.current = { key: crypto.randomUUID(), content };
-      const booking = await post<Booking>(
-        '/v1/booking-requests',
-        input,
-        lastSubmission.current.key,
-      );
+      const previous =
+        lastSubmission.current ??
+        readTabDraft(submissionKey, z.object({ key: z.string().uuid(), content: z.string() }));
+      const requestKey = previous?.content === content ? previous.key : crypto.randomUUID();
+      lastSubmission.current = { key: requestKey, content };
+      writeTabDraft(submissionKey, lastSubmission.current);
+      const booking = await post<Booking>('/v1/booking-requests', input, requestKey);
+      writeTabDraft(draftKey, undefined);
+      writeTabDraft(submissionKey, undefined);
       if (onBooked) onBooked(booking);
-      else nav(`/projects/${booking.projectId}?tab=booking`);
+      else nav(`/projects/${booking.projectId}?tab=details`);
     } finally {
       onPendingChange?.(false);
     }
@@ -145,7 +213,13 @@ export function BookingForm({
   const startInvalid = !Number.isFinite(startsAt) || startsAt <= submittedAt;
   const durationInvalid = duration > maxBookingDurationMinutes;
   const submit = () => {
-    if (task.isPending || reference.isPending) return;
+    if (
+      task.isPending ||
+      reference.isPending ||
+      invalidExtras ||
+      (mismatched && slotChoice !== acceptedMismatch)
+    )
+      return;
     const time = Date.now();
     setSubmittedAt(time);
     const parsed = initialBookingInputSchema.safeParse({
@@ -213,6 +287,8 @@ export function BookingForm({
   };
   return (
     <Form onSubmit={submit} noValidate>
+      {saveFailed && <p role="alert">{t.site.draftError}</p>}
+      {draft && <small className="muted">{t.site.restored}</small>}
       {invalidFields.length ? (
         <div ref={errorSummary} tabIndex={-1} role="alert" className="notice error">
           {t.errors.invalid_input} {invalidFields.join(', ')}.
@@ -243,7 +319,12 @@ export function BookingForm({
       )}
       <p>
         <strong>
-          {t.workspaceUi.estimate} · {currency(total)}
+          {t.workspaceUi.estimate} ·{' '}
+          {invalidExtras
+            ? extras.isLoading
+              ? t.pending
+              : t.site.unavailableExtras
+            : currency(total)}
         </strong>
       </p>
       <p>
@@ -252,15 +333,24 @@ export function BookingForm({
       </p>
       <Select
         label={t.booking.project}
+        disabled={reference.isPending || task.isPending}
         value={projectId}
         onChange={(id) => {
+          perProject.current.set(projectId, {
+            name,
+            idea,
+            note,
+            people: scope.people,
+            referencePaths: scope.referencePaths,
+          });
           setProject(id);
-          const project = projects.data?.find((entry) => entry.id === id);
-          if (project) {
-            setName(project.title);
-            setIdea(project.idea);
-            set('referencePaths', project.referencePaths);
-          }
+          const target = projects.data?.find((entry) => entry.id === id);
+          const previous = perProject.current.get(id);
+          setName(previous?.name ?? target?.title ?? '');
+          setIdea(previous?.idea ?? target?.brief?.concept ?? target?.idea ?? '');
+          setNote(previous?.note ?? '');
+          set('people', previous?.people ?? 1);
+          set('referencePaths', previous?.referencePaths ?? target?.referencePaths ?? []);
         }}
       >
         <option value="">{t.project.new}</option>
@@ -336,6 +426,35 @@ export function BookingForm({
           ),
       )}
       <p className="muted">UTC+7</p>
+      {mismatched && inquiry && (
+        <p className="notice" role="alert">
+          {t.site.slotMismatch} {dateTime(inquiry.start, undefined, SHOOT_TIME_ZONE)} –{' '}
+          {dateTime(inquiry.end, undefined, SHOOT_TIME_ZONE)}
+        </p>
+      )}
+      {mismatched && (
+        <label className="checkbox-row">
+          <input
+            type="checkbox"
+            checked={acceptedMismatch === slotChoice}
+            onChange={(event) => setAcceptedMismatch(event.target.checked ? slotChoice : '')}
+          />
+          {t.site.confirmMismatch}
+        </label>
+      )}
+      {extras.error && (
+        <Action secondary onClick={() => void extras.refetch()}>
+          {t.retry}
+        </Action>
+      )}
+      {extras.isSuccess && missingExtras.length > 0 && (
+        <Action
+          secondary
+          onClick={() => setAddOns(addOns.filter((id) => !missingExtras.includes(id)))}
+        >
+          {t.site.removeFile}
+        </Action>
+      )}
       <FilePicker
         label={t.project.addReference}
         onFile={(file) => reference.mutate(file)}
@@ -388,7 +507,13 @@ export function BookingForm({
       <Area label={t.workspaceUi.deliveryNote} value={note} onChange={setNote} />
       <Feedback error={task.error ?? reference.error ?? extras.error} />
       {task.isPending && <small role="status">{t.messaging.sending}</small>}
-      <Action type="submit" pending={task.isPending} disabled={reference.isPending}>
+      <Action
+        type="submit"
+        pending={task.isPending}
+        disabled={
+          reference.isPending || invalidExtras || (mismatched && acceptedMismatch !== slotChoice)
+        }
+      >
         {t.booking.request}
       </Action>
     </Form>

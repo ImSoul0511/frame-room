@@ -77,12 +77,13 @@ export const providerListQuerySchema = paginationSchema.extend({
 });
 
 /** Provider card on the Explore page, with the cover URL of its first published portfolio image. */
-export const exploreProviderSchema = providerSchema.extend({
-  coverUrl: z.string().nullable().optional(),
-});
 export const directoryProviderSchema = providerSchema.extend({
   userName: z.string().nullable().optional(),
   avatarPath: z.string().nullable().optional(),
+});
+export const exploreProviderSchema = directoryProviderSchema.extend({
+  coverUrl: z.string().nullish(),
+  coverPath: z.string().nullish(),
 });
 
 export const portfolioStatusSchema = z.enum(['draft', 'published', 'hidden']);
@@ -90,6 +91,8 @@ export const portfolioStatusSchema = z.enum(['draft', 'published', 'hidden']);
 /** Database tag taxonomy, including optional localized metadata. */
 export const tagKindSchema = z.enum(['tone', 'setting', 'mood']);
 export const tagSchema = z.object({
+  assignmentSource: z.string().optional(),
+  aliases: z.array(z.string()).optional(),
   id: idSchema,
   name: z.string(),
   slug: z.string(),
@@ -262,17 +265,33 @@ export const portfolioDetailSchema = z.object({
   images: z.array(portfolioImageSchema),
 });
 
+export const portfolioImageEditSchema = portfolioImageInputSchema
+  .pick({ caption: true, provenance: true, tagIds: true })
+  .partial()
+  .refine((input) => Object.keys(input).length > 0);
+export type PortfolioImageEdit = z.infer<typeof portfolioImageEditSchema>;
+
 export const portfolioImageTagsInputSchema = z.object({
   tagIds: z.array(idSchema).max(20),
 });
 
 export type PortfolioListQuery = z.infer<typeof portfolioListQuerySchema>;
 export const photoListQuerySchema = portfolioListQuerySchema.extend({
+  pagination: z.literal('explicit').optional(),
   photographerId: idSchema.optional(),
   studioId: idSchema.optional(),
   sort: z.enum(['relevance', 'newest', 'oldest', 'name']).optional(),
 });
 export type PhotoListQuery = z.infer<typeof photoListQuerySchema>;
+
+// Probe one more row without moving the next page's starting point.
+export function photoPageWindow({ page, pageSize, pagination }: PhotoListQuery) {
+  return {
+    limit: pageSize + (pagination === 'explicit' ? 1 : 0),
+    offset: (page - 1) * pageSize,
+  };
+}
+
 export type PortfolioInput = z.infer<typeof portfolioInputSchema>;
 export type OwnedPortfolio = z.infer<typeof ownedPortfolioSchema>;
 export type PortfolioImageInput = z.infer<typeof portfolioImageInputSchema>;

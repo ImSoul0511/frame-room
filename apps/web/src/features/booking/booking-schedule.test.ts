@@ -21,7 +21,9 @@ describe('shoot schedule', () => {
       { id: 'earlier-b', status: 'confirmed', scheduledStart: '2030-12-06T08:00:00Z' },
       { id: 'earlier-a', status: 'confirmed', scheduledStart: '2030-12-06T08:00:00Z' },
     ] as Booking[];
-    expect(listedBookings(bookings).map((booking) => booking.id)).toEqual([
+    expect(
+      listedBookings(bookings, Date.parse('2030-12-01T00:00Z')).map((booking) => booking.id),
+    ).toEqual([
       'pending',
       'in-progress',
       'proofing',
@@ -30,6 +32,16 @@ describe('shoot schedule', () => {
       'earlier-a',
       'earlier-b',
       'later',
+    ]);
+    expect(listedBookings(bookings, Date.parse('2030-12-06T05:30Z')).map((b) => b.id)).toEqual([
+      'delivered',
+      'completed',
+      'earlier-a',
+      'earlier-b',
+      'later',
+      'proofing',
+      'in-progress',
+      'pending',
     ]);
     expect(bookings[0].id).toBe('later');
   });

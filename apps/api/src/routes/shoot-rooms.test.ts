@@ -89,6 +89,18 @@ function createTestApp() {
   return app;
 }
 
+it('checks message activity with one authenticated read across direct, team and shoot rooms', async () => {
+  const app = createTestApp();
+  const url = '/v1/me/message-activity';
+  expect((await app.inject({ method: 'GET', url })).statusCode).toBe(401);
+  const value = [{ id: ROOM_ID, latestIncomingMessageId: IMAGE_1_ID }];
+  queue.push({ kind: 'rows', value });
+  const res = await app.inject({ method: 'GET', url, headers: { authorization: 'Bearer client' } });
+  expect(res.json().data).toEqual(value);
+  expect(executedSql).toHaveLength(1);
+  expect(executedSql[0].sql.match(/private\.can_read_conversation_message/g)).toHaveLength(3);
+});
+
 function sampleBooking(status = 'in_progress') {
   return {
     id: BOOKING_ID,
@@ -419,6 +431,84 @@ describe('gallery proofing and selections (106b)', () => {
     );
   });
 
+  const groupUrl = '/v1/bookings/' + BOOKING_ID + '/gallery-groups';
+  const groupInput = {
+    round: 1,
+    action: 'group',
+    images: [
+      { id: IMAGE_1_ID, key: null },
+      { id: IMAGE_2_ID, key: null },
+    ],
+  };
+  const changeGroups = (payload: unknown) =>
+    createTestApp().inject({
+      method: 'PATCH',
+      url: groupUrl,
+      headers: { authorization: 'Bearer provider' },
+      payload: payload as Record<string, unknown>,
+    });
+  function editableGroup(round = 1) {
+    queue.push(
+      { kind: 'one', value: { allowed: true } },
+      { kind: 'one', value: sampleBooking('in_progress') },
+      { kind: 'one', value: { allowed: true } },
+      { kind: 'one', value: { id: GALLERY_ID, round } },
+    );
+  }
+  it('requires distinct images, provider access and the current proof round', async () => {
+    expect(
+      (await changeGroups({ ...groupInput, images: [groupInput.images[0], groupInput.images[0]] }))
+        .statusCode,
+    ).toBe(400);
+    expect((await changeGroups({ ...groupInput, images: [groupInput.images[0]] })).statusCode).toBe(
+      400,
+    );
+    queue.push(
+      { kind: 'one', value: { allowed: true } },
+      { kind: 'one', value: sampleBooking('in_progress') },
+      { kind: 'one', value: { allowed: false } },
+    );
+    expect((await changeGroups(groupInput)).statusCode).toBe(403);
+    editableGroup(2);
+    expect((await changeGroups(groupInput)).statusCode).toBe(409);
+    expect(executedSql.some((row) => row.sql.includes('update gallery_images'))).toBe(false);
+  });
+  it('rejects a running group job and incomplete edits from a stale or foreign group', async () => {
+    editableGroup();
+    queue.push({ kind: 'optional', value: { status: 'running' } });
+    expect((await changeGroups(groupInput)).statusCode).toBe(409);
+    editableGroup();
+    queue.push(
+      { kind: 'optional', value: { status: 'ready' } },
+      { kind: 'rows', value: [{ id: IMAGE_1_ID }] },
+    );
+    expect((await changeGroups(groupInput)).statusCode).toBe(409);
+    expect(executedSql.at(-1)?.sql).toContain('is not distinct from chosen.key');
+  });
+  it.each(['group', 'separate', 'automatic'])(
+    'saves %s only for the submitted images in this gallery',
+    async (action) => {
+      editableGroup();
+      queue.push(
+        { kind: 'optional', value: { status: 'ready' } },
+        { kind: 'rows', value: groupInput.images },
+      );
+      if (action === 'automatic') queue.push({ kind: 'execute' });
+      const result = await changeGroups({ ...groupInput, action });
+      expect(result.statusCode).toBe(200);
+      const update = executedSql.find((row) => row.sql.includes('update gallery_images'));
+      expect(update?.params?.slice(0, 4)).toEqual([
+        GALLERY_ID,
+        1,
+        JSON.stringify(groupInput.images),
+        action,
+      ]);
+      if (action === 'group') expect(update?.params?.[4]).toMatch(/^manual:/);
+      expect(executedSql.some((row) => row.sql.includes('enqueue_gallery_groups'))).toBe(
+        action === 'automatic',
+      );
+    },
+  );
   it('allows initial uploads and blocks proofing uploads outside an open revision round', async () => {
     const app = createTestApp();
 

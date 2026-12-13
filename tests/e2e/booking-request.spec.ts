@@ -183,7 +183,7 @@ test('sending an invitation opens its project with a pending booking', async ({ 
   await page.route(`**/v1/creative-projects/${projectId}`, (route) =>
     route.fulfill({ json: { data: project } }),
   );
-  await page.route(`**/v1/bookings/${bookingId}/workspace`, (route) =>
+  await page.route(`**/v1/bookings/${bookingId}/workspace?view=brief`, (route) =>
     route.fulfill({
       json: {
         data: {
@@ -224,8 +224,12 @@ test('sending an invitation opens its project with a pending booking', async ({ 
   await page.getByLabel(/^Tên dự án/).fill(project.title);
   await page.getByLabel(/^Ý tưởng/).fill('Ánh sáng tự nhiên');
   await page.getByLabel('Bắt đầu', { exact: true }).fill('2040-01-01T10:00');
+  await page.reload();
+  await expect(page.getByLabel(/^Tên dự án/)).toHaveValue(project.title);
+  await expect(page.getByLabel(/^Ý tưởng/)).toHaveValue('Ánh sáng tự nhiên');
+  await expect(page.getByLabel('Bắt đầu', { exact: true })).toHaveValue('2040-01-01T10:00');
   await page.getByRole('button', { name: 'Gửi lời mời đặt lịch' }).click();
-  await expect(page).toHaveURL(`/projects/${projectId}?tab=booking`);
+  await expect(page).toHaveURL(`/projects/${projectId}?tab=details`);
   await expect(page.getByRole('tab', { name: 'Thông tin dự án', exact: true })).toHaveAttribute(
     'aria-selected',
     'true',

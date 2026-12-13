@@ -18,7 +18,7 @@ const PROFILE_SQL = `
         select 1 from studio_members m join studios s on s.id = m.studio_id
         where m.user_id = p.id and m.role = 'manager' and s.deleted_at is null
       ) then 'studio_manager' end,
-      case when exists (select 1 from user_roles where user_id = p.id) then 'system_admin' end
+      (select role from user_roles where user_id = p.id)
     ], null) as roles
   from profiles p
   where p.id = $1`;
