@@ -1,5 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { shootConfirmationWindowMs, type Booking } from '@frameroom/shared';
 import type { Workspace } from '../../lib/types';
 import { patch, post } from '../../lib/api';
@@ -13,12 +14,14 @@ export function BookingControls({
   photoDeliveryOnly = false,
   hidePhotoActions = false,
   uploadsPending = false,
+  sentInvitation = false,
   now,
 }: {
   workspace: Workspace;
   photoDeliveryOnly?: boolean;
   hidePhotoActions?: boolean;
   uploadsPending?: boolean;
+  sentInvitation?: boolean;
   now: number;
 }) {
   const t = useStrings();
@@ -29,7 +32,19 @@ export function BookingControls({
     Boolean(w.images?.length) ||
     w.driveSources?.some((source) => source.round === w.gallery?.round);
   const [reason, setReason] = useState('');
-  const [pendingDecision, setPendingDecision] = useState<'rejected' | 'cancelled' | null>(null);
+  const [params, setParams] = useSearchParams();
+  const [decision, setDecision] = useState<'rejected' | 'cancelled' | null>(null);
+  const pendingDecision =
+    sentInvitation && params.get('invitation') === 'withdraw' ? 'cancelled' : decision;
+  const cancelLabel = sentInvitation ? t.booking.withdrawInvitation : t.booking.cancel;
+  const closeDecision = () => {
+    setDecision(null);
+    if (sentInvitation) {
+      const next = new URLSearchParams(params);
+      next.delete('invitation');
+      setParams(next, { replace: true });
+    }
+  };
   const latest = w.briefs[0];
   const accept = useTask(async () =>
     post(`/v1/bookings/${b.id}/accept`, { version: b.version, briefId: latest.id }),
@@ -45,7 +60,7 @@ export function BookingControls({
     },
     {
       to: 'cancelled',
-      label: t.booking.cancel,
+      label: cancelLabel,
       allowed: beforeShoot && b.status === 'pending' && w.isClient,
     },
     {
@@ -90,6 +105,11 @@ export function BookingControls({
       <div
         className={`row wrap booking-actions${photoDeliveryOnly ? ' booking-actions-photo' : ''}`}
       >
+        {sentInvitation && beforeShoot && (
+          <Action onClick={() => setParams({ invitation: 'edit' }, { replace: true })}>
+            {t.booking.editInvitation}
+          </Action>
+        )}
         {canConfirm && b.studioId ? (
           <AssignmentForm key={latest.id} workspace={w} mode="confirm" />
         ) : canConfirm ? (
@@ -111,7 +131,7 @@ export function BookingControls({
               pending={change.isPending}
               disabled={c.to === 'proofing' && (uploadsPending || !hasPreviews)}
               onClick={() => {
-                if (c.to === 'rejected' || c.to === 'cancelled') setPendingDecision(c.to);
+                if (c.to === 'rejected' || c.to === 'cancelled') setDecision(c.to);
                 else change.mutate(c.to);
               }}
             >
@@ -139,19 +159,15 @@ export function BookingControls({
       </div>
       {pendingDecision && beforeShoot ? (
         <Modal
-          title={pendingDecision === 'rejected' ? t.booking.reject : t.booking.cancel}
+          title={pendingDecision === 'rejected' ? t.booking.reject : cancelLabel}
           pending={change.isPending}
-          onClose={() => setPendingDecision(null)}
+          onClose={closeDecision}
         >
-          <Form
-            onSubmit={() =>
-              change.mutate(pendingDecision, { onSuccess: () => setPendingDecision(null) })
-            }
-          >
+          <Form onSubmit={() => change.mutate(pendingDecision, { onSuccess: closeDecision })}>
             <Area label={t.booking.reason} value={reason} onChange={setReason} />
             <Feedback error={change.error} />
             <Action type="submit" pending={change.isPending} disabled={!reason.trim()}>
-              {t.booking.agree}
+              {sentInvitation ? t.booking.withdrawInvitation : t.booking.agree}
             </Action>
           </Form>
         </Modal>

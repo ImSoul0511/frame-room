@@ -210,6 +210,8 @@ export function BookingDetails({
     (key) => key === 'brief' || (!inProject && (key === 'gallery' ? canProof : showDelivery)),
   );
   const selected = tabs.find((key) => key === tab) ?? 'brief';
+  const sentInvitation = inProject && w.isClient && b.status === 'pending';
+  const note = w.briefs[0]?.content.requirements?.notes ?? b.note;
   const pendingText = b.studioId ? t.booking.waitingForStudio : t.booking.waitingForPhotographer;
   const locale = language === 'vi' ? 'vi-VN' : 'en-GB';
   const formatDate = new Intl.DateTimeFormat(locale, {
@@ -232,6 +234,7 @@ export function BookingDetails({
         </nav>
       ) : null}
       <section className="panel booking-summary">
+        {sentInvitation && <span className="eyebrow">{t.booking.sentInvitations}</span>}
         <header className="booking-section-heading">
           {inProject ? <h2>{b.serviceName}</h2> : <h1>{b.serviceName}</h1>}
           <Status status={b.status} />
@@ -276,9 +279,9 @@ export function BookingDetails({
         w.briefs[0].status !== 'closed' ? (
           <p className="muted">{pendingText}</p>
         ) : null}
-        {b.note ? (
+        {note ? (
           <p className="project-description">
-            <strong>{t.workspaceUi.notes}</strong> {b.note}
+            <strong>{t.workspaceUi.notes}</strong> {note}
           </p>
         ) : null}
         {b.status === 'confirmed' && now >= Date.parse(b.scheduledEnd) ? (
@@ -293,7 +296,13 @@ export function BookingDetails({
             )}
           </p>
         ) : null}
-        <BookingControls key={b.version} workspace={w} now={now} hidePhotoActions />
+        <BookingControls
+          key={b.version}
+          workspace={w}
+          now={now}
+          hidePhotoActions
+          sentInvitation={sentInvitation}
+        />
       </section>
       {!inProject ? photoDeadlines : null}
       {b.status === 'delivered' ? <CompletionStatus booking={b} /> : null}
@@ -320,7 +329,11 @@ export function BookingDetails({
         aria-labelledby={tabs.length > 1 ? `booking-tab-${selected}` : undefined}
       >
         {selected === 'brief' ? (
-          <BriefPanel workspace={w} beforeShoot={now < Date.parse(b.scheduledStart)} />
+          <BriefPanel
+            workspace={w}
+            beforeShoot={now < Date.parse(b.scheduledStart)}
+            sentInvitation={sentInvitation}
+          />
         ) : null}
         {selected === 'gallery' && (w.gallery || w.isProvider) ? (
           <div className="booking-gallery-tab" hidden={selected !== 'gallery'}>
@@ -357,17 +370,27 @@ export function BookingDetails({
     </div>
   );
 }
-function BriefPanel({ workspace: w, beforeShoot }: { workspace: Workspace; beforeShoot: boolean }) {
+function BriefPanel({
+  workspace: w,
+  beforeShoot,
+  sentInvitation,
+}: {
+  workspace: Workspace;
+  beforeShoot: boolean;
+  sentInvitation: boolean;
+}) {
   const t = useStrings();
   const [editing, setEditing] = useState(false);
   const [params, setParams] = useSearchParams();
   const scheduling =
     beforeShoot && params.has('change-time') && ['pending', 'confirmed'].includes(w.booking.status);
+  const editingInvitation = sentInvitation && params.get('invitation') === 'edit';
   const closeEditor = () => {
     setEditing(false);
-    if (scheduling) {
+    if (scheduling || editingInvitation) {
       const next = new URLSearchParams(params);
       next.delete('change-time');
+      next.delete('invitation');
       setParams(next, { replace: true });
     }
   };
@@ -408,7 +431,7 @@ function BriefPanel({ workspace: w, beforeShoot }: { workspace: Workspace; befor
     <section className="panel booking-brief">
       <header className="booking-section-heading">
         <h2>{t.booking.brief}</h2>
-        {editable ? (
+        {editable && !sentInvitation ? (
           <Action secondary onClick={() => setEditing(true)}>
             {t.booking.editBrief}
           </Action>
@@ -460,15 +483,22 @@ function BriefPanel({ workspace: w, beforeShoot }: { workspace: Workspace; befor
           ))}
         </details>
       ) : null}
-      {editable && (editing || scheduling) ? (
+      {editable && (editing || scheduling || editingInvitation) ? (
         <Modal
-          title={scheduling ? t.workspaceUi.proposeShootTime : t.booking.editBrief}
+          title={
+            scheduling
+              ? t.workspaceUi.proposeShootTime
+              : editingInvitation
+                ? t.booking.editInvitation
+                : t.booking.editBrief
+          }
           pending={create.isPending}
           onClose={closeEditor}
         >
           <BriefEditor
             booking={w.booking}
             scheduleOnly={scheduling}
+            editInvitation={editingInvitation}
             references={
               !scheduling && (
                 <BriefReferences

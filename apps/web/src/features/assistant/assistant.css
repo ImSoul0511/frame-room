@@ -231,29 +231,9 @@
 }
 
 .assistant-composer textarea:focus {
+  min-height: 4.5rem;
   outline: 2px solid #455675;
   outline-offset: -1px;
-}
-
-.assistant-send-btn {
-  padding: 0.52rem 0.9rem;
-  border: 0;
-  border-radius: 0.65rem;
-  background: #455675;
-  color: #fff;
-  font-size: 0.84rem;
-  font-weight: 600;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.assistant-send-btn:hover:not(:disabled) {
-  background: #364662;
-}
-
-.assistant-send-btn:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
 }
 
 .chat-guest-signin-bar {

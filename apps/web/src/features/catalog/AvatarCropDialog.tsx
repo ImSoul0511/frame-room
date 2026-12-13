@@ -62,10 +62,11 @@ export function AvatarCropDialog({
     setError('');
     try {
       const canvas = document.createElement('canvas');
-      canvas.width = cover ? 1200 : 512;
-      canvas.height = cover ? 400 : 512;
+      canvas.height = Math.max(1, Math.min(Math.floor(cropHeight), cover ? 682 : 512));
+      canvas.width = canvas.height * ratio;
       const context = canvas.getContext('2d');
       if (!context) throw new Error();
+      context.imageSmoothingQuality = 'high';
       context.drawImage(
         image,
         ((size.width - cropWidth) * (1 - x)) / 2,

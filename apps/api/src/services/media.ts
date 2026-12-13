@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import sharp, { type OutputInfo } from 'sharp';
+import sharp from 'sharp';
 import { v7 as uuidv7 } from 'uuid';
 
 import type { ApiEnv } from '../config/env.js';
@@ -21,6 +21,13 @@ export const uploadBuckets = [
   'deliveries',
 ] as const;
 export type UploadBucket = (typeof uploadBuckets)[number];
+export const portfolioMaxSide = 2560;
+const imageMaxSide = (bucket: string) =>
+  bucket === 'portfolio-images'
+    ? portfolioMaxSide
+    : bucket === 'gallery-previews' || bucket === 'profile-covers'
+      ? 2048
+      : 1280;
 export const defaultUploadInputLimit = 20 * 1024 * 1024;
 const largeImageInputBuckets = new Set<UploadBucket>([
   'portfolio-images',
@@ -63,13 +70,18 @@ export async function encodeWebp(
   maxSide: number,
   quality: number,
   byteLimit: number,
+  xmp?: string,
 ) {
   try {
     const image = sharp(input, { limitInputPixels: 40_000_000 })
       .rotate()
       .resize(maxSide, maxSide, { fit: 'inside', withoutEnlargement: true });
-    for (let q = quality; q >= 45; q -= 10) {
-      const result = await image.clone().webp({ quality: q }).toBuffer({ resolveWithObject: true });
+    if (xmp) image.withXmp(xmp);
+    for (let q = quality; q >= 45; q -= 5) {
+      const result = await image
+        .clone()
+        .webp({ quality: q, smartSubsample: true })
+        .toBuffer({ resolveWithObject: true });
       if (result.data.length <= byteLimit) return result;
     }
     throw new ApiError(400, 'VALIDATION_ERROR', 'image_too_large');
@@ -143,29 +155,47 @@ export function thumbnailCache(limit = 24 * 1024 * 1024, ttl = 300_000) {
   };
 }
 
-export async function portfolioDisplayImage(bytes: Buffer, owner: string, small: boolean) {
-  const side = small ? 320 : 1280;
-  const { data, info } = await sharp(bytes, { limitInputPixels: 40_000_000 })
-    .rotate()
-    .resize(side, side, { fit: 'inside', withoutEnlargement: true })
-    .toColourspace('srgb')
-    .ensureAlpha()
-    .raw()
-    .toBuffer({ resolveWithObject: true });
+function imageCredit(owner: string) {
   const label = (owner && owner !== 'FrameRoom' ? `FrameRoom · ${owner}` : 'FrameRoom').replace(
     /[<>&"']/g,
     (char) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;' })[char]!,
   );
-  const font = Math.max(
-    1,
-    Math.min(info.height / 10, (info.width / (owner.length + 12)) * 1.35, 29),
-  );
-  const mark = Buffer.from(
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${info.width}" height="${info.height}"><text x="97%" y="94%" text-anchor="end" font-family="sans-serif" font-size="${font}" fill="white" stroke="#222" stroke-width="${font / 18}" paint-order="stroke" opacity=".62">${label}</text></svg>`,
-  );
-  return sharp(data, { raw: { width: info.width, height: info.height, channels: 4 } })
-    .composite([{ input: mark }])
-    .webp({ quality: small ? 76 : 86 })
+  return `<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:creator><rdf:Seq><rdf:li>${label}</rdf:li></rdf:Seq></dc:creator></rdf:Description></rdf:RDF></x:xmpmeta>`;
+}
+
+// Reserve space in the XMP packet so identical portfolio files hash identically across
+// accounts. Only the public response gets the current author, without re-encoding pixels.
+const portfolioCredit = imageCredit('FrameRoom') + ' '.repeat(512);
+
+export async function portfolioDisplayImage(bytes: Buffer, owner: string, small: boolean) {
+  const side = small ? 320 : portfolioMaxSide;
+  const image = sharp(bytes, { limitInputPixels: 40_000_000 });
+  const meta = await image.metadata();
+  const credit = imageCredit(owner);
+  if (
+    meta.format === 'webp' &&
+    meta.width <= side &&
+    meta.height <= side &&
+    meta.xmp?.toString() === portfolioCredit &&
+    Buffer.byteLength(credit) <= meta.xmp.length &&
+    !meta.exif &&
+    !meta.iptc &&
+    !meta.orientation &&
+    (meta.pages ?? 1) === 1
+  ) {
+    const offset = bytes.lastIndexOf(meta.xmp);
+    if (offset >= 8 && bytes.toString('ascii', offset - 8, offset - 4) === 'XMP ') {
+      const display = Buffer.from(bytes);
+      display.fill(0x20, offset, offset + meta.xmp.length);
+      display.write(credit, offset, 'utf8');
+      return display;
+    }
+  }
+  return image
+    .rotate()
+    .resize(side, side, { fit: 'inside', withoutEnlargement: true })
+    .withXmp(credit)
+    .webp({ quality: 96, smartSubsample: true })
     .toBuffer();
 }
 export class MediaService {
@@ -345,23 +375,19 @@ export class MediaService {
       await this.put(bucket, path, data, 'image/webp');
       return { storagePath: path, mimeType: 'image/webp', width: info.width, height: info.height };
     }
-    let main: { data: Buffer; info: OutputInfo } = await encodeWebp(input, 1280, 85, 2097152);
-    if (bucket === 'gallery-previews') {
-      const { width, height } = main.info;
-      const label =
-        uploader && /^[a-zA-Z0-9_.-]+$/.test(uploader) ? 'FrameRoom · @' + uploader : 'FrameRoom';
-      const marks = Buffer.from(
-        `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">
-          <text x="50%" y="50%" text-anchor="middle" dominant-baseline="middle"
-            fill="white" stroke="#222" stroke-width="0.8" opacity="0.48"
-            font-family="sans-serif" font-size="${Math.max(1, Math.min(height / 9, width / (label.length * 0.75)))}">${label}</text>
-        </svg>`,
-      );
-      main = await sharp(main.data)
-        .composite([{ input: marks }])
-        .webp({ quality: 85 })
-        .toBuffer({ resolveWithObject: true });
-    }
+    const credit =
+      bucket === 'portfolio-images'
+        ? portfolioCredit
+        : bucket === 'gallery-previews'
+          ? imageCredit(uploader ? '@' + uploader : 'FrameRoom')
+          : undefined;
+    const main = await encodeWebp(
+      input,
+      imageMaxSide(bucket),
+      credit || bucket === 'profile-covers' ? 93 : 85,
+      2097152,
+      credit,
+    );
     requireCondition(main.data.length <= 2097152, 400, 'image_too_large');
     const result = {
       storagePath: path,
@@ -373,10 +399,7 @@ export class MediaService {
       await this.put(bucket, path, main.data, result.mimeType);
       return result;
     }
-    const thumbnail = await sharp(main.data)
-      .resize(320, 320, { fit: 'inside', withoutEnlargement: true })
-      .webp({ quality: 75 })
-      .toBuffer();
+    const { data: thumbnail } = await encodeWebp(input, 320, 88, 2097152, credit);
     requireCondition(thumbnail.length <= 2097152, 400, 'image_too_large');
     if (bucket === 'portfolio-images') await stage?.(path);
     await this.put(bucket, path, main.data, 'image/webp');
@@ -421,7 +444,7 @@ export class MediaService {
       400,
       'invalid_storage_path',
     );
-    const result = await this.inspectUpload(bucket, path, 1280);
+    const result = await this.inspectUpload(bucket, path, imageMaxSide(bucket));
     if (!chatImageBuckets.has(bucket)) await this.inspectUpload(bucket, thumbnailPath(path), 320);
     return result;
   }

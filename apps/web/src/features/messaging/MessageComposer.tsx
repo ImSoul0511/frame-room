@@ -1,6 +1,6 @@
-import { TextArea } from '@astryxdesign/core/TextArea';
 import type { ReactNode } from 'react';
 import { InlineImage } from '../../components/InlineImage';
+import { SendButton } from '../../components/SendButton';
 import { Action, Feedback, FilePicker } from '../../components/ui';
 import { isUnauthorized } from '../../lib/api';
 import { useStrings } from '../../lib/i18n';
@@ -60,17 +60,6 @@ export function MessageComposer({
       }}
     >
       {senderLabel ? <small className="messenger-sender-label">{senderLabel}</small> : null}
-      <TextArea
-        label={t.workspaceUi.messages}
-        isLabelHidden
-        rows={2}
-        value={text}
-        onChange={onTextChange}
-        placeholder={t.messaging.typeMessage}
-        containerClassName="messenger-composer-field"
-        controlClassName="messenger-composer-control"
-      />
-      <small className="messenger-composer-hint">{t.messaging.enterToSend}</small>
       {image || attachment ? (
         <div className="messenger-attachment-ready">
           {image && (
@@ -95,17 +84,42 @@ export function MessageComposer({
           </button>
         </div>
       ) : null}
+      <small className="messenger-composer-hint">{t.messaging.enterToSend}</small>
       <div className="messenger-composer-actions">
         <FilePicker
           label={t.project.addReference}
+          icon={
+            <svg
+              aria-hidden="true"
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.7"
+              strokeLinejoin="round"
+            >
+              <rect x="3" y="3" width="18" height="18" rx="4" />
+              <circle cx="9" cy="9" r="2" />
+              <path d="m4 19 5-5 3 3 5-6 4 4" />
+            </svg>
+          }
           accept="image/jpeg,image/png,image/webp"
           onFile={onFile}
           disabled={isUploading || isSending}
         />
+        <textarea
+          className="messenger-composer-control"
+          aria-label={t.workspaceUi.messages}
+          rows={1}
+          value={text}
+          onChange={(event) => onTextChange(event.target.value)}
+          placeholder={t.messaging.typeMessage}
+        />
         <div className="messenger-send-actions">
           {quickAction}
-          <Action
-            type="submit"
+          <SendButton
+            label={t.booking.send}
             pending={isSending}
             disabled={
               Boolean(failedSend) ||
@@ -113,9 +127,7 @@ export function MessageComposer({
               Boolean(uploadError) ||
               (!text.trim() && !attachment)
             }
-          >
-            {t.booking.send}
-          </Action>
+          />
         </div>
       </div>
       {uploadError && (

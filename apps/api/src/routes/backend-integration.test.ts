@@ -177,6 +177,19 @@ describe('media and project route integration', () => {
     const response = await app().inject({ url: '/v1/creative-projects/' + projectId, headers });
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual({ data: project });
+    const invited = {
+      ...project,
+      bookingId: '33333333-3333-4333-8333-333333333333',
+      sentInvitation: {
+        serviceName: 'Portraits',
+        recipientName: 'Daylight Studio',
+        scheduledStart: '2030-12-01T03:00:00Z',
+      },
+    };
+    vi.spyOn(projects, 'listProjects').mockResolvedValue([invited]);
+    const list = await app().inject({ url: '/v1/creative-projects', headers });
+    expect(list.statusCode).toBe(200);
+    expect(list.json()).toEqual({ data: [invited] });
   });
   it('does not sign private reference URLs after project access is denied', async () => {
     vi.spyOn(projects, 'findProject').mockRejectedValue(

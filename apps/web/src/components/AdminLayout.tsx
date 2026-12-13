@@ -20,6 +20,7 @@ export function AdminLayout() {
             {admin.title}
           </NavLink>
           <NavLink to="/admin/booking-completions">{admin.completions}</NavLink>
+          {canManage && <NavLink to="/admin/accounts">{admin.accounts}</NavLink>}
         </nav>
       </header>
       <Outlet context={{ canManage }} />

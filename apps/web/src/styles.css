@@ -456,27 +456,58 @@ details summary {
   grid-template-columns: minmax(0, 1fr);
   gap: 10px;
   margin: 0;
-  padding: 13px 18px 16px;
+  padding: 10px 16px;
   border-top: 1px solid #e8e9ee;
   background: #fff;
 }
-.messenger-composer-field {
-  width: 100%;
-  min-width: 0;
-}
 .messenger-composer-control {
+  flex: 1;
+  min-width: 0;
+  height: 2.5rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--fr-line);
   border-radius: 13px;
   background: #f7f7fa;
+  font: inherit;
+  line-height: 1.375rem;
+  resize: none;
 }
-.messenger-composer-control textarea {
-  min-height: 58px;
-  max-height: 132px;
-  resize: vertical;
+.messenger-composer-control::placeholder {
+  color: var(--fr-muted);
+}
+.messenger-composer-control:focus {
+  height: clamp(4rem, 12dvh, 7rem);
+  outline: 2px solid var(--fr-accent);
+  outline-offset: -1px;
 }
 .messenger-composer-hint {
-  margin-top: -5px;
-  color: #858b99;
-  font-size: 0.68rem;
+  display: none;
+  color: var(--fr-muted);
+  font-size: 0.75rem;
+}
+@media (hover: hover) and (min-width: 761px) {
+  .app-layout-messages .messenger-composer-hint:has(+ .messenger-composer-actions textarea:focus) {
+    display: block;
+  }
+}
+.message-send-button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 2.5rem;
+  height: 2.5rem;
+  padding: 0;
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  border: 0;
+  border-radius: 50%;
+}
+.message-send-button:hover:enabled {
+  background: color-mix(in srgb, var(--color-accent) 90%, var(--color-on-accent));
+}
+.message-send-button:disabled {
+  color: var(--fr-muted);
+  background: var(--fr-surface);
 }
 .messenger-attachment-ready {
   display: flex;
@@ -497,15 +528,16 @@ details summary {
 }
 .messenger-composer-actions {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  align-items: flex-end;
+  gap: 0.5rem;
 }
 .messenger-composer-actions .file-picker > label {
   display: inline-flex;
-  min-height: 40px;
+  height: 2.5rem;
   align-items: center;
-  padding: 0 12px;
+  justify-content: center;
+  width: 2.5rem;
+  padding: 0;
   border: 1px solid #e2e4eb;
   border-radius: 10px;
   background: #fff;
@@ -1969,9 +2001,6 @@ details summary {
   }
   .messenger-composer {
     padding: 10px 10px 12px;
-  }
-  .messenger-composer-control textarea {
-    min-height: 50px;
   }
   .provider-detail {
     display: flex;

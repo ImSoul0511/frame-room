@@ -109,6 +109,9 @@ const MessagesPage = lazy(() =>
 const ModerationPage = lazy(() =>
   import('./pages/ModerationPage').then((m) => ({ default: m.ModerationPage })),
 );
+const AdminAccountsPage = lazy(() =>
+  import('./pages/AdminAccountsPage').then((m) => ({ default: m.AdminAccountsPage })),
+);
 const BookingCompletionsPage = lazy(() =>
   import('./pages/BookingCompletionsPage').then((m) => ({ default: m.BookingCompletionsPage })),
 );
@@ -260,6 +263,14 @@ export function App() {
                     >
                       <Route index element={<ModerationPage />} />
                       <Route path="booking-completions" element={<BookingCompletionsPage />} />
+                      <Route
+                        path="accounts"
+                        element={
+                          <RequireAuth roles={['system_admin']}>
+                            <AdminAccountsPage />
+                          </RequireAuth>
+                        }
+                      />
                     </Route>
                   </Route>
                   <Route path="/bookings/live" element={<Navigate to="/bookings" replace />} />

@@ -2,17 +2,31 @@ import type { Studio } from '../lib/types';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { projectInputSchema, type CreativeProject } from '@frameroom/shared';
-import { post } from '../lib/api';
+import { dateTime, post } from '../lib/api';
+import { SHOOT_TIME_ZONE } from '../features/booking/booking-schedule';
 import { useApi, useTask } from '../lib/hooks';
 import { useLanguage, useStrings } from '../lib/i18n';
 import { isOptimisticId } from '../lib/optimistic-cache';
-import { Action, Area, Feedback, Field, Form, Modal, QueryState, Select } from '../components/ui';
+import {
+  Action,
+  Area,
+  Feedback,
+  Field,
+  Form,
+  Modal,
+  QueryState,
+  Select,
+  Status,
+} from '../components/ui';
 import '../features/projects/projects-list.css';
 
 export function ProjectsPage() {
   const t = useStrings();
   const { language } = useLanguage();
-  const projects = useApi<CreativeProject[]>('/v1/creative-projects');
+  const projects = useApi<CreativeProject[]>('/v1/creative-projects', true, 30000);
+  const invitations = projects.data?.flatMap(({ id, title, sentInvitation }) =>
+    sentInvitation ? [{ id, title, ...sentInvitation }] : [],
+  );
   const studios = useApi<Studio[]>('/v1/me/studios');
   const managed = (studios.data ?? []).filter((s) => s.role === 'manager');
   const [studioId, setStudioId] = useState('');
@@ -55,6 +69,37 @@ export function ProjectsPage() {
         empty={projects.data?.length === 0}
         emptyMessage={t.project.empty}
       />
+      {invitations?.length ? (
+        <section className="sent-invitations" aria-labelledby="sent-invitations-heading">
+          <h2 id="sent-invitations-heading">{t.booking.sentInvitations}</h2>
+          <ul className="projects-list">
+            {invitations.map(({ id, title, serviceName, recipientName, scheduledStart }) => (
+              <li key={id}>
+                <div>
+                  <Link to={`/projects/${id}`}>
+                    <strong>{title}</strong>
+                  </Link>
+                  <p>{[recipientName, serviceName].filter(Boolean).join(' · ')}</p>
+                  <time dateTime={scheduledStart}>
+                    {dateTime(scheduledStart, language, SHOOT_TIME_ZONE)}
+                  </time>
+                </div>
+                <Status status="pending" />
+                {Date.parse(scheduledStart) > projects.dataUpdatedAt && (
+                  <div className="row wrap">
+                    <Link className="button-link" to={`/projects/${id}?invitation=edit`}>
+                      {t.booking.editInvitation}
+                    </Link>
+                    <Link className="text-button" to={`/projects/${id}?invitation=withdraw`}>
+                      {t.booking.withdrawInvitation}
+                    </Link>
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
       {Boolean(projects.data?.length) && (
         <div className="projects-list">
           <div className="project-list-columns" aria-hidden="true">

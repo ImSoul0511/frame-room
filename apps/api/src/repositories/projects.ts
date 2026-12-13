@@ -3,6 +3,12 @@ import type { Transaction } from './database.js';
 import { ApiError } from '../lib/errors.js';
 
 const projection = `p.*, b.id as booking_id,
+  case when b.client_id=auth.uid() and b.status='pending' then json_build_object(
+    'service_name', b.service_name,
+    'recipient_name', coalesce((select s.name from studios s where s.id=b.studio_id),
+                               (select ph.display_name from photographers ph where ph.id=b.photographer_id)),
+    'scheduled_start', b.scheduled_start
+  ) end as sent_invitation,
   (select s.name from studios s where s.id=p.studio_id) as studio_name,
   (select s.name from studios s where s.id=b.studio_id) as service_studio_name,
   (coalesce(p.owner_id=auth.uid(),false) or private.is_manager(p.studio_id)) as can_manage_project,

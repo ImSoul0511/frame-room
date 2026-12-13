@@ -45,6 +45,17 @@ export function ConversationHistory({
   const previousScroll = useRef<{ height: number; top: number } | null>(null);
   const followLatest = useRef(true);
   const hasPendingMessage = Boolean(pendingMessage);
+  useLayoutEffect(() => {
+    const history = historyRef.current;
+    if (!history) return;
+    // Keep the last message above the composer when the input expands.
+    const observer = new ResizeObserver(() => {
+      if (followLatest.current && !previousScroll.current) history.scrollTop = history.scrollHeight;
+    });
+    observer.observe(history);
+    return () => observer.disconnect();
+  }, []);
+
   const loadEarlier = () => {
     const history = historyRef.current;
     if (history) previousScroll.current = { height: history.scrollHeight, top: history.scrollTop };

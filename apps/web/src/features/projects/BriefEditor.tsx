@@ -22,6 +22,7 @@ export function BriefEditor({
   error,
   booking,
   scheduleOnly = false,
+  editInvitation = false,
   references,
 }: {
   initial: BriefContent;
@@ -30,6 +31,7 @@ export function BriefEditor({
   error?: Error | null;
   booking?: Workspace['booking'];
   scheduleOnly?: boolean;
+  editInvitation?: boolean;
   references?: ReactNode;
 }) {
   const t = useStrings();
@@ -73,7 +75,7 @@ export function BriefEditor({
           />
         </>
       ) : null}
-      {booking && scope && scheduleOnly ? (
+      {booking && scope && (scheduleOnly || editInvitation) ? (
         <div className="two-col">
           <DateField
             label={t.booking.start}
@@ -90,7 +92,8 @@ export function BriefEditor({
           />
           <DateField label={t.booking.end} value={shootLocalDateTime(end)} />
         </div>
-      ) : value.requirements ? (
+      ) : null}
+      {!scheduleOnly && value.requirements ? (
         <ScopeFields
           value={value.requirements}
           booking={Boolean(booking)}
@@ -108,7 +111,11 @@ export function BriefEditor({
       {references}
       <Feedback error={error ?? (invalid ? new Error(t.errors.invalid_input) : null)} />
       <Action type="submit" pending={pending}>
-        {scheduleOnly ? t.workspaceUi.proposeShootTime : t.project.applyPlan}
+        {scheduleOnly
+          ? t.workspaceUi.proposeShootTime
+          : editInvitation
+            ? t.booking.saveInvitation
+            : t.project.applyPlan}
       </Action>
     </Form>
   );

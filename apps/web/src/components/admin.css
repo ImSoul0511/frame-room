@@ -49,3 +49,25 @@
   background: var(--fr-surface);
   box-shadow: inset 3px 0 var(--fr-accent);
 }
+
+.admin-accounts,
+.admin-role-form {
+  display: grid;
+  gap: 1.25rem;
+  grid-template-columns: minmax(0, 1fr);
+}
+.admin-accounts h2,
+.admin-role-form > strong {
+  margin-block: 1rem 0.5rem;
+}
+.admin-accounts .account-lookup {
+  max-width: 32rem;
+}
+.admin-identity {
+  display: grid;
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+.admin-role-form fieldset {
+  min-width: 0;
+}

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Link } from 'react-router-dom';
+import { SendButton } from '../../components/SendButton';
 import { api, RequestError } from '../../lib/api';
 import { useLanguage, useStrings } from '../../lib/i18n';
 import { isTextComposition } from '../../lib/text-composition';
@@ -298,9 +299,7 @@ export function AssistantThread({
           disabled={pending}
           maxLength={1000}
         />
-        <button type="submit" className="assistant-send-btn" disabled={pending || !input.trim()}>
-          {t.helpAssistant.send}
-        </button>
+        <SendButton label={t.helpAssistant.send} pending={pending} disabled={!input.trim()} />
       </form>
     </section>
   );

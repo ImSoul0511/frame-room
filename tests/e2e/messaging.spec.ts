@@ -279,6 +279,32 @@ test('the customer sees the studio as the sender in their personal inbox', async
   await expect(page.getByText('Replying as Daylight Studio')).toHaveCount(0);
 });
 
+test('the single-line composer expands on focus and sends with an icon', async ({ page }) => {
+  const { sentMessages } = await prepare(page);
+  await page.goto('/messages?conversation=direct-thread');
+  const composer = page.locator('.messenger-composer');
+  const input = composer.locator('textarea');
+  const send = composer.getByRole('button', { name: 'Send', exact: true });
+  await expect(send.locator('svg')).toBeVisible();
+  await expect(send).toHaveText('');
+  for (const width of [1280, 375]) {
+    await page.setViewportSize({ width, height: 812 });
+    await expect(input).toBeVisible();
+    const compact = (await composer.boundingBox())!.height;
+    expect(compact).toBeLessThanOrEqual(68);
+    await input.click();
+    await input.fill('Draft to keep');
+    expect((await composer.boundingBox())!.height).toBeGreaterThan(compact + 20);
+    await page.locator('.messenger-history').click();
+    await expect(input).toHaveValue('Draft to keep');
+    expect((await composer.boundingBox())!.height).toBe(compact);
+    expect(await composer.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  }
+  await input.click();
+  await send.click();
+  await expect.poll(() => sentMessages.map((m) => m.text)).toEqual(['Draft to keep']);
+});
+
 test('recipient names, messages and composer actions stay readable in dark mode', async ({
   page,
 }) => {
@@ -696,6 +722,7 @@ test('quick chat loads the whole image inline without a bubble after retrying', 
   const image = message.getByRole('img', { name: 'Image attached' });
   await expect(image).toBeVisible();
   await expect(image).toHaveJSProperty('naturalWidth', 400);
+  expect((await image.boundingBox())!.height).toBeLessThanOrEqual(176);
   await expect(image).toHaveCSS('border-top-left-radius', /^[1-9][\d.]*px$/);
   await expect(message.locator('.messenger-image')).toHaveCSS(
     'background-color',

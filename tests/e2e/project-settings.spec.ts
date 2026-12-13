@@ -1,4 +1,5 @@
 import { mockSession } from './session-fixture';
+import { expectReadableText } from './text-contrast';
 import { expect, test, type Page } from '@playwright/test';
 
 const ownerId = '11111111-1111-4111-8111-111111111111';
@@ -65,6 +66,29 @@ async function prepare(page: Page, actorId = ownerId) {
   await expect(page.getByRole('heading', { name: 'Bộ ảnh Đà Lạt', exact: true })).toBeVisible();
   return requests;
 }
+
+test('studio initials and the two-line footer stay readable in dark mode', async ({ page }) => {
+  await prepare(page);
+  await page.addInitScript(() => localStorage.setItem('frameroom.theme', 'dark'));
+  await page.route('**/v1/me/studios', (route) =>
+    route.fulfill({
+      json: { data: [{ id: projectId, name: 'Test', city: 'Đồng Nai', role: 'manager' }] },
+    }),
+  );
+  await page.goto('/studio');
+  await expectReadableText(page.locator('.studio-monogram'));
+  await expectReadableText(page.locator('.footer-brand'));
+  const tagline = page.locator('.footer-tagline');
+  await expectReadableText(tagline);
+  for (const width of [1280, 375]) {
+    await page.setViewportSize({ width, height: 812 });
+    const brand = (await page.locator('.footer-brand').boundingBox())!;
+    const line = (await tagline.boundingBox())!;
+    expect(line.y).toBeGreaterThanOrEqual(brand.y + brand.height);
+    expect(line.x).toBeCloseTo(brand.x);
+    expect(line.x + line.width).toBeLessThanOrEqual(width);
+  }
+});
 
 test('existing projects show details and manage members without the creative forms', async ({
   page,

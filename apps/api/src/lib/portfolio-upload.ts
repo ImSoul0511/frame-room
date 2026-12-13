@@ -2,6 +2,7 @@ import { createClient } from '@supabase/supabase-js';
 import sharp from 'sharp';
 import { createHash } from 'node:crypto';
 import { photoSignature } from '../services/gallery-groups.js';
+import { portfolioMaxSide } from '../services/media.js';
 
 import type { ApiEnv } from '../config/env.js';
 import { ApiError } from './errors.js';
@@ -59,7 +60,7 @@ export function createPortfolioUploadVerifier(env: ApiEnv): VerifyPortfolioUploa
 
   return async (path) => {
     const [main, thumbnail] = await Promise.allSettled([
-      inspect(path, 1280, 'invalid_image'),
+      inspect(path, portfolioMaxSide, 'invalid_image'),
       inspect(path.replace(/\.webp$/, '_thumb.webp'), 320, 'invalid_thumbnail'),
     ]);
     if (main.status === 'rejected') throw main.reason;

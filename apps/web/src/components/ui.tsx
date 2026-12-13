@@ -387,6 +387,7 @@ export function QueryState({
 }
 export function FilePicker({
   label,
+  icon,
   onFile,
   onFiles,
   disabled = false,
@@ -394,6 +395,7 @@ export function FilePicker({
   accept = 'image/jpeg,image/png,image/webp',
 }: {
   label: string;
+  icon?: ReactNode;
   disabled?: boolean;
   multiple?: boolean;
   accept?: string;
@@ -407,7 +409,10 @@ export function FilePicker({
   const id = useId();
   return (
     <div className="file-picker">
-      <label htmlFor={id}>{label}</label>
+      <label htmlFor={id} title={icon ? label : undefined}>
+        {icon}
+        {icon ? <span className="sr-only">{label}</span> : label}
+      </label>
       <input
         id={id}
         type="file"

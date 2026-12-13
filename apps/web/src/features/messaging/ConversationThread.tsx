@@ -54,6 +54,12 @@ export function ConversationThread({
   const [showActions, setShowActions] = useState(false);
   const [sentBookingId, setSentBookingId] = useState<string>();
   const actionsButton = useRef<HTMLButtonElement>(null);
+  const actionsWereOpen = useRef(false);
+  useEffect(() => {
+    // Restore focus only after React has removed the modal dialog.
+    if (actionsWereOpen.current && !showActions) actionsButton.current?.focus();
+    actionsWereOpen.current = showActions;
+  }, [showActions]);
   const quotePath = `/v1/conversations/${id}/quotes`;
   const quoteRefreshInterval = 10_000;
   const quotes = useApi<PrivateQuote[]>(
@@ -420,10 +426,7 @@ export function ConversationThread({
           conversation={conversation}
           isClient={isClient}
           quotes={quotes}
-          onClose={() => {
-            setShowActions(false);
-            requestAnimationFrame(() => actionsButton.current?.focus());
-          }}
+          onClose={() => setShowActions(false)}
           onRecommend={(text, submissionId) =>
             sendMessage({ text, storagePath: null, submissionId })
           }
@@ -431,7 +434,6 @@ export function ConversationThread({
           onBooked={(booking) => {
             setSentBookingId(booking.id);
             setShowActions(false);
-            requestAnimationFrame(() => actionsButton.current?.focus());
             void quotes.refetch();
             refresh();
           }}

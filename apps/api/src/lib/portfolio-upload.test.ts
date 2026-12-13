@@ -79,8 +79,15 @@ describe('portfolio upload verification', () => {
     });
   });
 
-  it('rejects main images exceeding 1280 pixels', async () => {
-    storage.download.mockResolvedValueOnce(file(await image(1281, 1).webp().toBuffer()));
+  it('accepts a 2560px portfolio image', async () => {
+    storage.download.mockResolvedValueOnce(file(await image(2560, 1440).webp().toBuffer()));
+    await expect(createPortfolioUploadVerifier(env)(path)).resolves.toMatchObject({
+      width: 2560,
+      height: 1440,
+    });
+  });
+  it('rejects main images exceeding 2560 pixels', async () => {
+    storage.download.mockResolvedValueOnce(file(await image(2561, 1).webp().toBuffer()));
     await expect(createPortfolioUploadVerifier(env)(path)).rejects.toMatchObject({
       status: 400,
       reason: 'invalid_image',

@@ -5,6 +5,21 @@ export * from './locale.js';
 export * from './locations.js';
 
 export const adminRoles = ['system_admin', 'admin_viewer'] as const;
+export const adminRoleSchema = z.enum(adminRoles);
+export const adminRoleChangeSchema = z
+  .object({
+    expectedRole: adminRoleSchema.nullable(),
+    role: adminRoleSchema.nullable(),
+  })
+  .strict()
+  .refine(({ expectedRole, role }) => expectedRole !== role);
+export type AdminRoleChange = z.infer<typeof adminRoleChangeSchema>;
+export type AdminAccount = {
+  id: string;
+  displayName: string;
+  userName: string;
+  role: z.infer<typeof adminRoleSchema> | null;
+};
 export const roleSchema = z.enum(['client', 'photographer', 'studio_manager', ...adminRoles]);
 export type Role = z.infer<typeof roleSchema>;
 export const registrationRoleSchema = z.enum(['client', 'photographer']);

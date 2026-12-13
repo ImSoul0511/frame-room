@@ -175,6 +175,136 @@ test('booking requests show uploaded reference images directly in the form', asy
   await expect(preview).toHaveCount(0);
 });
 
+test('sent invitations can be edited and withdrawn only while pending', async ({ page }) => {
+  await prepare(page);
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.addInitScript(() => localStorage.setItem('frameroom.theme', 'dark'));
+  const projectId = '77777777-7777-4777-8777-777777777777';
+  const bookingId = '88888888-8888-4888-8888-888888888888';
+  const project = {
+    id: projectId,
+    ownerId: userId,
+    title: 'Bộ ảnh mùa đông',
+    bookingId,
+    referencePaths: [],
+  };
+  const booking = {
+    id: bookingId,
+    projectId,
+    clientId: userId,
+    serviceName: terms.name,
+    status: 'pending',
+    scheduledStart: '2040-01-01T03:00:00Z',
+    scheduledEnd: '2040-01-01T05:00:00Z',
+    totalPrice: terms.price,
+    version: 1,
+  };
+  let content = {
+    title: project.title,
+    concept: 'Ánh sáng tự nhiên',
+    shotList: [],
+    lighting: [],
+    checklist: [],
+    milestones: [],
+    requirements: {
+      genre: 'portrait',
+      people: 1,
+      photoCount: 20,
+      retouchedCount: 5,
+      revisionLimit: 2,
+      budget: terms.price,
+      notes: '',
+      referencePaths: [],
+      scheduledStart: booking.scheduledStart,
+      scheduledEnd: booking.scheduledEnd,
+    },
+  };
+  await page.route('**/v1/creative-projects', (route) =>
+    route.fulfill({
+      json: {
+        data: [
+          {
+            ...project,
+            sentInvitation:
+              booking.status === 'pending'
+                ? {
+                    serviceName: terms.name,
+                    recipientName: 'Minh',
+                    scheduledStart: booking.scheduledStart,
+                  }
+                : null,
+          },
+        ],
+      },
+    }),
+  );
+  await page.route(`**/v1/creative-projects/${projectId}`, (route) =>
+    route.fulfill({ json: { data: project } }),
+  );
+  await page.route(`**/v1/bookings/${bookingId}/workspace?view=brief`, (route) =>
+    route.fulfill({
+      json: {
+        data: {
+          booking,
+          project,
+          isClient: true,
+          briefs: [{ id: quoteId, version: 1, status: 'open', clientApproved: true, content }],
+          proofing: { quota: 5, revisions: 2 },
+        },
+      },
+    }),
+  );
+  await page.route(`**/v1/bookings/${bookingId}/brief-versions`, (route) => {
+    content = route.request().postDataJSON();
+    booking.scheduledStart = content.requirements.scheduledStart;
+    booking.scheduledEnd = content.requirements.scheduledEnd;
+    booking.version++;
+    return route.fulfill({ json: { data: { id: quoteId, version: 2, content } } });
+  });
+  const decisions: unknown[] = [];
+  await page.route(`**/v1/bookings/${bookingId}/transitions`, (route) => {
+    decisions.push(route.request().postDataJSON());
+    booking.status = 'cancelled';
+    return route.fulfill({ json: { data: booking } });
+  });
+  await page.goto('/projects');
+  const sent = page.getByRole('region', { name: 'Lời mời đã gửi' });
+  await expect(sent).toContainText('Minh');
+  await expect(sent).toContainText(terms.name);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+  await sent.getByRole('link', { name: 'Chỉnh lời mời' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Bắt đầu', { exact: true }).fill('2040-01-01T11:00');
+  await expect(dialog.getByLabel('Kết thúc', { exact: true })).toHaveValue('2040-01-01T13:00');
+  await dialog.getByLabel('Yêu cầu bàn giao').fill('Ảnh màu');
+  await dialog.getByRole('button', { name: 'Cập nhật lời mời' }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(content.requirements).toMatchObject({
+    scheduledStart: '2040-01-01T04:00:00.000Z',
+    notes: 'Ảnh màu',
+    photoCount: 20,
+  });
+  await expect(page.locator('.booking-summary')).toContainText('Ảnh màu');
+  await page.goto('/projects');
+  await sent.getByRole('link', { name: 'Thu hồi lời mời' }).click();
+  await expect(dialog).toBeVisible();
+  expect(decisions).toHaveLength(0);
+  await dialog.getByLabel('Lý do').fill('Đổi kế hoạch');
+  await dialog.getByRole('button', { name: 'Thu hồi lời mời' }).click();
+  await expect
+    .poll(() => decisions)
+    .toEqual([{ to: 'cancelled', version: 2, reason: 'Đổi kế hoạch' }]);
+  await expect(page.locator('.booking-summary .status-cancelled')).toBeVisible();
+  await page.goto('/projects');
+  await expect(page.locator('.project-list-link')).toContainText(project.title);
+  await expect(sent).toHaveCount(0);
+  booking.status = 'confirmed';
+  await page.goto(`/projects/${projectId}?invitation=withdraw`);
+  await expect(page.locator('.booking-summary .status-confirmed')).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Thu hồi lời mời' })).toHaveCount(0);
+});
+
 test('sending an invitation opens its project with a pending booking', async ({ page }) => {
   await prepare(page);
   const projectId = '77777777-7777-4777-8777-777777777777';

@@ -19,6 +19,11 @@ import * as room from '../services/collaboration.js';
 import * as conversations from '../services/conversations.js';
 import * as moderation from '../services/moderation.js';
 import {
+  changeAdminRole,
+  findAdminCandidates,
+  listAdminAccounts,
+} from '../services/admin-accounts.js';
+import {
   access,
   admin,
   booking,
@@ -929,6 +934,17 @@ function registerBusiness(app: FastifyInstance, deps: ApiDependencies) {
   );
   route('POST', '/v1/reports', schemas.reportInputSchema, (c, tx, i) =>
     moderation.reportContent(tx, c.userId, i),
+  );
+  route('GET', '/v1/admin/accounts', empty, (_c, tx) => listAdminAccounts(tx));
+  route(
+    'POST',
+    '/v1/admin/account-candidates',
+    z.object({ term: z.string().trim().min(2).max(schemas.maxEmailLength) }),
+    (_c, tx, input) => findAdminCandidates(tx, input.term),
+    { status: 200 },
+  );
+  route('PATCH', '/v1/admin/accounts/:id', schemas.adminRoleChangeSchema, (c, tx, input) =>
+    changeAdminRole(tx, c.userId, c.params.id, input),
   );
   route('GET', '/v1/admin/reports', empty, async (_c, tx) => {
     await requireAdminRead(tx);

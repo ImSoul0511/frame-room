@@ -323,6 +323,13 @@ export const projectSchema = projectInputSchema.extend({
   studioId: idSchema.nullish(),
   studioName: z.string().nullish(),
   serviceStudioName: z.string().nullish(),
+  sentInvitation: z
+    .object({
+      serviceName: z.string(),
+      recipientName: z.string().nullable(),
+      scheduledStart: z.string(),
+    })
+    .nullish(),
   canManageProject: z.boolean().optional(),
   groupId: idSchema.nullish(),
   bookingId: idSchema.nullable(),

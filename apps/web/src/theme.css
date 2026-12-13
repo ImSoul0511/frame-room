@@ -69,7 +69,7 @@
 }
 
 /* Crisp light typography, brand, navigation, and hero contrast */
-:root[data-theme='dark'] .brand {
+:root[data-theme='dark'] :is(.brand, .footer-brand, .back-top-icon) {
   color: #f2f5ff;
 }
 
@@ -163,7 +163,7 @@
   border-color: var(--fr-line);
 }
 
-:root[data-theme='dark'] .chip:hover {
+:root[data-theme='dark'] :is(.chip:hover, .chip.selected) {
   color: #ffffff;
 }
 
@@ -199,6 +199,7 @@
     .role-option,
     .calendar-panel,
     .people-search-card,
+    .auth-story,
     .moodboard-photo,
     .moodboard figure,
     .image-check,
@@ -222,17 +223,18 @@
   border-color: var(--fr-line);
 }
 
-:root[data-theme='dark'] :is(.avatar, .directory-monogram, .role-option.selected) {
+:root[data-theme='dark'] :is(.user-avatar, .studio-monogram, .role-option.selected) {
   background: var(--fr-lavender);
   color: var(--fr-ink);
   border-color: var(--fr-accent);
 }
 
-:root[data-theme='dark'] .role-option span {
+:root[data-theme='dark']
+  :is(.role-option span, .settings-avatar-card-username, .portfolio-summary > span:last-child) {
   color: var(--fr-muted);
 }
 
-:root[data-theme='dark'] .service-price {
+:root[data-theme='dark'] :is(.service-price, .settings-avatar-card-name, .people-search-card-link) {
   color: var(--color-text-accent);
 }
 
@@ -242,6 +244,7 @@
 }
 
 :root[data-theme='dark'] .people-search-card:hover,
+:root[data-theme='dark'] .photographer-search-link:focus-visible,
 :root[data-theme='dark'] .account-quick-links a:hover,
 :root[data-theme='dark'] .chip:hover,
 :root[data-theme='dark'] .photo-edit-pencil:hover,

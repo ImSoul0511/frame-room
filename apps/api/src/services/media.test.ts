@@ -45,7 +45,7 @@ describe('media boundary', () => {
     expect(result.get(paths[0])).toEqual({ url: 'signed/' + paths[0], thumbnailUrl: undefined });
     expect(result.get(paths[100])?.thumbnailUrl).toBe('signed/' + thumbnailPath(paths[100]));
   });
-  it('embeds the credited author in the pixels of both public WebP sizes', async () => {
+  it('keeps author credits in XMP without changing visible pixels in either size', async () => {
     const source = await sharp({
       create: { width: 720, height: 480, channels: 3, background: '#ddd' },
     })
@@ -57,7 +57,39 @@ describe('media boundary', () => {
       expect(await sharp(a).metadata()).toMatchObject({ format: 'webp', width: small ? 320 : 720 });
       const first = await sharp(a).raw().toBuffer();
       const second = await sharp(b).raw().toBuffer();
-      expect(first.equals(second)).toBe(false);
+      expect(first.equals(second)).toBe(true);
+      expect((await sharp(a).metadata()).xmp?.toString()).toContain('Đỗ Mai &amp; Co.');
+      expect((await sharp(b).metadata()).xmp?.toString()).toContain('FrameRoom · Minh');
+    }
+  });
+
+  it.each([
+    ['portfolio-images', 2560],
+    ['gallery-previews', 2048],
+  ] as const)('retains detail and invisible credits for new %s', async (bucket, side) => {
+    const input = await sharp({
+      create: { width: 3000, height: 1500, channels: 3, background: 'white' },
+    })
+      .png()
+      .toBuffer();
+    const put = vi.spyOn(media, 'put').mockResolvedValue();
+    const result = await media.upload(bucket, 'scope', input, 'image/png', undefined, 'minh');
+    expect(result.width).toBe(side);
+    for (const [, , bytes] of put.mock.calls) {
+      const metadata = await sharp(bytes).metadata();
+      expect((await sharp(bytes).stats()).channels[0].min).toBeGreaterThan(250);
+      if (bucket === 'portfolio-images') {
+        const original = Buffer.from(bytes);
+        const display = await portfolioDisplayImage(bytes, '@minh', metadata.width === 320);
+        expect(bytes.equals(original)).toBe(true);
+        expect(metadata.xmp?.toString()).not.toContain('@minh');
+        expect((await sharp(display).metadata()).xmp?.toString()).toContain('FrameRoom · @minh');
+        const offset = bytes.lastIndexOf(metadata.xmp!);
+        expect(display.length).toBe(bytes.length);
+        expect(display.subarray(0, offset).equals(bytes.subarray(0, offset))).toBe(true);
+      } else {
+        expect(metadata.xmp?.toString()).toContain('FrameRoom · @minh');
+      }
     }
   });
 

@@ -17,19 +17,42 @@ export interface DiscoveryPhoto {
 
 type GridPhoto = Omit<DiscoveryPhoto, 'tags'>;
 
-function PhotoGridImage({ photo, label }: { photo: GridPhoto; label: string }) {
+function PhotoGridImage({
+  photo,
+  label,
+  width,
+}: {
+  photo: GridPhoto;
+  label: string;
+  width: number;
+}) {
   const t = useStrings();
   const [failedSource, setFailedSource] = useState<string>();
-  const source = photo.thumbnailUrl && !failedSource ? photo.thumbnailUrl : photo.url;
-  return source && failedSource !== photo.url ? (
+  const thumb = photo.thumbnailUrl;
+  const source = failedSource === photo.url ? thumb : photo.url;
+  // Thumbnails fit inside a 320px square. Portraits have fewer than 320 horizontal pixels.
+  const thumbWidth =
+    photo.width && photo.height
+      ? Math.max(1, Math.round((320 * photo.width) / Math.max(photo.width, photo.height)))
+      : 0;
+  const responsive =
+    thumb && photo.url && !failedSource && thumbWidth && photo.width && photo.width > thumbWidth;
+  if (!width) return null;
+  return source && source !== failedSource && failedSource !== 'unavailable' ? (
     <img
       src={source}
+      srcSet={responsive ? `${thumb} ${thumbWidth}w, ${photo.url} ${photo.width}w` : undefined}
+      sizes={responsive ? `${Math.ceil(width)}px` : undefined}
       alt={label}
       loading="lazy"
       decoding="async"
       width={photo.width || undefined}
       height={photo.height || undefined}
-      onError={() => setFailedSource(source)}
+      onError={(event) => {
+        const current = event.currentTarget.currentSrc;
+        const failedThumb = thumb && current === new URL(thumb, document.baseURI).href;
+        setFailedSource(failedSource ? 'unavailable' : failedThumb ? thumb : photo.url);
+      }}
     />
   ) : (
     <span className="image-unavailable">{t.discovery.noImage}</span>
@@ -115,6 +138,7 @@ export function PhotoDiscoveryGrid({
             key={`${photo.url}:${photo.thumbnailUrl ?? ''}`}
             photo={photo}
             label={label}
+            width={columnWidth}
           />
         );
         return onOpenPhoto ? (

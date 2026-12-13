@@ -109,6 +109,8 @@ describe('read-only administration', () => {
       ['POST', `review-reassessments/${TARGET_ID}/decisions`, { approve: true, reason: 'Updated' }],
       ['PATCH', `reports/${REPORT_ID}`, { status: 'resolved' }],
       ['POST', 'moderation', { targetType: 'review', targetId: TARGET_ID, isHidden: true }],
+      ['PATCH', `accounts/${TARGET_ID}`, { expectedRole: null, role: 'system_admin' }],
+      ['POST', 'account-candidates', { term: 'minh' }],
       [
         'PATCH',
         `bookings/${TARGET_ID}/completion-hold`,
@@ -120,6 +122,74 @@ describe('read-only administration', () => {
       const res = await app.inject({ method, url: '/v1/admin/' + path, headers, payload });
       expect(res.statusCode).toBe(403);
       expect(executedSql.slice(start)).toEqual([{ sql: 'select private.is_admin() as allowed' }]);
+    }
+  });
+});
+
+describe('admin accounts', () => {
+  const headers = { authorization: 'Bearer admin' };
+  const url = '/v1/admin/accounts/';
+  const granted = { kind: 'one', value: { allowed: true } } as const;
+  const lock = { kind: 'execute' } as const;
+  it('keeps the admin list private and disallows self changes', async () => {
+    const app = createTestApp();
+    queue.push({ kind: 'one', value: { allowed: false } }, granted);
+    expect(
+      (await app.inject({ url: '/v1/admin/accounts', headers: { authorization: 'Bearer viewer' } }))
+        .statusCode,
+    ).toBe(403);
+    expect(
+      (
+        await app.inject({
+          method: 'PATCH',
+          url: url + ADMIN_ID,
+          headers,
+          payload: { expectedRole: 'system_admin', role: null },
+        })
+      ).statusCode,
+    ).toBe(403);
+    expect(executedSql).toHaveLength(2);
+  });
+  it('rejects invalid, stale and concurrent changes', async () => {
+    const app = createTestApp();
+    const update = (role: string) =>
+      app.inject({
+        method: 'PATCH',
+        url: url + TARGET_ID,
+        headers,
+        payload: { expectedRole: null, role },
+      });
+    expect((await update('photographer')).statusCode).toBe(400);
+    queue.push(granted, lock, granted, { kind: 'optional', value: { role: 'admin_viewer' } });
+    expect((await update('system_admin')).statusCode).toBe(409);
+    queue.push(granted, lock, { kind: 'one', value: { allowed: false } });
+    expect((await update('system_admin')).statusCode).toBe(403);
+    expect(executedSql.some(({ sql }) => /^(insert|update|delete)/.test(sql))).toBe(false);
+  });
+  it('grants, changes and revokes only the selected account role', async () => {
+    const app = createTestApp();
+    for (const [expectedRole, role, operation] of [
+      [null, 'admin_viewer', 'insert'],
+      ['admin_viewer', 'system_admin', 'update'],
+      ['system_admin', null, 'delete'],
+    ] as const) {
+      queue.push(
+        granted,
+        lock,
+        granted,
+        { kind: 'optional', value: { id: TARGET_ID, role: expectedRole } },
+        { kind: 'execute' },
+      );
+      const result = await app.inject({
+        method: 'PATCH',
+        url: url + TARGET_ID,
+        headers,
+        payload: { expectedRole, role },
+      });
+      expect(result.statusCode).toBe(200);
+      expect(result.json().data).toEqual({ id: TARGET_ID, role });
+      expect(executedSql.at(-1)?.sql.startsWith(operation)).toBe(true);
+      expect(executedSql.at(-1)?.params).toEqual(role ? [TARGET_ID, role] : [TARGET_ID]);
     }
   });
 });
