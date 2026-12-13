@@ -250,6 +250,17 @@ test('clients select previews and providers can add a Drive folder or upload the
   await expect(page.getByText(/2\/2/)).toBeVisible();
   await page.getByLabel(/Show one photo per group/).check();
   await expect(page.getByText('2 selected in group')).toBeVisible();
+  await group.locator('.photo-expand').click();
+  const viewer = page.locator('.photo-viewer');
+  await expect(viewer).toContainText('Group 1');
+  await page.keyboard.press('ArrowRight');
+  await expect(viewer.locator('img')).toHaveAttribute('alt', 'Frame 6');
+  await page.keyboard.press('ArrowRight');
+  await expect(viewer.locator('img')).toHaveAttribute('alt', 'Frame 5');
+  await viewer.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.getByRole('button', { name: 'Group 1 · 2' }).click();
+  await expect(page.locator('.proofing-gallery-grid figure')).toHaveCount(2);
+  await expect(individual).toHaveCount(0);
   await page.getByRole('button', { name: 'Continue to mark photos' }).click();
   await expect(page.getByRole('button', { name: /^(Select photo|Remove selection):/ })).toHaveCount(
     0,
@@ -305,6 +316,9 @@ test('clients select previews and providers can add a Drive folder or upload the
   );
   await expect(page.getByRole('button', { name: 'Submit photos and feedback' })).toBeEnabled();
   const photoNav = page.getByRole('navigation', { name: 'Mark selected photos' });
+  await photoNav.getByRole('button', { name: '2. Frame 6' }).click();
+  await expect(page.getByRole('img', { name: 'Frame 6' })).toBeVisible();
+  await photoNav.getByRole('button', { name: '1. Frame 5' }).click();
   await photoNav.getByRole('button', { name: 'Next photo' }).click();
   await expect(page.getByRole('img', { name: 'Frame 6' })).toBeVisible();
   await expect(page.getByRole('img', { name: 'Frame 5' })).toHaveCount(0);

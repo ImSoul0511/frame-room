@@ -20,7 +20,7 @@ vi.mock('@supabase/supabase-js', () => ({
     },
   }),
 }));
-import { api, patch, RequestError } from './api';
+import { api, patch, RequestError, upload } from './api';
 import { optimisticCache, queryClient } from './query-client';
 import { languageStore } from './locale-store';
 afterEach(() => {
@@ -166,5 +166,36 @@ describe('localized API boundary', () => {
       ),
     ).toBe('vi');
     expect(error.message).toMatch(/nhiếp ảnh gia/i);
+  });
+});
+
+describe('gallery preview uploads', () => {
+  const photo = new File(['fixture'], 'preview.jpg', { type: 'image/jpeg' });
+
+  it('retries a temporary 503 with the same file and deadline', async () => {
+    const fetch = vi
+      .fn<(_url: string, _init: RequestInit) => Promise<Response>>()
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(Response.json({ data: { storagePath: 'preview.webp' } }));
+    vi.stubGlobal('fetch', fetch);
+
+    await expect(upload(photo, 'gallery-previews', 'booking')).resolves.toEqual({
+      storagePath: 'preview.webp',
+    });
+    expect(fetch).toHaveBeenCalledTimes(2);
+    const [[firstPath, firstRequest], [secondPath, secondRequest]] = fetch.mock.calls;
+    expect(secondPath).toBe(firstPath);
+    expect(secondRequest.body).toBe(firstRequest.body);
+    expect(secondRequest.signal).toBe(firstRequest.signal);
+  });
+
+  it('keeps an upload size rejection without retrying', async () => {
+    const fetch = vi.fn().mockResolvedValue(Response.json({}, { status: 413 }));
+    vi.stubGlobal('fetch', fetch);
+
+    await expect(upload(photo, 'gallery-previews', 'booking')).rejects.toMatchObject({
+      status: 413,
+    });
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 });

@@ -20,7 +20,7 @@ export function previewGroups(photos: Image[]) {
   return groups;
 }
 
-export function PreviewThumbnail({ photo }: { photo: Image }) {
+export function PreviewThumbnail({ photo, decorative }: { photo: Image; decorative?: boolean }) {
   const t = useStrings();
   const [failed, setFailed] = useState<string>();
   const src =
@@ -32,7 +32,7 @@ export function PreviewThumbnail({ photo }: { photo: Image }) {
   ) : (
     <img
       src={src}
-      alt={photo.caption || t.booking.gallery}
+      alt={decorative ? '' : photo.caption || t.booking.gallery}
       loading="lazy"
       onError={() => setFailed(src)}
     />

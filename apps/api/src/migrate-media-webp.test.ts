@@ -47,16 +47,22 @@ it('keeps legacy keys, recovers a failed delivery metadata write, and skips conv
     }),
   } as unknown as SupabaseClient;
 
+  expect(await migrateMedia(client, true)).toMatchObject({ conversions: 0, deliveryMetadata: 0 });
+  expect(store.update).not.toHaveBeenCalled();
+  expect((await sharp(bytes).metadata()).format).toBe('jpeg');
+  // An earlier migration wrote WebP bytes under a JPEG key but failed to repair the row.
+  bytes = await sharp(bytes).webp().toBuffer();
+  mime = 'image/webp';
   expect(await migrateMedia(client, false)).toMatchObject({
     checked: 1,
-    conversions: 1,
+    conversions: 0,
     deliveryMetadata: 1,
   });
   expect(store.download).not.toHaveBeenCalled();
   expect(update).not.toHaveBeenCalled();
   const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
   try {
-    expect(await migrateMedia(client, true)).toMatchObject({ conversions: 1, failed: 1 });
+    expect(await migrateMedia(client, true)).toMatchObject({ conversions: 0, failed: 1 });
   } finally {
     stderr.mockRestore();
   }
@@ -69,5 +75,5 @@ it('keeps legacy keys, recovers a failed delivery metadata write, and skips conv
   });
   expect(delivery).toMatchObject({ mime_type: 'image/webp', file_name: 'final.webp' });
   expect(await migrateMedia(client, true)).toMatchObject({ conversions: 0, deliveryMetadata: 0 });
-  expect(store.update).toHaveBeenCalledTimes(1);
+  expect(store.update).not.toHaveBeenCalled();
 });

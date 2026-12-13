@@ -21,7 +21,9 @@ import {
 import type { Transaction } from '../repositories/database.js';
 import { booking, manageProvider, project } from './access.js';
 import { requireCondition } from '../lib/errors.js';
-import { proofingTerms } from './collaboration.js';
+import { isRetouch, proofingTerms } from './collaboration.js';
+import { bookingEvent } from './booking-event.js';
+import { portfolioSamples } from './portfolio-samples.js';
 import { postBookingInvitation } from './conversations.js';
 
 type BookingScope = Pick<Service, 'genre' | 'photoCount' | 'retouchedCount' | 'revisionLimit'>;
@@ -285,25 +287,6 @@ export async function reschedule(
     input.scheduledEnd,
     input.assignedPhotographerId ?? null,
     input.resourceIds ?? (await reservedResources(tx, id)),
-  ]);
-}
-
-async function bookingEvent(
-  tx: Transaction,
-  bookingId: string,
-  userId: string,
-  event: string,
-  details: Record<string, unknown>,
-  notification = 'bookingUpdated',
-) {
-  await tx.execute(
-    'insert into private.booking_events(booking_id,actor_id,event,details) values($1,$2,$3,$4)',
-    [bookingId, userId, event, JSON.stringify(details)],
-  );
-  await tx.execute('select private.notify_booking_parties($1,$2,$3)', [
-    bookingId,
-    notification,
-    userId,
   ]);
 }
 
@@ -955,10 +938,11 @@ export async function workspace(tx: Transaction, id: string, userId: string, bri
     status: string;
     round: number;
     revisionRequestedAt: string | null;
-  }>("select * from galleries where booking_id=$1 and (status<>'draft' or $2)", [
+  }>("select * from galleries where booking_id=$1 and (status<>'draft' or round>1 or $2)", [
     id,
     isProvider.value,
   ]);
+  const hiddenRound = gallery?.status === 'draft' && !isProvider.value ? gallery.round : null;
   return {
     booking: b,
     studioName: b.studioId
@@ -1009,13 +993,14 @@ export async function workspace(tx: Transaction, id: string, userId: string, bri
     gallery: gallery
       ? {
           ...gallery,
-          groupingStatus:
-            (
-              await tx.optional<{ status: string }>(
-                'select status from private.gallery_group_jobs where gallery_id=$1 and proof_round=$2',
-                [gallery.id, gallery.round],
-              )
-            )?.status ?? null,
+          groupingStatus: hiddenRound
+            ? null
+            : ((
+                await tx.optional<{ status: string }>(
+                  'select status from private.gallery_group_jobs where gallery_id=$1 and proof_round=$2',
+                  [gallery.id, gallery.round],
+                )
+              )?.status ?? null),
         }
       : null,
     proofing: proofingTerms(b),
@@ -1029,12 +1014,12 @@ export async function workspace(tx: Transaction, id: string, userId: string, bri
     driveSources:
       !briefOnly && gallery
         ? await tx.rows(
-            'select id,round,url,label,selected_names from gallery_drive_sources where gallery_id=$1 order by round,id',
-            [gallery.id],
+            'select id,round,url,label,selected_names from gallery_drive_sources where gallery_id=$1 and round is distinct from $2::int order by round,id',
+            [gallery.id, hiddenRound],
           )
         : [],
     photoFeedback:
-      !briefOnly && gallery && gallery.status !== 'draft'
+      !briefOnly && gallery && (gallery.status !== 'draft' || gallery.round > 1)
         ? await tx.rows(
             `select f.* from photo_feedback f join gallery_images i on i.id=f.image_id
            where i.gallery_id=$1 and ($2 or f.author_id=$3 or f.round<$4 or $5<>'open_for_selection')
@@ -1048,17 +1033,29 @@ export async function workspace(tx: Transaction, id: string, userId: string, bri
             `select i.*, case when j.status='ready' or i.similarity_group_key like 'manual:%' then i.similarity_group_key end as similarity_group_key
            from gallery_images i
            left join private.gallery_group_jobs j on j.gallery_id=i.gallery_id and j.proof_round=i.proof_round
-           where i.gallery_id=$1 order by i.proof_round desc,i.created_at,i.id`,
-            [gallery.id],
+           where i.gallery_id=$1 and i.proof_round is distinct from $3::int and ($2::boolean=false or i.proof_round>1 or exists (
+             select 1 from gallery_selections s where s.gallery_id=i.gallery_id and s.round=1 and s.image_id=i.id
+           )) order by i.proof_round desc,i.created_at,i.id`,
+            [
+              gallery.id,
+              isRetouch(b) &&
+                (gallery.round > 1 ||
+                  ['selection_submitted', 'finalized'].includes(gallery.status)),
+              hiddenRound,
+            ],
           )
         : [],
     selections:
       !briefOnly && gallery
         ? await tx.rows('select * from gallery_selections where gallery_id=$1 and round=$2', [
             gallery.id,
-            gallery.round,
+            isRetouch(b) ? 1 : gallery.round,
           ])
         : [],
+    portfolioSamples:
+      !briefOnly && b.status === 'completed'
+        ? await portfolioSamples(tx, b, userId, isProvider.value)
+        : null,
     deliveries:
       !briefOnly && (isProvider.value || ['delivered', 'completed'].includes(b.status))
         ? await tx.rows(

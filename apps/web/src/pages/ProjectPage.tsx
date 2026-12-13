@@ -6,6 +6,7 @@ import { useApi, useTask } from '../lib/hooks';
 import { useStrings } from '../lib/i18n';
 import { useAuth } from '../lib/auth';
 import { Action, Feedback, Modal, PageHeading, QueryState } from '../components/ui';
+import { projectRole } from '../features/projects/project-list';
 import { ProjectMembers } from '../features/projects/ProjectMembers';
 import { projectMessagesUrl } from '../features/messaging/inbox-data';
 import { BookingDetails } from './BookingsPage';
@@ -38,7 +39,8 @@ export function ProjectPage() {
       <PageHeading
         title={p.title}
         subtitle={[
-          `${t.workspaceUi.projectOwner} · ${p.studioName ?? (p.studioId ? t.nav.studio : t.messaging.personal)}`,
+          t.workspaceUi.yourRole.replace('{role}', projectRole(t, p, session?.user.id)),
+          p.studioName,
           p.serviceStudioName && `${t.workspaceUi.fulfilledBy} · ${p.serviceStudioName}`,
         ]
           .filter(Boolean)

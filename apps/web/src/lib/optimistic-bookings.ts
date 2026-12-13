@@ -148,7 +148,22 @@ export function bookingUpdate(m: Mutation): CacheUpdate | null {
         selections: (body.imageIds as string[]).length
           ? (body.imageIds as string[]).map((imageId) => ({ imageId }))
           : value.selections,
-        gallery: { ...gallery, status: 'selection_submitted', ...entity(result) },
+        gallery: {
+          ...gallery,
+          status: 'selection_submitted',
+          approvedRound: body.approve ? gallery.round : null,
+          ...entity(result),
+        },
+        photoFeedback: [
+          ...(Array.isArray(value.photoFeedback) ? value.photoFeedback : []),
+          ...(Array.isArray(body.feedback)
+            ? body.feedback.map((note, index) => ({
+                ...note,
+                id: m.id + '-' + index,
+                round: gallery.round,
+              }))
+            : []),
+        ],
         roundNotes: body.albumNote
           ? [
               ...((value.roundNotes as unknown[] | undefined) ?? []).filter(
@@ -173,7 +188,7 @@ export function bookingUpdate(m: Mutation): CacheUpdate | null {
         ...value,
         gallery: {
           ...gallery,
-          status: 'open_for_selection',
+          status: entity(value.proofing).mode ? 'draft' : 'open_for_selection',
           round: initialRound + 1,
           approvedRound: null,
           revisionRequestedAt: null,
@@ -194,7 +209,11 @@ export function bookingUpdate(m: Mutation): CacheUpdate | null {
       return {
         ...value,
         deliveries: upsert(
-          value.deliveries,
+          body.originalImageId
+            ? mapItems(value.deliveries, (file) =>
+                file.originalImageId === body.originalImageId ? null : file,
+              )
+            : value.deliveries,
           created(m, { url: '', sizeBytes: body.size }, result),
           m.id,
         ),

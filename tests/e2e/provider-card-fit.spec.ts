@@ -63,6 +63,44 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
+for (const width of [375, 1280]) {
+  test(`Explore prioritizes the first cover and defers distant covers at ${width}px`, async ({
+    page,
+  }) => {
+    const items = Array.from({ length: 11 }, (_, index) => ({
+      ...providers[0],
+      id: `cover-${index}`,
+      coverUrl: `/__cover-loading__/${index}.svg`,
+    }));
+    const requests: string[] = [];
+    await page.setViewportSize({ width, height: 900 });
+    await page.route('**/v1/explore?*', (route) => route.fulfill({ json: { data: items } }));
+    await page.route('**/__cover-loading__/*', (route) => {
+      requests.push(new URL(route.request().url()).pathname);
+      return route.fulfill({
+        contentType: 'image/svg+xml',
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"/>',
+      });
+    });
+
+    await page.goto('/explore');
+    const firstCover = page.locator('[data-provider-id="cover-0"] .directory-featured img');
+    await expect(firstCover).toHaveAttribute('loading', 'eager');
+    await expect(firstCover).toHaveAttribute('fetchpriority', 'high');
+    await expect(firstCover).toHaveJSProperty('naturalWidth', 400);
+
+    const lastCover = page.locator('[data-provider-id="cover-10"] .media-card-image');
+    await expect(lastCover).toHaveAccessibleName(items[10].displayName);
+    expect((await lastCover.boundingBox())!.y).toBeGreaterThan(1060);
+    await expect(lastCover.locator('img')).toHaveCount(0);
+    expect(requests).not.toContain(items[10].coverUrl);
+
+    await lastCover.scrollIntoViewIfNeeded();
+    await expect(lastCover.locator('img')).toHaveJSProperty('naturalWidth', 400);
+    expect(requests).toContain(items[10].coverUrl);
+  });
+}
+
 test('Explore aligns the price, rating and profile link on photographer and studio cards', async ({
   page,
 }) => {

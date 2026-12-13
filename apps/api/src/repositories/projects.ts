@@ -1,8 +1,14 @@
-import type { CreativeProject } from '@frameroom/shared';
+import { proofingTerms } from '../services/proofing-terms.js';
+import { proofingStage, type CreativeProject } from '@frameroom/shared';
 import type { Transaction } from './database.js';
 import { ApiError } from '../lib/errors.js';
 
 const projection = `p.*, b.id as booking_id,
+  case when b.client_id=auth.uid() then 'client'
+    when private.provider_side(b.id) then
+      case when b.studio_id is not null and private.is_manager(b.studio_id)
+        then 'manager' else 'photographer' end
+  end as booking_role,
   case when b.client_id=auth.uid() and b.status='pending' then json_build_object(
     'service_name', b.service_name,
     'recipient_name', coalesce((select s.name from studios s where s.id=b.studio_id),
@@ -27,9 +33,35 @@ export async function findProject(
   if (!row) throw new ApiError(404, 'NOT_FOUND', 'project_not_found');
   return row;
 }
-export function listProjects(tx: Transaction) {
-  return tx.rows<CreativeProject>(
-    `select ${projection} from creative_projects p left join bookings b on b.project_id=p.id where p.deleted_at is null and private.can_read_project_details(p.id) order by p.updated_at desc,p.id limit 100`,
+export async function listProjects(tx: Transaction) {
+  const rows = await tx.rows<
+    CreativeProject & {
+      gallery?: Parameters<typeof proofingStage>[1] | null;
+      serviceSnapshot?: unknown;
+    }
+  >(
+    `select ${projection}, b.status as booking_status,b.scheduled_start,
+      case when b.status='completed' then exists (
+        select 1 from (
+          select distinct on (e.details->>'deliveryId',ph.id) e.details->>'status' as state
+          from private.booking_events e join photographers ph on ph.id::text=e.details->>'photographerId'
+          where e.booking_id=b.id and e.event='portfolio_sample' and (b.client_id=auth.uid() or ph.user_id=auth.uid())
+          order by e.details->>'deliveryId',ph.id,e.created_at desc,e.id desc
+        ) latest where state=case when b.client_id=auth.uid() then 'pending' else 'approved' end
+      ) else false end as sample_action,
+      case when g.id is not null then b.service_snapshot end as service_snapshot,
+      case when g.id is not null then json_build_object('status',g.status,'round',g.round,
+        'approvedRound',g.approved_round,'revisionRequestedAt',g.revision_requested_at) end as gallery
+     from creative_projects p
+     left join bookings b on b.project_id=p.id and private.can_read_booking(b.id)
+     left join galleries g on g.booking_id=b.id and b.status='proofing'
+     where p.deleted_at is null and private.can_read_project_details(p.id)
+     order by p.updated_at desc,p.id limit 100`,
+  );
+  return rows.map(({ gallery, serviceSnapshot, ...project }) =>
+    gallery
+      ? { ...project, proofingStage: proofingStage(proofingTerms({ serviceSnapshot }), gallery) }
+      : project,
   );
 }
 export async function insertProject(

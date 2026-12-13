@@ -291,6 +291,8 @@ erDiagram
   gallery_images {
     uuid id
     uuid gallery_id
+    uuid original_image_id
+    integer proof_round
     text storage_path
     text caption
     public_provenance provenance
@@ -308,6 +310,8 @@ erDiagram
   deliveries {
     uuid id
     uuid booking_id
+    uuid original_image_id
+    text drive_url
     text storage_path
     text file_name
     text mime_type
@@ -491,6 +495,8 @@ erDiagram
   profiles ||--o{ room_milestones : "created_by"
   bookings ||--o| galleries : "booking_id"
   galleries ||--o{ gallery_images : "gallery_id"
+  gallery_images o|--o{ gallery_images : "original_image_id"
+  gallery_images o|--o{ deliveries : "original_image_id"
   galleries ||--o{ gallery_selections : "gallery_id"
   gallery_images ||--o{ gallery_selections : "image_id"
   profiles ||--o{ gallery_selections : "selected_by"

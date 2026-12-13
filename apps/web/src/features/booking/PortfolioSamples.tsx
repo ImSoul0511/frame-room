@@ -1,0 +1,155 @@
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
+import { Action, Feedback, QueryState, Select } from '../../components/ui';
+import { post } from '../../lib/api';
+import { useApi, useTask } from '../../lib/hooks';
+import { useStrings } from '../../lib/i18n';
+import type { Workspace, Portfolio } from '../../lib/types';
+import { refreshPortfolio } from '../catalog/photo-batch';
+
+type Decision =
+  | { action: 'approve' | 'decline'; photographerId: string }
+  | { action: 'request' }
+  | { action: 'copy'; portfolioId?: string };
+
+// Completed deliveries are immutable. Keep the loaded original across signed URL renewals.
+function SamplePhoto({ file }: { file: Workspace['deliveries'][number] }) {
+  const [url, setUrl] = useState(file.url);
+  return (
+    <a href={file.url} target="_blank" rel="noreferrer">
+      <img loading="lazy" src={url} alt={file.fileName} onError={() => setUrl(file.url)} />
+    </a>
+  );
+}
+
+export function PortfolioSamples({ workspace: w }: { workspace: Workspace }) {
+  const t = useStrings();
+  const ui = t.workspaceUi;
+  const client = useQueryClient();
+  const [portfolioId, setPortfolioId] = useState('');
+  const samples = w.portfolioSamples;
+  const eligible = Boolean(samples?.photographerId && w.isProvider);
+  const canCopy = eligible && samples?.requests.some((r) => r.status === 'approved');
+  const albums = useApi<Portfolio[]>('/v1/me/portfolios', Boolean(canCopy));
+  const path = '/v1/bookings/' + w.booking.id;
+  const task = useTask(async ({ id, decision }: { id: string; decision: Decision }) => {
+    const result = await post<{ portfolioId?: string }>(
+      path + '/deliveries/' + id + '/portfolio',
+      decision,
+    );
+    if (result.portfolioId) {
+      setPortfolioId(result.portfolioId);
+      await refreshPortfolio(client, result.portfolioId);
+    }
+    await client.invalidateQueries({ predicate: (q) => q.queryKey[2] === path + '/workspace' });
+  });
+  if (!samples || (!eligible && !w.isClient)) return null;
+  const photos = w.deliveries.filter(
+    (f) =>
+      !f.driveUrl &&
+      f.url &&
+      ['image/jpeg', 'image/png', 'image/webp'].includes(f.mimeType ?? '') &&
+      (eligible || samples.requests.some((r) => r.deliveryId === f.id)),
+  );
+  if (!photos.length) return null;
+  return (
+    <section className="portfolio-samples">
+      <h3>{ui.sampleTitle}</h3>
+      {eligible && <p className="muted">{ui.sampleHint}</p>}
+      {canCopy && (
+        <>
+          <QueryState query={albums} />
+          <Select
+            label={ui.sampleDraft}
+            value={portfolioId}
+            onChange={setPortfolioId}
+            disabled={task.isPending}
+          >
+            <option value="">{ui.sampleNew}</option>
+            {albums.data
+              ?.filter((a) => a.ownerType === 'photographer' && a.status === 'draft')
+              .map((a) => (
+                <option value={a.id} key={a.id}>
+                  {a.title}
+                </option>
+              ))}
+          </Select>
+        </>
+      )}
+      {photos.map((file) => {
+        const requests = samples.requests.filter((r) => r.deliveryId === file.id);
+        const act = (decision: Decision) => task.mutate({ id: file.id, decision });
+        return (
+          <div key={file.id} className="sample-photo">
+            <SamplePhoto file={file} />
+            <div>
+              <strong>{file.fileName}</strong>
+              {eligible && !requests.length && (
+                <div>
+                  <Action
+                    secondary
+                    disabled={task.isPending}
+                    onClick={() => act({ action: 'request' })}
+                  >
+                    {ui.sampleRequest}
+                  </Action>
+                </div>
+              )}
+              {requests.map(({ photographerId, displayName, status, portfolioId: target }) => (
+                <div key={photographerId}>
+                  {status === 'pending' && w.isClient ? (
+                    <>
+                      <p>{ui.sampleReview.replace('{name}', displayName)}</p>
+                      <div className="row wrap">
+                        <Action
+                          disabled={task.isPending}
+                          onClick={() => act({ action: 'approve', photographerId })}
+                        >
+                          {ui.sampleApprove}
+                        </Action>
+                        <Action
+                          secondary
+                          disabled={task.isPending}
+                          onClick={() => act({ action: 'decline', photographerId })}
+                        >
+                          {ui.sampleDecline}
+                        </Action>
+                      </div>
+                    </>
+                  ) : (
+                    <p>
+                      {w.isClient && displayName + ' · '}
+                      {status === 'declined'
+                        ? ui.sampleDeclined
+                        : status === 'pending'
+                          ? ui.sampleWaiting
+                          : status === 'copied'
+                            ? ui.sampleCopied
+                            : ui.sampleApproved}
+                    </p>
+                  )}
+                  {eligible && status === 'approved' && (
+                    <Action
+                      pending={task.isPending && task.variables?.id === file.id}
+                      disabled={task.isPending}
+                      onClick={() => act({ action: 'copy', portfolioId: portfolioId || undefined })}
+                    >
+                      {ui.sampleCopy}
+                    </Action>
+                  )}
+                  {eligible && target && (
+                    <Link className="text-button" to={'/portfolios/' + target + '?edit=1'}>
+                      {t.portfolio.openDraft}
+                    </Link>
+                  )}
+                </div>
+              ))}
+              {task.variables?.id === file.id && <Feedback error={task.error} />}
+            </div>
+          </div>
+        );
+      })}
+    </section>
+  );
+}

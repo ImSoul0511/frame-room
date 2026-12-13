@@ -104,6 +104,8 @@ export function PhotoComparison({
                 <FittedImage
                   src={photo.url}
                   alt={photo.caption || t.booking.gallery}
+                  width={photo.width}
+                  height={photo.height}
                   style={{ transform: `scale(${zoom})`, transformOrigin: 'top left' }}
                 />
               </div>

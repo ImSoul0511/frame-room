@@ -3,6 +3,9 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { projectInputSchema, type CreativeProject } from '@frameroom/shared';
 import { dateTime, post } from '../lib/api';
+import { useAuth } from '../lib/auth';
+import { bookingStatusLabel } from '../features/booking/booking-status';
+import { projectRole, sortProjects, needsAction } from '../features/projects/project-list';
 import { SHOOT_TIME_ZONE } from '../features/booking/booking-schedule';
 import { useApi, useTask } from '../lib/hooks';
 import { useLanguage, useStrings } from '../lib/i18n';
@@ -26,6 +29,9 @@ export function ProjectsPage() {
   const t = useStrings();
   const { language } = useLanguage();
   const projects = useApi<CreativeProject[]>('/v1/creative-projects', true, 30000);
+  const { session } = useAuth();
+  const [order, setOrder] = useState('updated');
+  const sorted = sortProjects(projects.data ?? [], order, language, projects.dataUpdatedAt);
   const invitations = projects.data?.flatMap(({ id, title, sentInvitation }) =>
     sentInvitation ? [{ id, title, ...sentInvitation }] : [],
   );
@@ -106,23 +112,31 @@ export function ProjectsPage() {
       ) : null}
       {Boolean(projects.data?.length) && (
         <section className="projects-list">
-          <h2>
-            {t.project.all} <span>({projects.data?.length})</span>
-          </h2>
+          <div className="projects-toolbar">
+            <h2>
+              {t.project.all} <span>({projects.data?.length})</span>
+            </h2>
+            <Select label={t.discovery.sort} value={order} onChange={setOrder}>
+              <option value="updated">{t.workspaceUi.recentFirst}</option>
+              <option value="action">{t.workspaceUi.actionFirst}</option>
+              <option value="shoot">{t.workspaceUi.shootFirst}</option>
+              <option value="name">{t.discovery.name}</option>
+            </Select>
+          </div>
           <ul role="list">
-            {projects.data?.map((p) => {
+            {sorted.map((p) => {
               const pending = isOptimisticId(p.id);
               const updated = Date.parse(p.updatedAt);
               return (
                 <li key={p.id}>
                   <Link
                     className="project-list-link"
+                    data-action={needsAction(p, projects.dataUpdatedAt) || undefined}
                     to={`/projects/${p.id}`}
                     aria-disabled={pending}
                     tabIndex={pending ? -1 : undefined}
                   >
                     <div className="project-list-owner">
-                      <span className="sr-only">{t.workspaceUi.projectOwner}</span>
                       <svg
                         aria-hidden="true"
                         width="20"
@@ -136,10 +150,36 @@ export function ProjectsPage() {
                         <path d="M3 7V6a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Zm0 2h18" />
                       </svg>
                       <span>
-                        {p.studioName ?? (p.studioId ? t.nav.studio : t.messaging.personal)}
+                        {p.bookingId
+                          ? projectRole(t, p, session?.user.id)
+                          : (p.studioName ?? (p.studioId ? t.nav.studio : t.messaging.personal))}
                       </span>
                     </div>
                     <h3>{p.title}</h3>
+                    {p.bookingStatus && (
+                      <Status
+                        status={p.bookingStatus}
+                        label={
+                          p.sampleAction
+                            ? p.bookingRole === 'client'
+                              ? t.workspaceUi.samplePending
+                              : t.workspaceUi.sampleReady
+                            : bookingStatusLabel(
+                                t,
+                                { status: p.bookingStatus, proofingStage: p.proofingStage },
+                                p.bookingRole === 'client',
+                              )
+                        }
+                      />
+                    )}
+                    {p.scheduledStart &&
+                      ['pending', 'confirmed'].includes(p.bookingStatus ?? '') && (
+                        <small>
+                          <time dateTime={p.scheduledStart}>
+                            {dateTime(p.scheduledStart, language, SHOOT_TIME_ZONE)}
+                          </time>
+                        </small>
+                      )}
                     {p.idea && <p>{p.idea}</p>}
                     {p.serviceStudioName && (
                       <small>

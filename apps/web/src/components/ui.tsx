@@ -455,11 +455,12 @@ export function Form({
     </form>
   );
 }
-export function Status({ status }: { status: string }) {
+export function Status({ status, label }: { status: string; label?: string }) {
   const t = useStrings();
   return (
     <span className={`status status-${status}`}>
-      {t.statuses[status as keyof typeof t.statuses] ??
+      {label ??
+        t.statuses[status as keyof typeof t.statuses] ??
         t.project[status as keyof typeof t.project] ??
         status}
     </span>

@@ -38,6 +38,7 @@ export interface Image {
   source?: string | null;
   licenseNote?: string | null;
   proofRound?: number;
+  originalImageId?: string | null;
   sortOrder?: number;
   similarityGroupKey?: string | null;
   id: string;
@@ -148,7 +149,25 @@ export interface Workspace {
   photoFeedback: PhotoFeedback[];
   images: Image[];
   selections: { imageId: string }[];
-  deliveries: { id: string; fileName: string; url: string; sizeBytes?: string | number | null }[];
+  portfolioSamples?: {
+    photographerId?: string;
+    requests: {
+      deliveryId: string;
+      photographerId: string;
+      displayName: string;
+      status: 'pending' | 'approved' | 'declined' | 'copied';
+      portfolioId?: string | null;
+    }[];
+  } | null;
+  deliveries: {
+    mimeType?: string;
+    id: string;
+    originalImageId?: string | null;
+    driveUrl?: string | null;
+    fileName: string;
+    url: string;
+    sizeBytes?: string | number | null;
+  }[];
   resources: { resourceId: string; name: string }[];
   review: {
     rating: number;

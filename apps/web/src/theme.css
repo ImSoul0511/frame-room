@@ -68,6 +68,20 @@
   color: var(--fr-ink);
 }
 
+/* Keep the Home canvas continuous across its decorative sections. */
+:root[data-theme='dark'] .home-page :is(.editorial-hero, .aperture-section) {
+  background: var(--fr-paper);
+}
+
+:root[data-theme='dark'] .home-page .watercolor-wash {
+  opacity: 0.35;
+  mask-image: linear-gradient(transparent, black 15%, black 65%, transparent);
+}
+
+:root[data-theme='dark'] .home-page .aperture-section::before {
+  mask-image: linear-gradient(transparent, black 15%, black 85%, transparent);
+}
+
 /* Crisp light typography, brand, navigation, and hero contrast */
 :root[data-theme='dark'] :is(.brand, .footer-brand, .back-top-icon) {
   color: #f2f5ff;
@@ -266,6 +280,17 @@
   background: var(--fr-surface);
   color: var(--fr-ink);
   border-color: var(--fr-line);
+}
+
+:root[data-theme='dark'] .site-header .language-switcher .fr-selector-control {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+:root[data-theme='dark'] .site-header .language-switcher .fr-selector-control:focus-within {
+  outline: 2px solid var(--fr-accent);
+  outline-offset: 2px;
 }
 
 :root[data-theme='dark'] .astryx-selector-option-row {

@@ -1,26 +1,45 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { driveFolderId, galleryDriveUrlSchema } from '@frameroom/shared';
+import { driveFolderId, driveShareUrlSchema, galleryDriveUrlSchema } from '@frameroom/shared';
 import { Action, Feedback, Field, FilePicker, Form, Modal } from '../../components/ui';
-import { patch, post, upload } from '../../lib/api';
+import { isServiceUnavailable, patch, post, upload } from '../../lib/api';
 import { useTask } from '../../lib/hooks';
 import { useStrings } from '../../lib/i18n';
+import { env } from '../../lib/env';
+import { listDrivePreviews, downloadDrivePreview } from './drive-previews';
 
-type PreviewFile = { file: File; submissionId: string; path?: string };
+type PreviewFile = {
+  name: string;
+  load: () => Promise<File>;
+  submissionId: string;
+  path?: string;
+  replaceLink?: { id: string; url: string };
+};
 type FailedPreview = { photo: PreviewFile; error: Error };
 
 export function PreviewSources({
   bookingId,
   round,
   sources,
+  driveOnly = false,
+  delivery = false,
+  disabled = false,
+  children,
   onBusyChange,
 }: {
   bookingId: string;
   round: number;
+  driveOnly?: boolean;
+  delivery?: boolean;
+  disabled?: boolean;
+  children?: ReactNode;
   sources: { id?: string; url: string; label?: string; selectedNames: string[] }[];
   onBusyChange?: (busy: boolean) => void;
 }) {
   const t = useStrings();
+  const foldersOnly = !delivery && round === 1;
+  const addLink = foldersOnly ? t.workspaceUi.addDriveFolder : t.workspaceUi.addDriveLink;
+  const changeLink = foldersOnly ? t.workspaceUi.changeDriveFolder : t.workspaceUi.changeDriveLink;
   const client = useQueryClient();
   const [sourceId, setSourceId] = useState<string>();
   const [editingDrive, setEditingDrive] = useState(false);
@@ -33,10 +52,9 @@ export function PreviewSources({
       predicate: ({ queryKey }) => queryKey[2] === `/v1/bookings/${bookingId}/workspace`,
     });
   const drive = useTask(async (value: string | null) => {
-    await patch(`/v1/bookings/${bookingId}/gallery-drive`, {
+    await patch(`/v1/bookings/${bookingId}/${delivery ? 'delivery-drive' : 'gallery-drive'}`, {
       url: value,
-      add: !sourceId,
-      sourceId,
+      ...(delivery ? { id: sourceId } : { add: !sourceId, sourceId }),
       round,
       label,
     });
@@ -48,36 +66,74 @@ export function PreviewSources({
     for (const [index, photo] of photos.entries()) {
       let path = photo.path;
       try {
-        path ??= (await upload(photo.file, 'gallery-previews', bookingId)).storagePath;
+        path ??= (await upload(await photo.load(), 'gallery-previews', bookingId)).storagePath;
         await post(
           `/v1/bookings/${bookingId}/gallery-images`,
           {
             storagePath: path,
             round,
-            caption: photo.file.name.slice(0, 300),
+            caption: photo.name.slice(0, 300),
           },
           photo.submissionId,
         );
       } catch (error) {
-        failed.push({ photo: { ...photo, path }, error: error as Error });
+        const failure = error instanceof Error ? error : new Error(String(error));
+        failed.push({ photo: { ...photo, path }, error: failure });
+        if (isServiceUnavailable(failure)) {
+          for (const remaining of photos.slice(index + 1)) {
+            failed.push({ photo: remaining, error: failure });
+          }
+          break;
+        }
       }
       setCompleted(index + 1);
     }
     setFailures(failed);
-    await refresh();
+    try {
+      if (!failed.length && photos[0]?.replaceLink) {
+        await patch(`/v1/bookings/${bookingId}/gallery-drive`, {
+          url: null,
+          round,
+          sourceId: photos[0].replaceLink.id,
+          expectedUrl: photos[0].replaceLink.url,
+        });
+      }
+    } finally {
+      await refresh();
+    }
   });
   const start = (photos: PreviewFile[]) => {
+    batch.reset();
     setCompleted(0);
     setFailures([]);
     batch.mutate(photos);
   };
-  const busy = batch.isPending || drive.isPending || failures.length > 0;
+  const driveKey = env.VITE_GOOGLE_DRIVE_API_KEY;
+  const listing = useTask(async (link: string) => {
+    if (!driveKey) return;
+    const photos = await listDrivePreviews(link, driveKey);
+    if (!photos.length) return 0;
+    setEditingDrive(false);
+    start(
+      photos.map((photo) => ({
+        name: photo.name,
+        load: () =>
+          downloadDrivePreview(photo, driveKey).catch(() => {
+            throw new Error(t.workspaceUi.driveImportFailed);
+          }),
+        submissionId: crypto.randomUUID(),
+        replaceLink: sourceId ? { id: sourceId, url: link } : undefined,
+      })),
+    );
+    return photos.length;
+  });
+  const busy = listing.isPending || batch.isPending || drive.isPending || failures.length > 0;
   useEffect(() => {
     onBusyChange?.(busy);
   }, [busy, onBusyChange]);
   useEffect(() => () => onBusyChange?.(false), [onBusyChange]);
 
-  const parsed = galleryDriveUrlSchema.safeParse(url);
+  const parsed = (foldersOnly ? galleryDriveUrlSchema : driveShareUrlSchema).safeParse(url);
   const duplicate =
     parsed.success &&
     sources.some(
@@ -88,49 +144,60 @@ export function PreviewSources({
   return (
     <div className="preview-sources">
       <div className="row wrap">
-        <FilePicker
-          label={t.workspaceUi.uploadPreviewSet}
-          multiple
-          disabled={busy}
-          onFiles={(files) =>
-            start(files.map((file) => ({ file, submissionId: crypto.randomUUID() })))
-          }
-        />
+        {!driveOnly && !delivery && (
+          <FilePicker
+            label={t.workspaceUi.uploadPreviewSet}
+            multiple
+            disabled={disabled || busy}
+            onFiles={(files) =>
+              start(
+                files.map((file) => ({
+                  name: file.name,
+                  load: async () => file,
+                  submissionId: crypto.randomUUID(),
+                })),
+              )
+            }
+          />
+        )}
         <Action
           secondary
-          disabled={batch.isPending}
+          disabled={disabled || busy}
           onClick={() => {
             drive.reset();
+            listing.reset();
             setSourceId(undefined);
             setUrl('');
             setLabel('');
             setEditingDrive(true);
           }}
         >
-          {t.workspaceUi.addDriveFolder}
+          {addLink}
         </Action>
+        {children}
       </div>
       {sources.map((source) => (
         <div key={source.id ?? source.url} className="preview-drive">
           <div className="row wrap">
             <a className="button-link" href={source.url} target="_blank" rel="noreferrer">
-              {t.workspaceUi.openDriveFolder}
+              {foldersOnly ? t.workspaceUi.openDriveFolder : t.workspaceUi.openDriveLink}
               {(source.label || sources.length > 1) &&
                 ` · ${source.label || driveFolderId(source.url)}`}
             </a>
             {source.id && (
               <Action
                 secondary
-                disabled={busy}
+                disabled={disabled || busy}
                 onClick={() => {
                   drive.reset();
+                  listing.reset();
                   setSourceId(source.id);
                   setUrl(source.url);
                   setLabel(source.label ?? '');
                   setEditingDrive(true);
                 }}
               >
-                {t.workspaceUi.changeDriveFolder}
+                {changeLink}
               </Action>
             )}
           </div>
@@ -146,13 +213,14 @@ export function PreviewSources({
           {t.workspaceUi.uploadingPreviewSet} {completed}/{batch.variables?.length}
         </p>
       ) : null}
+      <Feedback error={batch.error} />
       {failures.length ? (
         <div>
           <Feedback error={failures[0].error} />
-          <p>{failures.map(({ photo }) => photo.file.name).join(', ')}</p>
+          <p>{failures.map(({ photo }) => photo.name).join(', ')}</p>
           <div className="row wrap">
             <Action secondary onClick={() => start(failures.map(({ photo }) => photo))}>
-              {t.retry}
+              {t.workspaceUi.retryPhotoUpload}
             </Action>
             <Action secondary onClick={() => setFailures([])}>
               {t.workspaceUi.skipFailedPhotos}
@@ -162,44 +230,94 @@ export function PreviewSources({
       ) : null}
       {editingDrive ? (
         <Modal
-          title={sourceId ? t.workspaceUi.changeDriveFolder : t.workspaceUi.addDriveFolder}
-          pending={drive.isPending}
+          title={sourceId ? changeLink : addLink}
+          pending={drive.isPending || listing.isPending}
           onClose={() => setEditingDrive(false)}
         >
           <Form
             onSubmit={() =>
-              parsed.success && !duplicate && !drive.isPending && drive.mutate(parsed.data)
+              parsed.success &&
+              !duplicate &&
+              !drive.isPending &&
+              !listing.isPending &&
+              drive.mutate(parsed.data)
             }
           >
             <Field
-              label={t.workspaceUi.driveFolderLink}
+              label={foldersOnly ? t.workspaceUi.driveFolderLink : t.workspaceUi.driveLink}
               value={url}
-              onChange={setUrl}
+              disabled={listing.isPending}
+              onChange={(value) => {
+                listing.reset();
+                setUrl(value);
+              }}
               error={
                 duplicate
-                  ? t.workspaceUi.duplicateDriveFolder
+                  ? foldersOnly
+                    ? t.workspaceUi.duplicateDriveFolder
+                    : t.workspaceUi.duplicateDriveLink
                   : url && !parsed.success
-                    ? t.workspaceUi.invalidDriveFolder
+                    ? foldersOnly
+                      ? t.workspaceUi.invalidDriveFolder
+                      : t.workspaceUi.invalidDriveLink
                     : undefined
               }
             />
             <Field
-              label={t.workspaceUi.folderName}
+              label={foldersOnly ? t.workspaceUi.folderName : t.workspaceUi.driveLinkLabel}
               value={label}
               onChange={(value) => setLabel(value.slice(0, 120))}
             />
-            <p className="muted">{t.workspaceUi.driveSharingHint}</p>
+            <p className="muted">
+              {foldersOnly
+                ? t.workspaceUi.driveSharingHint
+                : delivery
+                  ? t.workspaceUi.driveDeliveryHint
+                  : t.workspaceUi.drivePreviewHint}
+            </p>
+            {foldersOnly &&
+              !driveOnly &&
+              (driveKey ? (
+                <>
+                  <p className="muted">
+                    {t.workspaceUi.importDriveHint} {sourceId && t.workspaceUi.driveConvert}
+                  </p>
+                  <Action
+                    secondary
+                    pending={listing.isPending}
+                    disabled={
+                      !parsed.success ||
+                      duplicate ||
+                      drive.isPending ||
+                      (Boolean(sourceId) &&
+                        sources.find((s) => s.id === sourceId)?.url !== parsed.data)
+                    }
+                    onClick={() => parsed.success && listing.mutate(parsed.data)}
+                  >
+                    {t.workspaceUi.importDrive}
+                  </Action>
+                  {listing.isError && <p role="alert">{t.workspaceUi.driveImportFailed}</p>}
+                  {listing.data === 0 && <p role="status">{t.workspaceUi.driveEmpty}</p>}
+                </>
+              ) : (
+                <p className="muted">{t.workspaceUi.driveImportUnavailable}</p>
+              ))}
             <Feedback error={drive.error} />
             <div className="row wrap">
               <Action
                 type="submit"
-                disabled={!parsed.success || duplicate}
+                disabled={!parsed.success || duplicate || listing.isPending}
                 pending={drive.isPending}
               >
                 {t.save}
               </Action>
               {sourceId && (
-                <Action secondary pending={drive.isPending} onClick={() => drive.mutate(null)}>
+                <Action
+                  secondary
+                  disabled={listing.isPending}
+                  pending={drive.isPending}
+                  onClick={() => drive.mutate(null)}
+                >
                   {t.delete}
                 </Action>
               )}

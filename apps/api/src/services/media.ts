@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { uploadInputLimit } from '@frameroom/shared';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import sharp from 'sharp';
 import { v7 as uuidv7 } from 'uuid';
@@ -8,7 +9,7 @@ import { ApiError, requireCondition } from '../lib/errors.js';
 import type { Transaction } from '../repositories/database.js';
 import { previewMaxSide, requirePortfolioOwnership } from './catalog.js';
 import { readConversation } from './conversations.js';
-import { requireSubmittedSelection } from './collaboration.js';
+import { proofingTerms, requireDeliveryRound } from './collaboration.js';
 
 export const uploadBuckets = [
   'avatars',
@@ -28,18 +29,6 @@ const imageMaxSide = (bucket: string) =>
     : bucket === 'gallery-previews' || bucket === 'profile-covers'
       ? 2048
       : 1280;
-export const defaultUploadInputLimit = 20 * 1024 * 1024;
-const largeImageInputBuckets = new Set<UploadBucket>([
-  'portfolio-images',
-  'brief-references',
-  'room-files',
-  'conversation-files',
-]);
-
-export function uploadInputLimit(bucket: UploadBucket) {
-  return largeImageInputBuckets.has(bucket) ? 50 * 1024 * 1024 : defaultUploadInputLimit;
-}
-
 const publicBuckets = new Set(['avatars', 'profile-covers']);
 const chatImageBuckets = new Set(['room-files', 'conversation-files']);
 export const thumbnailPath = (path: string) => path.replace(/\.webp$/, '_thumb.webp');
@@ -204,11 +193,19 @@ export async function portfolioDisplayImage(
 }
 export class MediaService {
   readonly storage?: SupabaseClient;
+  private readonly uploads?: SupabaseClient['storage'];
+
   constructor(env: ApiEnv) {
-    if (env.SUPABASE_URL && env.SUPABASE_SERVICE_ROLE_KEY)
-      this.storage = createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, {
-        auth: { persistSession: false, autoRefreshToken: false },
-      });
+    if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) return;
+    const auth = { persistSession: false, autoRefreshToken: false };
+    this.storage = createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, { auth });
+    this.uploads = createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, {
+      auth,
+      storage: { useNewHostname: true },
+      global: {
+        fetch: (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(20_000) }),
+      },
+    }).storage;
   }
   client() {
     if (!this.storage) throw new ApiError(503, 'SERVICE_UNAVAILABLE', 'storage_not_configured');
@@ -228,7 +225,11 @@ export class MediaService {
       ({ data, error } = await storage.download(fallbackPath, {}, { signal }));
     }
     if (error || !data) throw new ApiError(404, 'NOT_FOUND', 'file_not_found');
-    requireCondition(data.size <= 20 * 1024 * 1024, 400, 'image_too_large');
+    requireCondition(
+      data.size <= (bucket === 'deliveries' ? deliveryLimit : 20 * 1024 * 1024),
+      400,
+      'image_too_large',
+    );
     return Buffer.from(await data.arrayBuffer());
   }
   async url(bucket: string, path: string, downloadName?: string) {
@@ -301,8 +302,9 @@ export class MediaService {
     return data;
   }
   async put(bucket: string, path: string, input: Buffer, mime: string) {
-    const { error } = await this.client()
-      .storage.from(bucket)
+    const storage = this.uploads ?? this.client().storage;
+    const { error } = await storage
+      .from(bucket)
       .upload(path, input, { contentType: mime, upsert: bucket === 'gallery-previews' });
     if (error) throw new ApiError(503, 'SERVICE_UNAVAILABLE', 'upload_failed');
   }
@@ -327,8 +329,8 @@ export class MediaService {
     }
     if (bucket === 'gallery-previews' || bucket === 'deliveries') {
       requireCondition(scopeId, 400, 'booking_required');
-      const booking = await tx.optional<{ status: string }>(
-        'select status from bookings where id=$1 and private.provider_side(id)',
+      const booking = await tx.optional<{ id: string; status: string; serviceSnapshot: unknown }>(
+        'select id,status,service_snapshot from bookings where id=$1 and private.provider_side(id)',
         [scopeId],
       );
       requireCondition(booking, 404, 'booking_not_found');
@@ -341,12 +343,12 @@ export class MediaService {
       );
       if (bucket === 'gallery-previews') {
         const gallery = await tx.one<{ round: number }>(
-          'select round from galleries where booking_id=$1',
-          [scopeId],
+          "select round from galleries where booking_id=$1 and (status='draft' or ($2 and round>1 and status='open_for_selection'))",
+          [scopeId, !proofingTerms(booking).mode],
         );
         return `${scopeId}/round-${gallery.round}`;
       }
-      await requireSubmittedSelection(tx, scopeId);
+      await requireDeliveryRound(tx, booking);
       return scopeId;
     }
     if (bucket === 'room-files') {
@@ -370,15 +372,21 @@ export class MediaService {
   ) {
     this.client();
     requireCondition(input.length <= uploadInputLimit(bucket), 413, 'image_too_large');
-    await inspectImage(input, declaredMime);
+    const metadata = await inspectImage(input, declaredMime);
+    if (bucket === 'deliveries') {
+      const ext = metadata.format === 'jpeg' ? 'jpg' : metadata.format;
+      const storagePath = `${prefix}/${uuidv7()}.${ext}`;
+      await this.put(bucket, storagePath, input, declaredMime);
+      return {
+        storagePath,
+        mimeType: declaredMime,
+        width: metadata.width,
+        height: metadata.height,
+      };
+    }
     const key =
       bucket === 'gallery-previews' ? createHash('sha256').update(input).digest('hex') : uuidv7();
     const path = `${prefix}/${key}.webp`;
-    if (bucket === 'deliveries') {
-      const { data, info } = await encodeWebp(input, 16383, 88, defaultUploadInputLimit);
-      await this.put(bucket, path, data, 'image/webp');
-      return { storagePath: path, mimeType: 'image/webp', width: info.width, height: info.height };
-    }
     const credit =
       bucket === 'portfolio-images'
         ? portfolioCredit

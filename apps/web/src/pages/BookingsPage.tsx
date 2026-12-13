@@ -3,17 +3,22 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
   bookingDeliveryDeadlines,
   bookingStatusSchema,
+  canStageDelivery,
   deliveryTermsSchema,
+  proofingStage,
   shootConfirmationWindowMs,
   type Booking,
 } from '@frameroom/shared';
 import type { Workspace } from '../lib/types';
+import { useAuth } from '../lib/auth';
 import { isOptimisticId } from '../lib/optimistic-cache';
 import { useApi, useTask } from '../lib/hooks';
 import { useLanguage, useStrings } from '../lib/i18n';
 import { currency, dateTime, patch, post } from '../lib/api';
 import { InlineImage } from '../components/InlineImage';
 import { uploadDelivery, type DeliveryUpload } from '../features/booking/deliveryUpload';
+import { PortfolioSamples } from '../features/booking/PortfolioSamples';
+import { DeliveryArchive } from '../features/booking/DeliveryArchive';
 import {
   Action,
   Area,
@@ -21,7 +26,6 @@ import {
   FilePicker,
   Form,
   Modal,
-  NumberField,
   PageHeading,
   QueryState,
   Status,
@@ -30,9 +34,13 @@ import {
 import { BriefEditor } from '../features/projects/BriefEditor';
 import { BookingControls } from '../features/booking/BookingControls';
 import { GalleryPanel } from '../features/booking/GalleryPanel';
+import { retouchPhotos } from '../features/booking/retouch';
+import { PreviewThumbnail } from '../features/booking/PhotoGroups';
+import { PreviewSources } from '../features/booking/PreviewSources';
 import { CompletionStatus } from '../features/booking/CompletionStatus';
 import { BookingCalendar } from '../features/booking/BookingCalendar';
 import { BookingTimeRange } from '../features/booking/BookingTimeRange';
+import { bookingStatusLabel } from '../features/booking/booking-status';
 import {
   compareShootTimes,
   listedBookings,
@@ -44,6 +52,7 @@ import '../features/booking/booking-detail.css';
 
 export function BookingsPage() {
   const t = useStrings();
+  const { session } = useAuth();
   const list = useApi<Booking[]>('/v1/bookings', true, 30000);
   const [status, setStatus] = useState('');
   const records = list.data ?? [];
@@ -54,14 +63,16 @@ export function BookingsPage() {
     <>
       <PageHeading title={t.workspaceUi.bookings} subtitle={t.design.calendarDescription} />
       {list.isSuccess ? <BookingCalendar bookings={bookings} /> : null}
-      <Select label={t.site.bookingStatus} value={status} onChange={setStatus}>
-        <option value="">{t.site.activeBookings}</option>
-        {bookingStatusSchema.options.map((value) => (
-          <option value={value} key={value}>
-            {t.statuses[value]}
-          </option>
-        ))}
-      </Select>
+      <div className="booking-status-filter">
+        <Select label={t.site.bookingStatus} value={status} onChange={setStatus}>
+          <option value="">{t.site.activeBookings}</option>
+          {bookingStatusSchema.options.map((value) => (
+            <option value={value} key={value}>
+              {t.statuses[value]}
+            </option>
+          ))}
+        </Select>
+      </div>
       <QueryState query={list} empty={bookings.length === 0} emptyMessage={t.booking.empty} />
       <ol className="booking-list">
         {bookings.map((b) => (
@@ -74,7 +85,10 @@ export function BookingsPage() {
             >
               <div className="booking-details">
                 <h2>{b.serviceName}</h2>
-                <Status status={b.status} />
+                <Status
+                  status={b.status}
+                  label={bookingStatusLabel(t, b, b.clientId === session?.user.id)}
+                />
                 <span>{b.studioName ?? (b.studioId ? t.nav.studio : t.messaging.personal)}</span>
                 <span>{b.clientName ? `${t.client}: ${b.clientName}` : t.client}</span>
                 <BookingTimeRange start={b.scheduledStart} end={b.scheduledEnd} />
@@ -153,7 +167,18 @@ export function BookingDetails({
   const w = data.data;
   const b = w.booking;
   const canProof = ['in_progress', 'proofing', 'delivered', 'completed'].includes(b.status);
-  const showDelivery = canUploadDelivery(w) || ['delivered', 'completed'].includes(b.status);
+  const stage =
+    b.status === 'proofing' && w.gallery ? proofingStage(w.proofing, w.gallery) : undefined;
+  const statusLabel = bookingStatusLabel(t, { status: b.status, proofingStage: stage }, w.isClient);
+  const canUpload = w.isProvider && stage && canStageDelivery(stage);
+  const showDelivery = canUpload || ['delivered', 'completed'].includes(b.status);
+  const delivery = showDelivery ? (
+    <DeliveryPanel
+      key={`${w.gallery?.round}:${w.review?.reassessmentRequestedAt ?? w.review?.isHidden}`}
+      workspace={w}
+      now={now}
+    />
+  ) : null;
   const terms = deliveryTermsSchema.safeParse(b.serviceSnapshot).data;
   const deadlines =
     terms && Object.values(terms).some((value) => value !== undefined)
@@ -183,8 +208,11 @@ export function BookingDetails({
   if (photosOnly) {
     return (
       <div className="booking-detail">
+        {(stage || showDelivery) && <Status status={b.status} label={statusLabel} />}
         {photoDeadlines}
-        {canProof && (w.gallery || w.isProvider) ? (
+        {delivery}
+        {['delivered', 'completed'].includes(b.status) ? null : canProof &&
+          (w.gallery || w.isProvider) ? (
           <GalleryPanel
             key={w.gallery?.round}
             workspace={w}
@@ -193,8 +221,7 @@ export function BookingDetails({
         ) : (
           <p className="empty-state">{t.workspaceUi.photosWaiting}</p>
         )}
-        {showDelivery ? <DeliveryPanel workspace={w} /> : null}
-        {canProof && (w.isProvider || b.status === 'delivered') ? (
+        {b.status === 'in_progress' && w.isProvider ? (
           <BookingControls
             key={b.version}
             workspace={w}
@@ -237,8 +264,24 @@ export function BookingDetails({
         {sentInvitation && <span className="eyebrow">{t.booking.sentInvitations}</span>}
         <header className="booking-section-heading">
           {inProject ? <h2>{b.serviceName}</h2> : <h1>{b.serviceName}</h1>}
-          <Status status={b.status} />
+          <Status status={b.status} label={statusLabel} />
         </header>
+        {briefOnly && (stage || b.status === 'delivered' || b.status === 'completed') && (
+          <div className="row wrap">
+            <Link
+              className="button-link"
+              to={
+                inProject
+                  ? '?tab=photos'
+                  : ['delivered', 'completed'].includes(b.status)
+                    ? '?tab=delivery'
+                    : '?tab=gallery'
+              }
+            >
+              {t.workspaceUi.projectPhotos}
+            </Link>
+          </div>
+        )}
         <p>{w.studioName ?? (b.studioId ? t.nav.studio : t.messaging.personal)}</p>
         <dl className="booking-facts">
           {Boolean(w.photographers?.length) && (
@@ -341,6 +384,7 @@ export function BookingDetails({
               key={w.gallery?.round}
               workspace={w}
               onUploadBusyChange={setUploadingPreviews}
+              onOpenDelivery={showDelivery ? () => setTab('delivery') : undefined}
             />
             {b.status === 'in_progress' && w.isProvider ? (
               <BookingControls
@@ -355,17 +399,7 @@ export function BookingDetails({
         {selected === 'gallery' && !w.gallery && !w.isProvider ? (
           <p className="empty-state">{t.workspaceUi.photosWaiting}</p>
         ) : null}
-        {selected === 'delivery' ? (
-          <>
-            <DeliveryPanel
-              key={w.review?.reassessmentRequestedAt ?? String(w.review?.isHidden)}
-              workspace={w}
-            />
-            {['proofing', 'delivered'].includes(b.status) ? (
-              <BookingControls workspace={w} now={now} photoDeliveryOnly />
-            ) : null}
-          </>
-        ) : null}
+        {selected === 'delivery' && delivery}
       </div>
     </div>
   );
@@ -671,17 +705,7 @@ function BriefReferences({
     </div>
   );
 }
-function canUploadDelivery(w: Workspace) {
-  return (
-    w.isProvider &&
-    w.booking.status === 'proofing' &&
-    w.gallery?.status === 'selection_submitted' &&
-    (!w.proofing.mode || w.gallery.approvedRound === w.gallery.round) &&
-    !w.gallery.revisionRequestedAt
-  );
-}
-
-function DeliveryPanel({ workspace: w }: { workspace: Workspace }) {
+function DeliveryPanel({ workspace: w, now }: { workspace: Workspace; now: number }) {
   const t = useStrings();
   const [rating, setRating] = useState(w.review?.rating ?? 5);
   const [comment, setComment] = useState(w.review?.comment ?? '');
@@ -692,6 +716,12 @@ function DeliveryPanel({ workspace: w }: { workspace: Workspace }) {
     !w.review.deletedAt,
   );
   const add = useTask((transfer: DeliveryUpload) => uploadDelivery(w.booking.id, transfer));
+  const targets = w.isProvider && w.booking.status === 'proofing' ? retouchPhotos(w) : null;
+  const [savingLink, setSavingLink] = useState(false);
+  const editingDelivery = w.isProvider && w.booking.status === 'proofing';
+  const hasDrivePicks = w.driveSources?.some((source) => source.selectedNames.length);
+  const filesByPhoto = new Map(w.deliveries.map((file) => [file.originalImageId, file]));
+  const photoFormats = 'image/jpeg,image/png,.dng,.cr2,.cr3,.nef,.arw,.raf,.orf,.rw2,.raw';
   const review = useTask(async () =>
     canResubmit
       ? patch(`/v1/bookings/${w.booking.id}/review`, { rating, comment })
@@ -700,42 +730,112 @@ function DeliveryPanel({ workspace: w }: { workspace: Workspace }) {
   return (
     <section className="panel">
       <h2>{t.booking.delivery}</h2>
-      {canUploadDelivery(w) ? (
+      {['delivered', 'completed'].includes(w.booking.status) &&
+        w.deliveries.some((file) => !file.driveUrl) && (
+          <>
+            <p>{t.workspaceUi.finalFileHint}</p>
+            <DeliveryArchive bookingId={w.booking.id} files={w.deliveries} />
+          </>
+        )}
+      {w.booking.status === 'proofing' && w.isProvider && w.gallery ? (
         <>
-          <p className="muted">{t.workspaceUi.originalFileHint}</p>
-          <FilePicker
-            label={t.booking.addDelivery}
-            accept="image/jpeg,image/png,image/webp,.zip,.dng,.cr2,.cr3,.nef,.arw,.raf,.orf,.rw2,.raw"
-            onFile={(file) => add.mutate({ file })}
-            disabled={add.isPending}
-          />
+          <p role="status">
+            {targets?.length
+              ? t.workspaceUi.retouchDeliveryHint
+              : proofingStage(w.proofing, w.gallery) === 'awaitingSelectionApproval'
+                ? t.workspaceUi.stageFilesHint
+                : t.workspaceUi.deliverFilesHint}
+          </p>
+          <PreviewSources
+            delivery
+            bookingId={w.booking.id}
+            round={w.gallery.round}
+            sources={w.deliveries.flatMap((file) =>
+              file.driveUrl
+                ? [{ id: file.id, url: file.driveUrl, label: file.fileName, selectedNames: [] }]
+                : [],
+            )}
+            onBusyChange={setSavingLink}
+          >
+            <FilePicker
+              label={
+                targets?.length && !hasDrivePicks
+                  ? t.workspaceUi.deliverArchive
+                  : t.booking.addDelivery
+              }
+              accept={targets?.length && !hasDrivePicks ? '.zip' : photoFormats + ',.zip'}
+              onFile={(file) => add.mutate({ file })}
+              disabled={add.isPending}
+            />
+            <BookingControls
+              workspace={w}
+              now={now}
+              photoDeliveryOnly
+              uploadsPending={add.isPending || savingLink}
+            />
+          </PreviewSources>
         </>
       ) : null}
-      {w.deliveries.map((file) => (
-        <a
-          className="list-row"
-          href={file.url || undefined}
-          key={file.id}
-          target="_blank"
-          rel="noreferrer"
-          aria-disabled={isOptimisticId(file.id) || !file.url}
-          tabIndex={isOptimisticId(file.id) || !file.url ? -1 : undefined}
-        >
-          <span>
-            {file.fileName}
-            {file.sizeBytes ? ` · ${(Number(file.sizeBytes) / 1048576).toFixed(1)} MiB` : ''}
-          </span>
-          <span>
-            {isOptimisticId(file.id) || !file.url ? t.sync.pending : `${t.booking.download} ↗`}
-          </span>
-        </a>
-      ))}
+      {w.booking.status === 'delivered' && (
+        <BookingControls workspace={w} now={now} photoDeliveryOnly />
+      )}
+      {editingDelivery && <p className="muted">{t.workspaceUi.originalFileHint}</p>}
+      {targets?.map((photo) => {
+        const originalImageId = photo.originalImageId ?? photo.id;
+        const current = filesByPhoto.get(originalImageId);
+        return (
+          <div className="retouch-delivery" key={originalImageId}>
+            <PreviewThumbnail photo={photo} />
+            <div>
+              <strong>{photo.caption || t.booking.selected}</strong>
+              {current && (
+                <div role="status">
+                  <a href={current.url || undefined} target="_blank" rel="noreferrer">
+                    {current.fileName}
+                  </a>
+                </div>
+              )}
+            </div>
+            <FilePicker
+              label={current ? t.workspaceUi.replaceDelivery : t.workspaceUi.chooseDelivery}
+              accept={photoFormats}
+              onFile={(file) => add.mutate({ file, originalImageId, round: w.gallery?.round })}
+              disabled={add.isPending}
+            />
+          </div>
+        );
+      })}
       <Feedback error={add.error} />
       {add.isError && add.variables && (
         <Action secondary onClick={() => add.mutate(add.variables)}>
           {t.retry}
         </Action>
       )}
+      {w.deliveries
+        .filter((file) => !editingDelivery || (!file.driveUrl && !file.originalImageId))
+        .map((file) => (
+          <a
+            className="list-row"
+            href={file.url || undefined}
+            download={file.driveUrl ? undefined : file.fileName}
+            key={file.id}
+            target="_blank"
+            rel="noreferrer"
+            aria-disabled={isOptimisticId(file.id) || !file.url}
+            tabIndex={isOptimisticId(file.id) || !file.url ? -1 : undefined}
+          >
+            <span>
+              {file.fileName}
+              {file.sizeBytes ? ` · ${(Number(file.sizeBytes) / 1048576).toFixed(1)} MiB` : ''}
+            </span>
+            <span>
+              {isOptimisticId(file.id) || !file.url
+                ? t.sync.pending
+                : `${file.driveUrl ? t.workspaceUi.openDriveLink : t.booking.download} ↗`}
+            </span>
+          </a>
+        ))}
+      {w.booking.status === 'completed' && <PortfolioSamples workspace={w} />}
       {w.isClient && w.review?.moderationReason ? (
         <p>
           {t.workspaceUi.reviewHidden} · {w.review.moderationReason}
@@ -744,13 +844,22 @@ function DeliveryPanel({ workspace: w }: { workspace: Workspace }) {
       {w.isClient && w.booking.status === 'completed' && (!w.review || canResubmit) ? (
         <Form onSubmit={() => review.mutate()}>
           <h2>{t.booking.review}</h2>
-          <NumberField
-            label={t.booking.rating}
-            value={rating}
-            onChange={setRating}
-            min={1}
-            max={5}
-          />
+          <fieldset className="review-star-picker">
+            <legend>{t.booking.rating}</legend>
+            {[1, 2, 3, 4, 5].map((stars) => (
+              <label key={stars} data-filled={stars <= rating}>
+                <input
+                  type="radio"
+                  name="rating"
+                  value={stars}
+                  checked={rating === stars}
+                  aria-label={t.workspaceUi.starCount.replace('{count}', String(stars))}
+                  onChange={() => setRating(stars)}
+                />
+                <span aria-hidden="true">★</span>
+              </label>
+            ))}
+          </fieldset>
           <Area label={t.booking.comment} value={comment} onChange={setComment} />
           <Feedback error={review.error} />
           <Action type="submit" pending={review.isPending}>

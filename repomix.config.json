@@ -4,7 +4,7 @@
     "maxFileSize": 52428800
   },
   "output": {
-    "filePath": "repomix-output.json",
+    "filePath": "repomix-output.xml",
     "style": "json",
     "parsableStyle": false,
     "fileSummary": true,

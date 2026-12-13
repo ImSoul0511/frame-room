@@ -1,9 +1,9 @@
 import { z } from 'zod';
-import { idSchema } from '@frameroom/shared';
+import { defaultUploadInputLimitMiB, idSchema, uploadInputLimit } from '@frameroom/shared';
 import { authenticateVerified } from '../lib/auth.js';
 import { ApiError, requireCondition } from '../lib/errors.js';
 import type { ApiModule } from '../plugins/route.js';
-import { MediaService, uploadBuckets, uploadInputLimit } from '../services/media.js';
+import { MediaService, uploadBuckets } from '../services/media.js';
 
 const querySchema = z.object({ bucket: z.enum(uploadBuckets), scopeId: idSchema.optional() });
 const outputSchema = z.object({
@@ -19,8 +19,7 @@ export const uploadsModule: ApiModule = {
     deps.openApi.add({
       method: 'POST',
       url: '/v1/uploads',
-      summary:
-        'Upload one scoped image. Input limit: 50 MiB for portfolio, brief reference and room images, 20 MiB otherwise. Maximum 40 million pixels.',
+      summary: `Upload one scoped image. Input limit: 50 MiB for portfolio, brief reference, room and conversation images, ${defaultUploadInputLimitMiB} MiB otherwise. Maximum 40 million pixels.`,
       isPublic: false,
       status: 201,
       successStatuses: [],

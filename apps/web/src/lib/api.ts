@@ -1,7 +1,7 @@
 import { supabase, loadSessionClient, hasSessionHint } from './session-client';
 export { supabase, profileImageUrl } from './session-client';
 import { z } from 'zod';
-import { errorSchema } from '@frameroom/shared';
+import { errorSchema, uploadInputLimit } from '@frameroom/shared';
 import { env } from './env';
 import { strings } from '../strings';
 import { getLanguage } from './locale-store';
@@ -23,6 +23,9 @@ export class RequestError extends Error {
 }
 export function isUnauthorized(error: unknown) {
   return error instanceof RequestError && error.status === 401;
+}
+export function isServiceUnavailable(error: unknown) {
+  return error instanceof RequestError && error.status === 503;
 }
 
 async function readRequestError(response: Response) {
@@ -148,23 +151,40 @@ export function patch<T>(path: string, body: unknown) {
   return api<T>(path, { method: 'PATCH', body: JSON.stringify(body) });
 }
 export async function upload(file: File, bucket: string, scopeId?: string) {
-  const largeImageBuckets = [
-    'portfolio-images',
-    'brief-references',
-    'room-files',
-    'conversation-files',
-  ];
   if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type))
     throw new RequestError(400, 'unsupported_image');
-  if (file.size > (largeImageBuckets.includes(bucket) ? 50 : 20) * 1024 * 1024)
-    throw new RequestError(413, 'file_too_large');
+  if (file.size > uploadInputLimit(bucket)) throw new RequestError(413, 'file_too_large');
   const form = new FormData();
+  const isGalleryPreview = bucket === 'gallery-previews';
   const isChatOrReference = ['brief-references', 'room-files', 'conversation-files'].includes(
     bucket,
   );
-  form.append('file', isChatOrReference ? await prepareUploadImage(file) : file);
-  return api<{ storagePath: string; mimeType: string }>(
-    `/v1/uploads?${new URLSearchParams({ bucket, ...(scopeId ? { scopeId } : {}) })}`,
-    { method: 'POST', body: form },
-  );
+  const maxSide = isGalleryPreview ? 2048 : isChatOrReference ? 1280 : undefined;
+  form.append('file', maxSide ? await prepareUploadImage(file, maxSide) : file);
+  const path = `/v1/uploads?${new URLSearchParams({ bucket, ...(scopeId ? { scopeId } : {}) })}`;
+  const send = (signal?: AbortSignal) =>
+    api<{ storagePath: string; mimeType: string }>(path, { method: 'POST', body: form, signal });
+  if (!isGalleryPreview) return send();
+
+  // Gallery uploads use a content hash for their storage path and can be retried safely.
+  const signal = AbortSignal.timeout(120_000);
+  try {
+    return await send(signal);
+  } catch (error) {
+    if (
+      signal.aborted ||
+      !(error instanceof RequestError) ||
+      error.status !== 503 ||
+      ![
+        'auth_service_unavailable',
+        'database_unavailable',
+        'network_unavailable',
+        'service_unavailable',
+        'upload_failed',
+      ].includes(error.reason)
+    )
+      throw error;
+    await new Promise((resolve) => setTimeout(resolve, 750));
+    return send(signal);
+  }
 }

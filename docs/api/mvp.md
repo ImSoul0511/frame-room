@@ -79,6 +79,66 @@ client can select uploaded image IDs, enter filenames from the current Drive
 folder, or combine them up to the booking quota. FrameRoom stores the selected
 filenames with the folder and uses Google Drive sharing permissions for folder access.
 
+`GET /v1/bookings` includes an optional `proofingStage` for bookings in `proofing`.
+The list and workspace derive the stage from the current gallery round and the
+booking's service snapshot. Submitting photos and confirming them are separate
+client actions (`POST /v1/bookings/:id/selections` and `POST /v1/bookings/:id/selections/approve`).
+For first-round `select` packages with a positive quota, the provider can prepare
+private files during `awaitingSelectionApproval`. After confirmation the stage
+is `preparingDelivery`. Album, print and subsequent rounds still require approval
+before file registration. Legacy snapshots without a mode retain their submission gate.
+A pending revision blocks uploads and delivery. Clients receive download links
+only after the provider transitions the booking to `delivered`.
+
+For packages with a proofing mode, reopening a revision creates a private draft
+(`preparingProof`). The provider calls `POST /v1/bookings/:id/gallery/publish` with
+`{ round }` after preparing the images or Drive links. This locks edits, makes
+the current proof visible and sends one `revisedProofReady` notification to the
+client. Empty and stale drafts cannot be published. Legacy reselection opens
+immediately. A review-only submission needs a new photo or album note, or
+explicit approval with `{ round, imageIds: [], approve: true }`. Group edits
+remain available to providers for current-round photos throughout proofing.
+
+For a positive-quota `select` package, the submitted first-round selection is the
+retouch list. Later feedback leaves that list intact. In a draft revision,
+`POST /v1/bookings/:id/gallery-images` requires the selected `originalImageId`,
+current `round` and a verified preview path for that round. Repeating the request
+with a different file replaces that proof in place. The original and prior rounds
+are retained. Unselected originals are omitted from the submitted workspace.
+The same target fields on `delivery-upload` and `deliveries` associate a private
+original-quality file with the selection. Each original has at most one such
+file per round. Non-targeted files and archives remain supported. A foreign or
+unselected target fails with `invalid_selection` and stale rounds with `stale_version`.
+
+The initial Drive selection uses folders. Subsequent `gallery-drive` previews also
+accept Google Drive file links. The client sees these links after publication. Providers
+can stage separate Drive links via `PATCH /v1/bookings/:id/delivery-drive` with
+`{ round, url, label? }`. Include the returned `id` to edit, or send `{ round, id,
+url: null }` to remove. Only HTTPS file and folder share links on drive.google.com
+are accepted. The workspace returns each current delivery link as `driveUrl` and
+`url` under the same visibility rules as files. A Drive link alone can satisfy the
+delivery requirement. Saving a link alone does not transfer files or modify access.
+
+For first-round previews the web client can also import JPEG, PNG and WebP files
+from the top level of a link-readable folder. Set `VITE_GOOGLE_DRIVE_API_KEY`
+before building the web app. Restrict the browser key to the web origins and
+Google Drive API. The browser lists and downloads files through Drive v3 and
+uses the standard private preview upload and gallery endpoints. When converting
+a saved folder, the client removes the link only after all uploads succeed and
+sends `expectedUrl` to avoid removing a link another editor changed.
+
+After completion, POST `/v1/bookings/:id/deliveries/:deliveryId/portfolio` with
+`{ action: "request" }` as the photographer, or a participating studio
+photographer recorded in attendance. The client responds with
+`{ action: "approve" | "decline", photographerId }`. Only the requesting
+photographer can then send `{ action: "copy", portfolioId? }` for an approved
+JPEG, PNG or WebP delivery. This creates a new personal draft when no draft
+is specified. The copy uses the usual portfolio verification and duplicate
+checks. The private booking event history tracks each decision per file and
+photographer. The workspace returns `portfolioSamples` and the project list
+returns `sampleAction`, `bookingRole`, `bookingStatus`, `scheduledStart` and,
+during proofing, `proofingStage` for authorized participants.
+
 `GET /v1/services/:id` returns `{ service, provider, portfolios, addOns }` for an
 active service of a visible provider. Linked portfolios appear once published,
 with up to four visible image previews each. Add-ons must be active and undeleted.
@@ -158,14 +218,22 @@ feedback for authorized parties. Gallery, brief and delivery URLs are signed for
 five minutes. Message attachments use authenticated Storage reads with current
 membership and booking authorization.
 
-Unlike the historical draft's proposed direct browser uploads, this implementation
-uploads through the API so Sharp can verify bytes, correct orientation, normalize
+For original deliveries, the provider requests a signed upload ticket from
+`POST /v1/bookings/:id/delivery-upload`, uploads a JPEG, PNG, WebP, supported RAW
+or ZIP file up to 50 MiB to private storage, and registers the file and size via
+`POST /v1/bookings/:id/deliveries`. Both routes check provider access and the
+current round. Registration verifies the stored file size, path and content type.
+
+Image uploads through the API use Sharp to verify bytes, correct orientation, normalize
 WebP, and create paired thumbnails. Storage path ownership is rechecked when the
 file is registered. JPEG, PNG and WebP images may have up to 40 million decoded
 pixels. The input limit is 50 MiB for portfolio images, brief references and Shoot
-Room or Conversation images, and 20 MiB for other uploads, including final deliveries. Final deliveries use full-resolution WebP within the format and bucket limits. Normalized
+Room or Conversation images, and 25 MiB for other API image uploads, including
+image deliveries. Both upload paths preserve the bytes of final files. Clients
+can download the signed originals individually or bundle them locally as a ZIP.
+Normalized
 previews are at most 1280 px and thumbnails at most 320 px, with a 2 MiB limit
-per stored object. No RAW files or arbitrary remote image URLs.
+per stored object. This image conversion route accepts no RAW files or arbitrary remote image URLs.
 
 ### Photographer detail by display name
 

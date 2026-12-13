@@ -15,6 +15,7 @@ import { QueryState } from '../../components/ui';
 export function ProviderCard({
   provider,
   inlineProfile = false,
+  prioritizeCover = false,
 }: {
   provider: Provider & {
     coverUrl?: string | null;
@@ -23,11 +24,12 @@ export function ProviderCard({
     userName?: string | null;
   };
   inlineProfile?: boolean;
+  prioritizeCover?: boolean;
 }) {
   const t = useStrings();
   const [params] = useSearchParams();
   const plural = provider.type === 'studio' ? 'studios' : 'photographers';
-  const { ref, visible } = useVisible<HTMLElement>();
+  const { ref, visible } = useVisible<HTMLElement>(inlineProfile ? '160px 0px' : undefined);
   const detail = useApi<ProviderDetail>(
     `/v1/${plural}/${provider.id}`,
     visible && !inlineProfile,
@@ -62,6 +64,8 @@ export function ProviderCard({
             description={profileCover ? undefined : featured?.description}
             destination={destination}
             onImageError={profileCover ? setFailedCover : undefined}
+            deferImage={inlineProfile && !prioritizeCover && !visible}
+            prioritizeImage={prioritizeCover}
           />
         ) : (
           <Link to={destination} className="directory-no-photo" aria-label={provider.displayName}>

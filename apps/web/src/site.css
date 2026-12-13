@@ -36,7 +36,7 @@
 }
 .site-footer.page-footer {
   flex-flow: row wrap;
-  align-items: baseline;
+  align-items: last baseline;
   justify-content: space-between;
   gap: clamp(0.5rem, 1.5vw, 1.4rem);
   padding: 1.25rem 0 3.8rem;
@@ -63,8 +63,14 @@
   text-wrap: pretty;
 }
 .footer-resources {
-  flex-wrap: wrap;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.85rem;
   font-size: 0.8125rem;
+}
+.footer-resources nav {
+  flex-wrap: wrap;
+  justify-content: flex-end;
 }
 .footer-label-short {
   display: none;
@@ -72,6 +78,7 @@
 @media (max-width: 800px) {
   .site-footer.page-footer {
     flex-direction: column;
+    align-items: flex-start;
     gap: 1rem;
   }
   .footer-label,
@@ -82,7 +89,11 @@
     display: inline;
   }
   .footer-resources {
+    align-items: flex-start;
     font-size: 0.75rem;
+  }
+  .footer-resources nav {
+    justify-content: flex-start;
   }
 }
 @media (max-width: 420px) {

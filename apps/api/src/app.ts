@@ -1,5 +1,6 @@
 import cors from '@fastify/cors';
 import multipart from '@fastify/multipart';
+import { defaultUploadInputLimit } from '@frameroom/shared';
 import Fastify from 'fastify';
 
 import type { ApiEnv } from './config/env.js';
@@ -15,7 +16,7 @@ import { profileModule } from './routes/profile.js';
 import { systemModule } from './routes/system.js';
 import { projectsModule } from './routes/projects.js';
 import { uploadsModule } from './routes/uploads.js';
-import { defaultUploadInputLimit, MediaService } from './services/media.js';
+import { MediaService } from './services/media.js';
 import { runGalleryGrouping } from './services/gallery-groups.js';
 import { runBookingSchedule } from './services/maintenance.js';
 

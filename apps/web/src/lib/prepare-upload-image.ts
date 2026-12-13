@@ -1,13 +1,13 @@
-// Chat and brief JPEGs are stored at up to 1280px by the API.
-export async function prepareUploadImage(file: File) {
+// Resize large JPEGs to the dimensions the API uses for the corresponding preview.
+export async function prepareUploadImage(file: File, maxSide: number) {
   if (file.type !== 'image/jpeg' || file.size <= 1024 * 1024) return file;
   try {
     const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
     try {
       const longestSide = Math.max(bitmap.width, bitmap.height);
-      if (longestSide <= 1280 || bitmap.width * bitmap.height > 40_000_000) return file;
+      if (longestSide <= maxSide || bitmap.width * bitmap.height > 40_000_000) return file;
 
-      const scale = 1280 / longestSide;
+      const scale = maxSide / longestSide;
       const canvas = document.createElement('canvas');
       canvas.width = Math.max(1, Math.round(bitmap.width * scale));
       canvas.height = Math.max(1, Math.round(bitmap.height * scale));

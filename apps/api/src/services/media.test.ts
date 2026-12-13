@@ -15,8 +15,36 @@ const media = new MediaService(envSchema.parse({}));
 beforeEach(() => {
   vi.spyOn(media, 'client').mockReturnValue({} as SupabaseClient);
 });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 describe('media boundary', () => {
+  it.each([
+    ['https://test-project.supabase.co', 'test-project.storage.supabase.co'],
+    ['http://127.0.0.1:54321', '127.0.0.1:54321'],
+  ])('uploads via the Storage endpoint for %s', async (supabaseUrl, storageHost) => {
+    const client = new MediaService(
+      envSchema.parse({ SUPABASE_URL: supabaseUrl, SUPABASE_SERVICE_ROLE_KEY: 'test-key' }),
+    );
+    const fetch = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>(
+      async () => Response.json({ Id: 'fixture', Key: 'gallery-previews/booking/photo.webp' }),
+    );
+    vi.stubGlobal('fetch', fetch);
+
+    await client.put(
+      'gallery-previews',
+      'booking/photo.webp',
+      Buffer.from('fixture'),
+      'image/webp',
+    );
+
+    const [[input, init]] = fetch.mock.calls;
+    expect(new URL(String(input)).host).toBe(storageHost);
+    expect(init?.signal).toBeInstanceOf(AbortSignal);
+    expect(new Headers(init?.headers).get('x-upsert')).toBe('true');
+  });
+
   it.each([
     'https://example.com/image.webp',
     'user/../secret.webp',
@@ -171,7 +199,7 @@ describe('media boundary', () => {
     });
     expect(put).not.toHaveBeenCalled();
   });
-  it('stores final deliveries as a single full-resolution WebP with a matching download name', async () => {
+  it('keeps every byte of an uploaded final file without creating a watermarked preview', async () => {
     const input = await sharp({
       create: { width: 2400, height: 1500, channels: 3, background: 'white' },
     })
@@ -179,12 +207,11 @@ describe('media boundary', () => {
       .toBuffer();
     const put = vi.spyOn(media, 'put').mockResolvedValue();
     const file = await media.upload('deliveries', 'booking', input, 'image/png');
-    expect(file).toMatchObject({ mimeType: 'image/webp', width: 2400, height: 1500 });
-    expect(file.storagePath).toMatch(/^booking\/.+\.webp$/);
+    expect(file).toMatchObject({ mimeType: 'image/png', width: 2400, height: 1500 });
+    expect(file.storagePath).toMatch(/^booking\/.+\.png$/);
     expect(put).toHaveBeenCalledTimes(1);
     const bytes = put.mock.calls[0][2];
-    expect((await sharp(bytes).metadata()).format).toBe('webp');
-    expect(bytes.length).toBeLessThan(input.length);
+    expect(bytes.equals(input)).toBe(true);
     expect(webpFileName('ceremony.edit.PNG')).toBe('ceremony.edit.webp');
   });
   it('removes the main object if its thumbnail upload fails', async () => {

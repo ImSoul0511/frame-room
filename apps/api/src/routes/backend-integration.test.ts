@@ -112,9 +112,11 @@ describe('media and project route integration', () => {
     );
   });
   it.each([
+    { bucket: 'gallery-previews', size: 25 * 1024 * 1024, status: 201 },
+    { bucket: 'gallery-previews', size: 25 * 1024 * 1024 + 1, status: 413 },
     { bucket: 'portfolio-images', size: 50 * 1024 * 1024, status: 201 },
     { bucket: 'room-files', size: 50 * 1024 * 1024 + 1, status: 413 },
-    { bucket: 'deliveries', size: 20 * 1024 * 1024 + 1, status: 413 },
+    { bucket: 'deliveries', size: 25 * 1024 * 1024 + 1, status: 413 },
   ])('returns $status for a $size-byte upload to $bucket', async ({ bucket, size, status }) => {
     vi.spyOn(MediaService.prototype, 'authorizeUpload').mockResolvedValue(actor);
     const upload = vi.spyOn(MediaService.prototype, 'upload').mockResolvedValue({
@@ -130,7 +132,13 @@ describe('media and project route integration', () => {
     const payload = Buffer.alloc(start.length + size + end.length);
     start.copy(payload);
     end.copy(payload, start.length + size);
-    const response = await app().inject({
+    const response = await app(
+      {},
+      {
+        ...db,
+        run: async (_id, fn) => fn({ optional: async () => undefined } as Transaction),
+      },
+    ).inject({
       method: 'POST',
       url: '/v1/uploads?bucket=' + bucket + '&scopeId=' + projectId,
       headers: { ...headers, 'content-type': 'multipart/form-data; boundary=test' },

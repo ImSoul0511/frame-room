@@ -32,7 +32,7 @@ export async function loadSessionClient() {
   if (supabase) return supabase;
   runtime.pending ??= import('@supabase/supabase-js')
     .then(({ createClient }) => {
-      runtime.client ??= createClient(url, key);
+      runtime.client ??= createClient(url, key, { storage: { useNewHostname: true } });
       return runtime.client;
     })
     .finally(() => {

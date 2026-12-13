@@ -13,6 +13,8 @@ import {
   type ApiModule,
   type RouteMethod,
 } from '../plugins/route.js';
+import { changeSample, sampleAction } from '../services/portfolio-samples.js';
+import { createPortfolioUploadVerifier } from '../lib/portfolio-upload.js';
 import { assertProviderOwnership } from '../services/catalog.js';
 import * as bookings from '../services/bookings.js';
 import * as room from '../services/collaboration.js';
@@ -240,13 +242,25 @@ function registerBusiness(app: FastifyInstance, deps: ApiDependencies) {
     ),
   );
 
-  route('GET', '/v1/bookings', empty, (_c, tx) =>
-    tx.rows(
-      `select b.*, s.name as studio_name, p.display_name as client_name from bookings b left join studios s on s.id=b.studio_id
+  route('GET', '/v1/bookings', empty, async (_c, tx) => {
+    const rows = await tx.rows<
+      schemas.Booking & {
+        serviceSnapshot?: unknown;
+        gallery: Parameters<typeof schemas.proofingStage>[1] | null;
+      }
+    >(
+      `select b.*, s.name as studio_name, p.display_name as client_name,
+       case when g.id is not null then json_build_object('status',g.status,'round',g.round,
+         'approvedRound',g.approved_round,'revisionRequestedAt',g.revision_requested_at) end as gallery
+       from bookings b left join studios s on s.id=b.studio_id
+       left join galleries g on g.booking_id=b.id and b.status='proofing'
        join profiles p on p.id=b.client_id
        where private.can_read_booking(b.id) order by b.scheduled_start desc limit 100`,
-    ),
-  );
+    );
+    return rows.map(({ gallery, ...b }) =>
+      gallery ? { ...b, proofingStage: schemas.proofingStage(room.proofingTerms(b), gallery) } : b,
+    );
+  });
   route('POST', '/v1/bookings', schemas.bookingInputSchema, (c, tx, i) =>
     bookings.createBooking(tx, c.userId, i),
   );
@@ -508,10 +522,10 @@ function registerBusiness(app: FastifyInstance, deps: ApiDependencies) {
     result.images = images.map((image) => ({ ...image, ...urls.get(image.storagePath) }));
     result.deliveries = await Promise.all(
       result.deliveries.map(async (i) => {
-        const file = i as { storagePath: string; fileName: string };
+        const file = i as { storagePath: string; fileName: string; driveUrl?: string | null };
         return {
           ...(i as object),
-          url: await media.url('deliveries', file.storagePath, file.fileName),
+          url: file.driveUrl ?? (await media.url('deliveries', file.storagePath, file.fileName)),
         };
       }),
     );
@@ -601,19 +615,20 @@ function registerBusiness(app: FastifyInstance, deps: ApiDependencies) {
             [id],
           )
         : await tx.optional<{ id: string; round: number }>(
-            "select id,round from galleries where booking_id=$1 and status='open_for_selection' and round>1 for update",
-            [id],
+            "select id,round from galleries where booking_id=$1 and (status='draft' or ($2 and status='open_for_selection')) and round>1 for update",
+            [id, !room.proofingTerms(b).mode],
           );
     requireCondition(gallery, 422, 'gallery_locked');
-    return gallery;
+    return { ...gallery, retouch: room.isRetouch(b) && gallery.round > 1 };
   }
 
   route(
     'PATCH',
     '/v1/bookings/:id/gallery-drive',
     z.object({
-      url: schemas.galleryDriveUrlSchema.nullable(),
+      url: schemas.driveShareUrlSchema.nullable(),
       sourceId: schemas.idSchema.optional(),
+      expectedUrl: schemas.galleryDriveUrlSchema.optional(),
       label: z.string().trim().max(120).optional(),
       add: z.boolean().optional(),
       round: z.number().int().positive().optional(),
@@ -626,6 +641,13 @@ function registerBusiness(app: FastifyInstance, deps: ApiDependencies) {
         'stale_version',
       );
       const keys = [gallery.id, gallery.round];
+      requireCondition(
+        gallery.round > 1 ||
+          !input.url ||
+          schemas.galleryDriveUrlSchema.safeParse(input.url).success,
+        422,
+        'invalid_selection',
+      );
       let sourceId = input.sourceId;
       if (!sourceId && !input.add) {
         const sources = await tx.rows<{ id: string }>(
@@ -642,10 +664,11 @@ function registerBusiness(app: FastifyInstance, deps: ApiDependencies) {
             [...keys, sourceId, input.url, input.label ?? null],
           );
         } else {
-          await tx.one(
-            'delete from gallery_drive_sources where gallery_id=$1 and round=$2 and id=$3 returning id',
-            [...keys, sourceId],
+          const removed = await tx.optional(
+            'delete from gallery_drive_sources where gallery_id=$1 and round=$2 and id=$3 and ($4::text is null or url=$4) returning id',
+            [...keys, sourceId, input.expectedUrl ?? null],
           );
+          requireCondition(removed, 409, 'stale_version');
         }
       } else if (input.url) {
         await tx.execute(
@@ -661,7 +684,7 @@ function registerBusiness(app: FastifyInstance, deps: ApiDependencies) {
   route(
     'POST',
     '/v1/bookings/:id/gallery-images',
-    schemas.portfolioImageInputSchema.extend({ round: z.number().int().positive().optional() }),
+    schemas.galleryImageInputSchema,
     async (c, tx, i) => {
       const gallery = await editablePreviewGallery(tx, c.params.id);
       requireCondition(i.round === undefined || i.round === gallery.round, 409, 'stale_version');
@@ -671,6 +694,39 @@ function registerBusiness(app: FastifyInstance, deps: ApiDependencies) {
           409,
           'stale_version',
         );
+      requireCondition(gallery.retouch === Boolean(i.originalImageId), 422, 'invalid_selection');
+      if (i.originalImageId) {
+        requireCondition(
+          i.round === gallery.round &&
+            i.storagePath.startsWith(`${c.params.id}/round-${gallery.round}/`),
+          409,
+          'stale_version',
+        );
+        const original = await room.selectedOriginal(tx, c.params.id, i.originalImageId);
+        const file = await media.verify('gallery-previews', i.storagePath, c.params.id);
+        const replaced = await tx.optional(
+          `insert into gallery_images(gallery_id,storage_path,width,height,caption,provenance,proof_round,original_image_id)
+           values($1,$2,$3,$4,$5,$6,$7,$8)
+           on conflict(original_image_id,proof_round) do update set
+             storage_path=excluded.storage_path,width=excluded.width,height=excluded.height,
+             provenance=excluded.provenance
+           where gallery_images.gallery_id=excluded.gallery_id
+             and not exists (select 1 from photo_feedback f where f.image_id=gallery_images.id)
+           returning *`,
+          [
+            gallery.id,
+            i.storagePath,
+            file.width,
+            file.height,
+            original.caption,
+            i.provenance,
+            gallery.round,
+            i.originalImageId,
+          ],
+        );
+        requireCondition(replaced, 422, 'selection_locked');
+        return replaced;
+      }
       const file = await media.verify('gallery-previews', i.storagePath, c.params.id);
       const image = await tx.optional(
         `insert into gallery_images(gallery_id,storage_path,width,height,caption,provenance,proof_round)
@@ -701,12 +757,12 @@ function registerBusiness(app: FastifyInstance, deps: ApiDependencies) {
     await tx.one(
       `delete from gallery_images i using galleries g
          where i.id=$2 and i.gallery_id=g.id and g.booking_id=$1 and i.proof_round=g.round
-           and (g.status='draft' or (g.status='open_for_selection' and g.round>1))
+           and (g.status='draft' or ($3 and g.round>1 and g.status='open_for_selection'))
            and not exists (select 1 from gallery_selections where image_id=i.id)
            and not exists (select 1 from photo_feedback where image_id=i.id)
            and not exists (select 1 from ai_artifacts where original_image_id=i.id)
          returning i.id`,
-      [b.id, c.params.imageId],
+      [b.id, c.params.imageId, !room.proofingTerms(b).mode],
     );
     return { ok: true };
   });
@@ -728,7 +784,13 @@ function registerBusiness(app: FastifyInstance, deps: ApiDependencies) {
           (input.action !== 'group' || input.images.length > 1),
       ),
     async (c, tx, input) => {
-      const gallery = await editablePreviewGallery(tx, c.params.id);
+      const b = await booking(tx, c.params.id, true);
+      await providerSide(tx, c.params.id);
+      requireCondition(['in_progress', 'proofing'].includes(b.status), 422, 'gallery_locked');
+      const gallery = await tx.one<{ id: string; round: number }>(
+        'select id,round from galleries where booking_id=$1 for update',
+        [b.id],
+      );
       requireCondition(gallery.round === input.round, 409, 'stale_version');
       const job = await tx.optional<{ status: string }>(
         'select status from private.gallery_group_jobs where gallery_id=$1 and proof_round=$2 for update',
@@ -785,6 +847,12 @@ function registerBusiness(app: FastifyInstance, deps: ApiDependencies) {
   route('POST', '/v1/bookings/:id/selections', schemas.selectionInputSchema, (c, tx, i) =>
     room.submitSelection(tx, c.userId, c.params.id, i),
   );
+  route(
+    'POST',
+    '/v1/bookings/:id/gallery/publish',
+    z.object({ round: z.number().int().min(2) }),
+    (c, tx, i) => room.publishProof(tx, c.params.id, i.round),
+  );
   route('POST', '/v1/bookings/:id/selections/approve', empty, (c, tx) =>
     room.approveProof(tx, c.params.id, c.userId),
   );
@@ -801,6 +869,48 @@ function registerBusiness(app: FastifyInstance, deps: ApiDependencies) {
     (c, tx) => room.reopenSelection(tx, c.params.id),
     { status: 200 },
   );
+  async function deliveryTarget(
+    tx: Transaction,
+    id: string,
+    input: z.infer<typeof schemas.photoTargetSchema>,
+  ) {
+    const b = await booking(tx, id, true);
+    await providerSide(tx, id);
+    requireCondition(b.status === 'proofing', 422, 'delivery_locked');
+    const round = await room.requireDeliveryRound(tx, b);
+    requireCondition(input.round === undefined || input.round === round, 409, 'stale_version');
+    if (input.originalImageId) {
+      requireCondition(room.isRetouch(b), 422, 'invalid_selection');
+      requireCondition(input.round === round, 409, 'stale_version');
+      await room.selectedOriginal(tx, id, input.originalImageId);
+    }
+    return { b, round };
+  }
+  route(
+    'PATCH',
+    '/v1/bookings/:id/delivery-drive',
+    schemas.deliveryDriveInputSchema,
+    async (c, tx, input) => {
+      const { b, round } = await deliveryTarget(tx, c.params.id, input);
+      const key = [b.id, round, input.id];
+      if (!input.url) {
+        return tx.one(
+          'delete from deliveries where booking_id=$1 and selection_round=$2 and id=$3 and drive_url is not null returning id',
+          key,
+        );
+      }
+      const name = input.label || 'Google Drive';
+      if (input.id)
+        return tx.one(
+          'update deliveries set drive_url=$4,file_name=$5 where booking_id=$1 and selection_round=$2 and id=$3 and drive_url is not null returning *',
+          [...key, input.url, name],
+        );
+      return tx.one(
+        'insert into deliveries(booking_id,selection_round,drive_url,file_name) values($1,$2,$3,$4) returning *',
+        [b.id, round, input.url, name],
+      );
+    },
+  );
   const deliveryFileName = z
     .string()
     .trim()
@@ -813,45 +923,62 @@ function registerBusiness(app: FastifyInstance, deps: ApiDependencies) {
   route(
     'POST',
     '/v1/bookings/:id/delivery-upload',
-    z.object({
+    schemas.photoTargetSchema.extend({
       fileName: deliveryFileName,
       size: z.number().int().positive(),
     }),
     async (c, tx, i) => {
-      const b = await booking(tx, c.params.id, true);
-      await providerSide(tx, c.params.id);
-      requireCondition(b.status === 'proofing', 422, 'delivery_locked');
-      await room.requireSubmittedSelection(tx, b.id);
-      if (room.proofingTerms(b).mode) await room.requireApprovedProof(tx, b);
+      const { b } = await deliveryTarget(tx, c.params.id, i);
       return media.prepareDelivery(b.id, i.fileName, i.size);
     },
   );
   route(
     'POST',
     '/v1/bookings/:id/deliveries',
-    z.object({
+    schemas.photoTargetSchema.extend({
       storagePath: z.string().max(500),
       fileName: deliveryFileName,
       size: z.number().int().positive().optional(),
     }),
     async (c, tx, i) => {
-      const b = await booking(tx, c.params.id, true);
-      await providerSide(tx, c.params.id);
-      requireCondition(b.status === 'proofing', 422, 'delivery_locked');
-      const round = await room.requireSubmittedSelection(tx, c.params.id);
-      if (room.proofingTerms(b).mode) await room.requireApprovedProof(tx, b);
+      const { b, round } = await deliveryTarget(tx, c.params.id, i);
+      requireCondition(!i.originalImageId || i.size !== undefined, 422, 'invalid_selection');
       if (i.size !== undefined) {
-        const existing = await tx.optional(
+        const existing = await tx.optional<{ originalImageId?: string | null }>(
           'select * from deliveries where booking_id=$1 and storage_path=$2 and selection_round=$3',
           [b.id, i.storagePath, round],
         );
-        if (existing) return existing;
+        if (existing) {
+          requireCondition(
+            (existing.originalImageId ?? undefined) === i.originalImageId,
+            422,
+            'invalid_selection',
+          );
+          return existing;
+        }
         const original = await media.verifyOriginalDelivery(
           i.storagePath,
           b.id,
           i.fileName,
           i.size,
         );
+        if (i.originalImageId)
+          return tx.one(
+            `insert into deliveries(booking_id,storage_path,file_name,mime_type,selection_round,size_bytes,original_image_id)
+             values($1,$2,$3,$4,$5,$6,$7)
+             on conflict(original_image_id,selection_round) do update set storage_path=excluded.storage_path,
+               file_name=excluded.file_name,mime_type=excluded.mime_type,size_bytes=excluded.size_bytes
+             where deliveries.booking_id=excluded.booking_id returning *`,
+            [
+              b.id,
+              i.storagePath,
+              i.fileName,
+              original.contentType,
+              round,
+              i.size,
+              i.originalImageId,
+            ],
+          );
         return tx.one(
           'insert into deliveries(booking_id,storage_path,file_name,mime_type,selection_round,size_bytes) values($1,$2,$3,$4,$5,$6) returning *',
           [b.id, i.storagePath, i.fileName, original.contentType, round, i.size],
@@ -869,6 +996,19 @@ function registerBusiness(app: FastifyInstance, deps: ApiDependencies) {
         ],
       );
     },
+  );
+  const verifySample = createPortfolioUploadVerifier(env);
+  route('POST', '/v1/bookings/:id/deliveries/:deliveryId/portfolio', sampleAction, (c, tx, input) =>
+    changeSample(tx, c.params.id, c.params.deliveryId, c.userId, input, {
+      media,
+      verify: verifySample,
+      stage: (path) =>
+        db.run(c.userId, (t) =>
+          t.execute('insert into private.pending_portfolio_uploads(storage_path) values ($1)', [
+            path,
+          ]),
+        ),
+    }),
   );
   route('POST', '/v1/bookings/:id/reviews', schemas.reviewInputSchema, (c, tx, i) =>
     room.review(tx, c.userId, c.params.id, i),

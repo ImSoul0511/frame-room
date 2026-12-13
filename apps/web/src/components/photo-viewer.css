@@ -53,9 +53,9 @@ html:has(.photo-viewer[open]) {
 .photo-viewer-bar > span {
   flex: 1;
   min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
+  max-height: 25svh;
+  overflow-y: auto;
 }
 .photo-viewer-bar b {
   margin-right: 1rem;

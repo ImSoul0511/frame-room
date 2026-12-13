@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { proofingTerms } from './proofing-terms.js';
+export { proofingTerms } from './proofing-terms.js';
 import {
   messageInputSchema,
   briefContentSchema,
@@ -7,6 +9,8 @@ import {
   reviewInputSchema,
   selectionInputSchema,
   isValidSelectionCount,
+  canStageDelivery,
+  proofingStage,
   photoFeedbackInputSchema,
   type Booking,
 } from '@frameroom/shared';
@@ -42,21 +46,22 @@ export async function openRoom(tx: Transaction, id: string, forMessage = false) 
   return room;
 }
 
-export function proofingTerms(b: Booking & { serviceSnapshot?: unknown }) {
-  const parsed = z
-    .object({
-      selectionQuota: z.number().int().min(0).max(200000).nullish(),
-      revisionLimit: z.number().int().min(0).max(100).nullish(),
-      retouchedCount: z.number().int().nonnegative().optional(),
-      proofingMode: z.enum(['select', 'album', 'print']).optional(),
-    })
-    .safeParse(b.serviceSnapshot);
-  const terms = parsed.data;
-  return {
-    quota: terms?.selectionQuota ?? Math.min(200, Math.max(1, terms?.retouchedCount ?? 5)),
-    revisions: terms?.revisionLimit ?? 2,
-    mode: terms?.proofingMode,
-  };
+type ProofingBooking = Pick<Booking, 'id'> & { serviceSnapshot?: unknown };
+export function isRetouch(b: ProofingBooking) {
+  const terms = proofingTerms(b);
+  return terms.mode === 'select' && terms.quota > 0;
+}
+
+export async function selectedOriginal(tx: Transaction, bookingId: string, imageId: string) {
+  const original = await tx.optional<{ caption: string }>(
+    `select i.caption from galleries g
+     join gallery_selections s on s.gallery_id=g.id and s.round=1
+     join gallery_images i on i.id=s.image_id and i.gallery_id=g.id and i.proof_round=1
+     where g.booking_id=$1 and s.image_id=$2`,
+    [bookingId, imageId],
+  );
+  requireCondition(original, 422, 'invalid_selection');
+  return original;
 }
 export async function sendMessage(
   tx: Transaction,
@@ -206,6 +211,15 @@ export async function submitSelection(
   );
   const terms = proofingTerms(b);
   const driveNames = input.drivePhotoNames ?? [];
+  requireCondition(input.round === undefined || input.round === g.round, 409, 'stale_version');
+  const review = terms.mode === 'album' || terms.quota === 0 || (terms.mode && g.round > 1);
+  const hasNotes = Boolean(input.feedback?.length || input.albumNote?.trim());
+  if (input.approve)
+    requireCondition(
+      review && input.round === g.round && !hasNotes && !(terms.mode === 'print' && g.round === 1),
+      422,
+      'invalid_selection',
+    );
   const sources = input.driveSelections ?? [];
   requireCondition(
     !(sources.length && driveNames.length) &&
@@ -216,6 +230,7 @@ export async function submitSelection(
   const count =
     input.imageIds.length + driveNames.length + sources.reduce((sum, s) => sum + s.names.length, 0);
   requireCondition(isValidSelectionCount(count, terms, g.round), 422, 'selection_quota');
+  if (review && !input.approve) requireCondition(hasNotes, 422, 'feedback_required');
   const images = await tx.rows<{ id: string }>(
     'select id from gallery_images where gallery_id=$1 and id=any($2::uuid[])',
     [g.id, input.imageIds],
@@ -225,8 +240,8 @@ export async function submitSelection(
   const feedbackImageIds = [...new Set(feedback.map((item) => item.imageId))];
   const feedbackImages = feedbackImageIds.length
     ? await tx.rows<{ id: string }>(
-        'select id from gallery_images where gallery_id=$1 and id=any($2::uuid[])',
-        [g.id, feedbackImageIds],
+        'select id from gallery_images where gallery_id=$1 and id=any($2::uuid[]) and ($3::int is null or proof_round=$3)',
+        [g.id, feedbackImageIds, isRetouch(b) && g.round > 1 ? g.round : null],
       )
     : [];
   requireCondition(
@@ -265,7 +280,7 @@ export async function submitSelection(
       'insert into gallery_round_notes values($1,$2,$3) on conflict(gallery_id,round) do update set note=excluded.note',
       [g.id, g.round, input.albumNote],
     );
-  if (g.round > 1)
+  if (g.round > 1 && !isRetouch(b))
     await tx.execute('delete from gallery_selections where gallery_id=$1 and round=$2', [
       g.id,
       g.round,
@@ -293,20 +308,28 @@ export async function submitSelection(
       'update gallery_drive_sources set selected_names=$3 where gallery_id=$1 and round=$2',
       [g.id, g.round, driveNames],
     );
-  return tx.one("update galleries set status='selection_submitted' where id=$1 returning *", [
-    g.id,
-  ]);
+  return tx.one(
+    `update galleries set status='selection_submitted',
+      approved_round=case when $2 then round end where id=$1 returning *`,
+    [g.id, Boolean(input.approve)],
+  );
 }
 
 export async function approveProof(tx: Transaction, bookingId: string, actorId: string) {
   const b = await booking(tx, bookingId, true);
   requireCondition(b.clientId === actorId);
   requireCondition(b.status === 'proofing', 422, 'selection_locked');
-  return tx.one(
+  const approved = await tx.one(
     `update galleries set approved_round=round where booking_id=$1 and status='selection_submitted'
-      and revision_requested_at is null and ($2::boolean=false or round>=2) returning *`,
+      and revision_requested_at is null and approved_round is distinct from round
+      and ($2::boolean=false or round>=2) returning *`,
     [bookingId, proofingTerms(b).mode === 'print'],
   );
+  await tx.execute("select private.notify_booking_parties($1,'proofApproved',$2)", [
+    bookingId,
+    actorId,
+  ]);
+  return approved;
 }
 export async function reopenSelection(tx: Transaction, bookingId: string) {
   const b = await booking(tx, bookingId, true);
@@ -324,16 +347,40 @@ export async function reopenSelection(tx: Transaction, bookingId: string) {
   );
   requireCondition(gallery.revisionRequestedAt, 422, 'revision_request_required');
   const updated = await tx.one(
-    "update galleries set status='open_for_selection',round=round+1,revision_requested_at=null,approved_round=null where booking_id=$1 returning *",
-    [bookingId],
+    'update galleries set status=$2,round=round+1,revision_requested_at=null,approved_round=null where booking_id=$1 returning *',
+    [bookingId, proofingTerms(b).mode ? 'draft' : 'open_for_selection'],
   );
   await tx.execute(
     `insert into gallery_selections(gallery_id,image_id,round,selected_by)
-     select gallery_id,image_id,round+1,selected_by from gallery_selections where gallery_id=(
+     select gallery_id,image_id,$3,selected_by from gallery_selections where gallery_id=(
        select id from galleries where booking_id=$1) and round=$2`,
-    [bookingId, gallery.round],
+    [bookingId, isRetouch(b) ? 1 : gallery.round, gallery.round + 1],
   );
   return updated;
+}
+
+export async function publishProof(tx: Transaction, bookingId: string, round: number) {
+  const b = await booking(tx, bookingId, true);
+  await providerSide(tx, bookingId);
+  requireCondition(b.status === 'proofing' && round > 1, 422, 'gallery_locked');
+  const draft = await tx.optional<{ id: string }>(
+    "select id from galleries where booking_id=$1 and round=$2 and status='draft' for update",
+    [bookingId, round],
+  );
+  requireCondition(draft, 409, 'stale_version');
+  const published = await tx.optional(
+    `update galleries set status='open_for_selection' where id=$1 and (
+      exists (select 1 from gallery_images where gallery_id=$1 and proof_round=$2)
+      or exists (select 1 from gallery_drive_sources where gallery_id=$1 and round=$2)
+    ) returning *`,
+    [draft.id, round],
+  );
+  requireCondition(published, 422, 'gallery_required');
+  await tx.execute(
+    "insert into notifications(recipient_id,booking_id,event) values($1,$2,'revisedProofReady')",
+    [b.clientId, bookingId],
+  );
+  return published;
 }
 
 export async function requestSelectionRevision(
@@ -354,10 +401,15 @@ export async function requestSelectionRevision(
     422,
     'revision_limit',
   );
-  return tx.one(
-    'update galleries set approved_round=null,revision_requested_at=coalesce(revision_requested_at,now()) where booking_id=$1 returning *',
+  const requested = await tx.one(
+    'update galleries set approved_round=null,revision_requested_at=now() where booking_id=$1 and revision_requested_at is null returning *',
     [bookingId],
   );
+  await tx.execute("select private.notify_booking_parties($1,'proofRevisionRequested',$2)", [
+    bookingId,
+    actorId,
+  ]);
+  return requested;
 }
 
 export async function addPhotoFeedback(
@@ -370,8 +422,9 @@ export async function addPhotoFeedback(
   requireCondition(b.clientId === actorId);
   requireCondition(b.status === 'proofing', 422, 'selection_locked');
   const g = await tx.one<{ id: string; round: number; status: string }>(
-    'select g.* from galleries g join gallery_images i on i.gallery_id=g.id where g.booking_id=$1 and i.id=$2 for update of g',
-    [bookingId, input.imageId],
+    `select g.* from galleries g join gallery_images i on i.gallery_id=g.id
+     where g.booking_id=$1 and i.id=$2 and (not $3::boolean or g.round=i.proof_round) for update of g`,
+    [bookingId, input.imageId, isRetouch(b)],
   );
   requireCondition(
     g.status === 'open_for_selection' && g.round === input.round,
@@ -384,21 +437,20 @@ export async function addPhotoFeedback(
   );
 }
 
-export async function requireSubmittedSelection(tx: Transaction, bookingId: string) {
+export async function requireDeliveryRound(tx: Transaction, b: ProofingBooking) {
   const gallery = await tx.optional<{ round: number; approvedRound?: number | null }>(
-    "select round from galleries where booking_id=$1 and status='selection_submitted' and revision_requested_at is null",
-    [bookingId],
-  );
-  requireCondition(gallery, 422, 'selection_delivery_required');
-  return gallery.round;
-}
-export async function requireApprovedProof(tx: Transaction, b: Booking) {
-  const approved = await tx.optional(
-    `select id from galleries where booking_id=$1
-    and approved_round=round and revision_requested_at is null`,
+    "select round,approved_round from galleries where booking_id=$1 and status='selection_submitted' and revision_requested_at is null",
     [b.id],
   );
-  requireCondition(approved, 422, 'selection_delivery_required');
+  requireCondition(
+    gallery &&
+      canStageDelivery(
+        proofingStage(proofingTerms(b), { ...gallery, status: 'selection_submitted' }),
+      ),
+    422,
+    'selection_delivery_required',
+  );
+  return gallery.round;
 }
 export async function review(
   tx: Transaction,

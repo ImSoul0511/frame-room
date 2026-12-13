@@ -5,6 +5,8 @@ const chunkSize = 6 * 1024 * 1024;
 type Ticket = { storagePath: string; token: string; mimeType: string };
 export type DeliveryUpload = {
   file: File;
+  originalImageId?: string;
+  round?: number;
   ticket?: Ticket;
   uploadUrl?: URL;
   uploaded?: boolean;
@@ -12,9 +14,13 @@ export type DeliveryUpload = {
 
 export async function uploadDelivery(bookingId: string, transfer: DeliveryUpload) {
   const { file } = transfer;
+  const target = transfer.originalImageId
+    ? { originalImageId: transfer.originalImageId, round: transfer.round }
+    : {};
   const path = `/v1/bookings/${bookingId}`;
   if (!supabase || !env.VITE_SUPABASE_URL) throw new RequestError(503, 'storage_not_configured');
   const ticket = (transfer.ticket ??= await post<Ticket>(`${path}/delivery-upload`, {
+    ...target,
     fileName: file.name,
     size: file.size,
   }));
@@ -34,6 +40,7 @@ export async function uploadDelivery(bookingId: string, transfer: DeliveryUpload
     transfer.uploaded = true;
   }
   return post(`${path}/deliveries`, {
+    ...target,
     storagePath: ticket.storagePath,
     fileName: file.name,
     size: file.size,

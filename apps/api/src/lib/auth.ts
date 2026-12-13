@@ -21,6 +21,9 @@ function createAuthClient(env: ApiEnv): SupabaseClient | undefined {
   if (!env.SUPABASE_URL || !env.SUPABASE_ANON_KEY) return undefined;
   return createClient(env.SUPABASE_URL, env.SUPABASE_ANON_KEY, {
     auth: { persistSession: false, autoRefreshToken: false },
+    global: {
+      fetch: (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(10_000) }),
+    },
   });
 }
 

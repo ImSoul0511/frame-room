@@ -273,6 +273,11 @@ export const portfolioImageInputSchema = z.object({
   source: z.string().max(500).nullable().default(null),
   licenseNote: z.string().max(500).nullable().default(null),
 });
+export const photoTargetSchema = z.object({
+  originalImageId: idSchema.optional(),
+  round: z.number().int().positive().optional(),
+});
+export const galleryImageInputSchema = portfolioImageInputSchema.merge(photoTargetSchema);
 export const projectInputSchema = z.object({
   studioId: idSchema.optional(),
   title: shortText,
@@ -316,6 +321,17 @@ export const projectPatchSchema = z.object({
   brief: briefContentSchema.optional(),
   referencePaths: z.array(z.string().max(500)).max(12).optional(),
 });
+const proofingStageSchema = z.enum([
+  'preparingProof',
+  'selectingPhotos',
+  'reviewingPhotos',
+  'awaitingSelectionApproval',
+  'awaitingProofApproval',
+  'awaitingLayoutRequest',
+  'revisionRequested',
+  'preparingDelivery',
+]);
+
 export const projectSchema = projectInputSchema.extend({
   selectedArtifactIds: z.array(idSchema),
   id: idSchema,
@@ -323,6 +339,11 @@ export const projectSchema = projectInputSchema.extend({
   studioId: idSchema.nullish(),
   studioName: z.string().nullish(),
   serviceStudioName: z.string().nullish(),
+  bookingRole: z.enum(['client', 'photographer', 'manager']).nullish(),
+  bookingStatus: bookingStatusSchema.nullish(),
+  sampleAction: z.boolean().optional(),
+  proofingStage: proofingStageSchema.optional(),
+  scheduledStart: z.string().nullish(),
   sentInvitation: z
     .object({
       serviceName: z.string(),
@@ -427,7 +448,31 @@ export const completionHoldInputSchema = z.object({
   version: z.number().int().min(1),
   reason: z.string().trim().min(1).max(1000),
 });
+export function proofingStage(
+  terms: { mode?: 'select' | 'print' | 'album'; quota: number },
+  gallery: {
+    status: string;
+    round: number;
+    revisionRequestedAt?: string | null;
+    approvedRound?: number | null;
+  },
+): z.infer<typeof proofingStageSchema> {
+  const selection = terms.mode !== 'album' && terms.quota > 0 && gallery.round === 1;
+  if (gallery.status === 'draft' && gallery.round > 1) return 'preparingProof';
+  if (gallery.status !== 'selection_submitted')
+    return selection ? 'selectingPhotos' : 'reviewingPhotos';
+  if (gallery.revisionRequestedAt) return 'revisionRequested';
+  if (terms.mode === 'print' && gallery.round === 1) return 'awaitingLayoutRequest';
+  if (!terms.mode || gallery.approvedRound === gallery.round) return 'preparingDelivery';
+  return selection ? 'awaitingSelectionApproval' : 'awaitingProofApproval';
+}
+
+export function canStageDelivery(stage: z.infer<typeof proofingStageSchema>) {
+  return stage === 'awaitingSelectionApproval' || stage === 'preparingDelivery';
+}
+
 export const bookingSchema = z.object({
+  proofingStage: proofingStageSchema.optional(),
   studioName: z.string().nullish(),
   id: idSchema,
   clientId: idSchema,
@@ -495,8 +540,24 @@ export const galleryDriveUrlSchema = z
   .regex(
     /^https:\/\/drive\.google\.com\/drive\/(?:u\/\d+\/)?folders\/[A-Za-z0-9_-]+(?:\?[^\s#]*)?$/,
   );
+export const driveShareUrlSchema = z
+  .string()
+  .trim()
+  .max(2048)
+  .url()
+  .regex(
+    /^https:\/\/drive\.google\.com\/(?:drive\/(?:u\/\d+\/)?folders\/[\w-]+|file\/(?:u\/\d+\/)?d\/[\w-]+(?:\/(?:view|edit|preview))?)\/?(?:[?#][^\s]*)?$/,
+  );
+export const deliveryDriveInputSchema = z
+  .object({
+    round: z.number().int().positive(),
+    url: driveShareUrlSchema.nullable(),
+    id: idSchema.optional(),
+    label: z.string().trim().max(120).default(''),
+  })
+  .refine((input) => input.url || input.id);
 export function driveFolderId(url: string) {
-  return new URL(url).pathname.split('/').pop() ?? '';
+  return new URL(url).pathname.match(/\/(?:folders|d)\/([\w-]+)/)?.[1] ?? '';
 }
 
 export const shootConfirmationWindowMs = 24 * 60 * 60 * 1000;
@@ -513,6 +574,8 @@ export function isValidSelectionCount(
 }
 
 export const selectionInputSchema = z.object({
+  round: z.number().int().positive().optional(),
+  approve: z.boolean().optional(),
   imageIds: z.array(idSchema).max(10000),
   albumNote: z.string().trim().max(2000).optional(),
   driveSelections: z

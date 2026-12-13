@@ -1,6 +1,6 @@
 ﻿import { useEffect, useId, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import type { Profile } from '@frameroom/shared';
+import { defaultUploadInputLimit, type Profile } from '@frameroom/shared';
 import { UserAvatar } from '../../components/UserAvatar';
 import { Feedback, Modal } from '../../components/ui';
 import { patch, profileImageUrl, upload } from '../../lib/api';
@@ -97,7 +97,7 @@ export function PhotoEditButton({
         save.reset();
         if (
           !['image/jpeg', 'image/png', 'image/webp'].includes(file.type) ||
-          file.size > 20 * 1024 * 1024
+          file.size > defaultUploadInputLimit
         ) {
           setInvalid(true);
           return;

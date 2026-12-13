@@ -39,6 +39,8 @@ vi.mock('../services/media.js', async (importOriginal) => {
           ),
         ),
         verify: vi.fn(),
+        prepareDelivery: vi.fn().mockResolvedValue({ token: 'fixture' }),
+        verifyOriginalDelivery: vi.fn().mockResolvedValue({ contentType: 'image/jpeg' }),
       };
     }),
   };
@@ -173,6 +175,160 @@ describe('booking routes (105a)', () => {
     expect(res.json().data).toEqual([listed]);
     expect(tx.rows.mock.calls[0][0]).toContain('p.display_name as client_name');
     expect(tx.rows.mock.calls[0][0]).toContain('private.can_read_booking(b.id)');
+    await app.close();
+  });
+
+  it('summarizes submitted selections without returning gallery records', async () => {
+    const { app, tx } = createTestApp();
+    const booking = {
+      ...SAMPLE_BOOKING,
+      status: 'proofing',
+      serviceSnapshot: { proofingMode: 'select' },
+    };
+    const gallery = { status: 'selection_submitted', round: 1 };
+    tx.rows.mockResolvedValueOnce([
+      { ...booking, gallery },
+      { ...booking, gallery: { ...gallery, approvedRound: 1 } },
+      { ...booking, gallery: { ...gallery, revisionRequestedAt: '2026-01-01' } },
+    ]);
+    const res = await app.inject({
+      method: 'GET',
+      url: '/v1/bookings',
+      headers: { authorization: 'Bearer provider-token' },
+    });
+    expect(res.json().data).toEqual([
+      { ...booking, proofingStage: 'awaitingSelectionApproval' },
+      { ...booking, proofingStage: 'preparingDelivery' },
+      { ...booking, proofingStage: 'revisionRequested' },
+    ]);
+    await app.close();
+  });
+
+  it.each([
+    ['select', 1, null, 201],
+    ['select', 2, 1, 422],
+    ['album', 1, null, 422],
+    ['print', 1, null, 422],
+    ['print', 2, 2, 201],
+  ] as const)(
+    'checks %s round %i for both upload and registration',
+    async (mode, round, approvedRound, expected) => {
+      const { app, tx } = createTestApp();
+      vi.mocked(access.booking).mockResolvedValue({
+        ...SAMPLE_BOOKING,
+        status: 'proofing',
+        serviceSnapshot: { proofingMode: mode },
+      });
+      const file = { fileName: 'final.jpg', size: 123 };
+      tx.one.mockResolvedValue({ id: 'file', ...file });
+      for (const action of ['delivery-upload', 'deliveries']) {
+        tx.optional.mockResolvedValueOnce({ round, approvedRound });
+        const res = await app.inject({
+          method: 'POST',
+          url: `/v1/bookings/${BOOKING_ID}/${action}`,
+          headers: { authorization: 'Bearer provider-token' },
+          payload: { ...file, storagePath: 'fixture' },
+        });
+        expect(res.statusCode).toBe(expected);
+      }
+      expect(access.providerSide).toHaveBeenCalledTimes(2);
+      expect(tx.optional.mock.calls[0][0]).toContain('revision_requested_at is null');
+      if (expected === 201)
+        expect(tx.one).toHaveBeenCalledWith(expect.stringContaining('insert into deliveries'), [
+          BOOKING_ID,
+          'fixture',
+          'final.jpg',
+          'image/jpeg',
+          round,
+          123,
+        ]);
+      else expect(tx.one).not.toHaveBeenCalled();
+      await app.close();
+    },
+  );
+
+  it('stages, changes and removes a Drive link only for an eligible booking and round', async () => {
+    const { app, tx } = createTestApp();
+    vi.mocked(access.booking).mockResolvedValue({
+      ...SAMPLE_BOOKING,
+      status: 'proofing',
+      serviceSnapshot: { proofingMode: 'select' },
+    });
+    const send = (url: string | null, id?: string) =>
+      app.inject({
+        method: 'PATCH',
+        url: `/v1/bookings/${BOOKING_ID}/delivery-drive`,
+        headers: { authorization: 'Bearer provider-token' },
+        payload: { url, id, round: 1, label: 'Video' },
+      });
+    const link = 'https://drive.google.com/file/d/clip/view?usp=sharing';
+    expect((await send('https://drive.google.com.invalid/file/d/x/view')).statusCode).toBe(400);
+    expect((await send(null)).statusCode).toBe(400);
+    tx.optional.mockResolvedValueOnce(null).mockResolvedValueOnce({ round: 2, approvedRound: 2 });
+    expect((await send(link)).statusCode).toBe(422);
+    expect((await send(link)).statusCode).toBe(409);
+    expect(tx.one).not.toHaveBeenCalled();
+    tx.optional.mockResolvedValue({ round: 1 });
+    tx.one.mockResolvedValue({ id: ADDON_ID });
+    expect((await send(link)).statusCode).toBe(200);
+    expect(tx.one).toHaveBeenCalledWith(expect.stringContaining('insert into deliveries'), [
+      BOOKING_ID,
+      1,
+      link,
+      'Video',
+    ]);
+    const folder = 'https://drive.google.com/drive/u/0/folders/videos';
+    expect((await send(folder, ADDON_ID)).statusCode).toBe(200);
+    expect(tx.one).toHaveBeenCalledWith(expect.stringContaining('update deliveries'), [
+      BOOKING_ID,
+      1,
+      ADDON_ID,
+      folder,
+      'Video',
+    ]);
+    expect((await send(null, ADDON_ID)).statusCode).toBe(200);
+    expect(tx.one).toHaveBeenCalledWith(expect.stringContaining('delete from deliveries'), [
+      BOOKING_ID,
+      1,
+      ADDON_ID,
+    ]);
+    expect(access.providerSide).toHaveBeenCalledTimes(5);
+    await app.close();
+  });
+
+  it('only associates final files with a selected original and replaces the same delivery slot', async () => {
+    const { app, tx } = createTestApp();
+    vi.mocked(access.booking).mockResolvedValue({
+      ...SAMPLE_BOOKING,
+      status: 'proofing',
+      serviceSnapshot: { proofingMode: 'select' },
+    });
+    const send = () =>
+      app.inject({
+        method: 'POST',
+        url: `/v1/bookings/${BOOKING_ID}/deliveries`,
+        headers: { authorization: 'Bearer provider-token' },
+        payload: {
+          originalImageId: ADDON_ID,
+          round: 1,
+          storagePath: 'fixture',
+          fileName: 'edited.jpg',
+          size: 123,
+        },
+      });
+    tx.optional.mockResolvedValueOnce({ round: 1 }).mockResolvedValueOnce(null);
+    expect((await send()).statusCode).toBe(422);
+    expect(tx.one).not.toHaveBeenCalled();
+    tx.optional
+      .mockResolvedValueOnce({ round: 1 })
+      .mockResolvedValueOnce({ caption: 'original' })
+      .mockResolvedValueOnce(null);
+    tx.one.mockResolvedValue({ id: 'file' });
+    expect((await send()).statusCode).toBe(201);
+    expect(tx.one).toHaveBeenCalledWith(
+      expect.stringContaining('on conflict(original_image_id,selection_round)'),
+      [BOOKING_ID, 'fixture', 'edited.jpg', 'image/jpeg', 1, 123, ADDON_ID],
+    );
     await app.close();
   });
 
@@ -901,7 +1057,10 @@ describe('booking workspace (105d)', () => {
     tx.rows
       .mockResolvedValueOnce([]) // assigned photographers
       .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([SAMPLE_DELIVERY])
+      .mockResolvedValueOnce([
+        SAMPLE_DELIVERY,
+        { driveUrl: 'https://drive.google.com/file/d/clip/view', fileName: 'Video' },
+      ])
       .mockResolvedValueOnce([]);
 
     const res = await app.inject({
@@ -915,6 +1074,11 @@ describe('booking workspace (105d)', () => {
     expect(data.isProvider).toBe(true);
     expect(data.deliveries).toEqual([
       { ...SAMPLE_DELIVERY, url: 'https://signed.example.com/file' },
+      {
+        driveUrl: 'https://drive.google.com/file/d/clip/view',
+        url: 'https://drive.google.com/file/d/clip/view',
+        fileName: 'Video',
+      },
     ]);
     await app.close();
   });
@@ -938,6 +1102,40 @@ describe('booking workspace (105d)', () => {
     expect(proofingRes.json().data.deliveries).toEqual([]);
     await app.close();
   });
+
+  it.each([true, false])(
+    'filters draft images and Drive links before signing for provider=%s',
+    async (provider) => {
+      const { app, tx } = createTestApp();
+      tx.one
+        .mockResolvedValueOnce(SAMPLE_PROJECT)
+        .mockResolvedValueOnce({ value: provider })
+        .mockResolvedValueOnce({ value: provider });
+      tx.optional
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({ id: 'gallery', status: 'draft', round: 2 })
+        .mockResolvedValue(null);
+      tx.rows.mockResolvedValue([]);
+      const res = await app.inject({
+        method: 'GET',
+        url: `/v1/bookings/${BOOKING_ID}/workspace`,
+        headers: { authorization: provider ? 'Bearer provider-token' : 'Bearer client-token' },
+      });
+      expect(res.statusCode).toBe(200);
+      const hiddenRound = provider ? null : 2;
+      expect(tx.rows).toHaveBeenCalledWith(
+        expect.stringContaining('i.proof_round is distinct from $3'),
+        ['gallery', false, hiddenRound],
+      );
+      expect(tx.rows).toHaveBeenCalledWith(
+        expect.stringContaining(
+          'gallery_drive_sources where gallery_id=$1 and round is distinct from $2',
+        ),
+        ['gallery', hiddenRound],
+      );
+      await app.close();
+    },
+  );
 
   it('returns 404 when caller is not a booking participant', async () => {
     vi.mocked(access.booking).mockRejectedValueOnce(new ApiError(404, 'NOT_FOUND', 'not_found'));

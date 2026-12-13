@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { useStrings } from '../lib/i18n';
 import type { Image } from '../lib/types';
 import './photo-viewer.css';
@@ -31,7 +32,7 @@ export function ExpandPhoto({ onClick, caption }: { onClick: () => void; caption
       className="photo-expand"
       title={t.site.fullscreen}
       aria-label={[t.site.fullscreen, caption].filter(Boolean).join(' · ')}
-      onClick={onClick}
+      onClick={() => flushSync(onClick)}
     >
       <ExpandIcon />
     </button>
@@ -73,7 +74,9 @@ export function PhotoViewer({
     modal.showModal();
     // A native dialog cannot itself enter fullscreen. Keep the viewport viewer
     // usable on browsers that do not allow fullscreen on its content either.
-    if (startFullscreen) void canvas.requestFullscreen?.().catch(() => {});
+    if (startFullscreen && document.fullscreenEnabled && navigator.userActivation?.isActive) {
+      void canvas.requestFullscreen().catch(() => {});
+    }
     const sync = () => setExpanded(document.fullscreenElement === canvas);
     canvas.addEventListener('fullscreenchange', sync);
     return () => {

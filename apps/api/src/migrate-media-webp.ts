@@ -3,7 +3,6 @@ import { setTimeout as delay } from 'node:timers/promises';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { loadEnv } from './config/env.js';
 import {
-  defaultUploadInputLimit,
   encodeWebp,
   inspectImage,
   MediaService,
@@ -98,14 +97,11 @@ async function convertObject(client: SupabaseClient, bucket: string, file: Store
   if (blob.size > maxInput) throw new Error('Input exceeds the upload limit');
   const input = Buffer.from(await blob.arrayBuffer());
   const meta = await inspectImage(input);
-  const byteLimit =
-    bucket === 'deliveries'
-      ? defaultUploadInputLimit
-      : (bucket === 'ai-artifacts' ? 5 : 2) * 1024 * 1024;
+  const byteLimit = (bucket === 'ai-artifacts' ? 5 : 2) * 1024 * 1024;
   const bytes =
     meta.format === 'webp' && input.length <= byteLimit
       ? input
-      : (await encodeWebp(input, 16383, bucket === 'deliveries' ? 88 : 80, byteLimit)).data;
+      : (await encodeWebp(input, 16383, 80, byteLimit)).data;
   // All database references, thumbnail paths, embedded brief versions and signed links
   // keep addressing the same key. Replace a whole object only after encoding succeeds.
   await retryStorage(async () => {
@@ -128,13 +124,18 @@ export async function migrateMedia(client: SupabaseClient, apply: boolean) {
     for await (const file of listImages(client, bucket)) {
       totals.checked++;
       try {
-        if (file.mime !== 'image/webp') {
+        if (bucket === 'deliveries') {
+          // Only repair metadata left by a previous migration. Never transcode a final file.
+          if (
+            file.mime === 'image/webp' &&
+            !file.path.endsWith('.webp') &&
+            (await repairDelivery(client, file.path, apply))
+          )
+            totals.deliveryMetadata++;
+        } else if (file.mime !== 'image/webp') {
           if (apply) totals.bytesSaved += await convertObject(client, bucket, file);
           totals.conversions++;
         }
-        // Retry also repairs a crash after the object was replaced but before the row update.
-        if (bucket === 'deliveries' && (await repairDelivery(client, file.path, apply)))
-          totals.deliveryMetadata++;
       } catch (error) {
         totals.failed++;
         process.stderr.write(

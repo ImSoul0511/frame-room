@@ -941,6 +941,9 @@ body {
   margin: 0;
   padding: 0;
 }
+.booking-status-filter {
+  margin-bottom: 16px;
+}
 .booking-card {
   grid-template-columns: minmax(0, 1fr) auto;
   padding: 24px;

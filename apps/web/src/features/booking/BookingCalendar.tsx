@@ -10,6 +10,7 @@ import { Action, Feedback, QueryState } from '../../components/ui';
 import { UnavailableTimeForm } from './UnavailableTimeForm';
 import { BookingTimeRange } from './BookingTimeRange';
 import { overlapsShootDay, shootDateKey, shootDaySegment } from './booking-schedule';
+import { bookingStatusLabel } from './booking-status';
 
 type Block = {
   id: string;
@@ -21,8 +22,15 @@ type Block = {
 };
 type CalendarBooking = Pick<
   Booking,
-  'id' | 'status' | 'serviceName' | 'clientName' | 'scheduledStart' | 'scheduledEnd' | 'studioName'
->;
+  | 'id'
+  | 'status'
+  | 'proofingStage'
+  | 'serviceName'
+  | 'clientName'
+  | 'scheduledStart'
+  | 'scheduledEnd'
+  | 'studioName'
+> & { clientId?: Booking['clientId'] };
 type CalendarProps =
   | { bookings: CalendarBooking[]; studioId?: never; readOnly?: never }
   | { studioId: string; bookings?: never; readOnly?: boolean };
@@ -32,7 +40,7 @@ const shootToday = () => new Date(`${shootDateKey(new Date())}T00:00:00`);
 export function BookingCalendar({ bookings, studioId, readOnly = false }: CalendarProps) {
   const t = useStrings();
   const { language } = useLanguage();
-  const { profile } = useAuth();
+  const { profile, session } = useAuth();
   const personal = profile?.roles.includes('photographer') ?? false;
   const manager = profile?.roles.includes('studio_manager') ?? false;
   const canBlockTime = !readOnly && Boolean(studioId || personal || manager);
@@ -236,7 +244,9 @@ export function BookingCalendar({ bookings, studioId, readOnly = false }: Calend
                       tabIndex={isOptimisticId(booking.id) ? -1 : undefined}
                     >
                       <strong>{label}</strong>
-                      <span>{t.statuses[booking.status]}</span>
+                      <span>
+                        {bookingStatusLabel(t, booking, booking.clientId === session?.user.id)}
+                      </span>
                       {!studioId && <span>{booking.studioName ?? t.messaging.personal}</span>}
                       <span>
                         {booking.clientName ? `${t.client}: ${booking.clientName}` : t.client}

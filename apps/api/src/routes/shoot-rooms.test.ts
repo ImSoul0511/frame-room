@@ -384,6 +384,83 @@ describe('shoot room collaboration (106a)', () => {
 });
 
 describe('gallery proofing and selections (106b)', () => {
+  it('publishes only a nonempty draft once and notifies only the booking client', async () => {
+    const app = createTestApp();
+    const publish = () =>
+      app.inject({
+        method: 'POST',
+        url: `/v1/bookings/${BOOKING_ID}/gallery/publish`,
+        headers: { authorization: 'Bearer provider' },
+        payload: { round: 2 },
+      });
+    const prepare = (allowed: boolean, draft = true) => {
+      queue.push(
+        { kind: 'one', value: { allowed: true } },
+        { kind: 'one', value: sampleBooking('proofing') },
+        { kind: 'one', value: { allowed } },
+      );
+      if (allowed) queue.push({ kind: 'optional', value: draft ? { id: GALLERY_ID } : undefined });
+    };
+    prepare(false);
+    expect((await publish()).statusCode).toBe(403);
+    prepare(true);
+    queue.push({ kind: 'optional', value: undefined });
+    expect((await publish()).statusCode).toBe(422);
+    prepare(true);
+    queue.push(
+      { kind: 'optional', value: { id: GALLERY_ID, round: 2, status: 'open_for_selection' } },
+      { kind: 'execute' },
+    );
+    expect((await publish()).statusCode).toBe(201);
+    prepare(true, false);
+    expect((await publish()).statusCode).toBe(409);
+    expect(executedSql.filter((row) => row.sql.includes('revisedProofReady'))).toEqual([
+      {
+        sql: expect.stringContaining('insert into notifications'),
+        params: [CLIENT_ID, BOOKING_ID],
+      },
+    ]);
+  });
+  it('requires a selected original for each retouch and upserts one preview per round', async () => {
+    const app = createTestApp();
+    const replace = (originalImageId?: string) => {
+      queue.push(
+        { kind: 'one', value: { allowed: true } },
+        {
+          kind: 'one',
+          value: { ...sampleBooking('proofing'), serviceSnapshot: { proofingMode: 'select' } },
+        },
+        { kind: 'one', value: { allowed: true } },
+        { kind: 'optional', value: { id: GALLERY_ID, round: 2 } },
+      );
+      if (originalImageId)
+        queue.push({
+          kind: 'optional',
+          value: originalImageId === IMAGE_1_ID ? { caption: 'original.jpg' } : undefined,
+        });
+      if (originalImageId === IMAGE_1_ID)
+        queue.push({ kind: 'optional', value: { id: IMAGE_2_ID } });
+      return app.inject({
+        method: 'POST',
+        url: `/v1/bookings/${BOOKING_ID}/gallery-images`,
+        headers: { authorization: 'Bearer provider' },
+        payload: { storagePath: `${BOOKING_ID}/round-2/revision.webp`, round: 2, originalImageId },
+      });
+    };
+    expect((await replace()).statusCode).toBe(422);
+    expect((await replace(IMAGE_2_ID)).statusCode).toBe(422);
+    expect(verifyMock).not.toHaveBeenCalled();
+    verifyMock.mockResolvedValue({ width: 100, height: 200 });
+    expect((await replace(IMAGE_1_ID)).statusCode).toBe(201);
+    expect(executedSql.at(-1)?.sql).toContain('on conflict(original_image_id,proof_round)');
+    expect(executedSql.at(-1)?.sql).toContain('provenance=excluded.provenance');
+    expect(executedSql.at(-1)?.params?.slice(-4)).toEqual([
+      'original.jpg',
+      'captured',
+      2,
+      IMAGE_1_ID,
+    ]);
+  });
   it('attaches a Drive folder only in an editable round and saves the customer’s selected filenames', async () => {
     const app = createTestApp();
     const url = 'https://drive.google.com/drive/folders/preview-set';

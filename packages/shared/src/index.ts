@@ -4,6 +4,19 @@ export * from './business.js';
 export * from './locale.js';
 export * from './locations.js';
 
+export const defaultUploadInputLimitMiB = 25;
+export const defaultUploadInputLimit = defaultUploadInputLimitMiB * 1024 * 1024;
+const largeImageInputBuckets = new Set([
+  'portfolio-images',
+  'brief-references',
+  'room-files',
+  'conversation-files',
+]);
+
+export function uploadInputLimit(bucket: string) {
+  return largeImageInputBuckets.has(bucket) ? 50 * 1024 * 1024 : defaultUploadInputLimit;
+}
+
 export const adminRoles = ['system_admin', 'admin_viewer'] as const;
 export const adminRoleSchema = z.enum(adminRoles);
 export const adminRoleChangeSchema = z

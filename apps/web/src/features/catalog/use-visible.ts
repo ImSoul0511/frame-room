@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 
-export function useVisible<T extends Element>() {
+export function useVisible<T extends Element>(rootMargin?: string) {
   const ref = useRef<T>(null);
   const [visible, setVisible] = useState(false);
   useEffect(() => {
@@ -8,14 +8,17 @@ export function useVisible<T extends Element>() {
       setVisible(true);
       return;
     }
-    const observer = new IntersectionObserver(([entry]) => {
-      if (entry.isIntersecting) {
-        setVisible(true);
-        observer.disconnect();
-      }
-    });
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) {
+          setVisible(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin },
+    );
     observer.observe(ref.current);
     return () => observer.disconnect();
-  }, []);
+  }, [rootMargin]);
   return { ref, visible };
 }

@@ -24,7 +24,15 @@ export function notificationDestination({ bookingId, studioId, event }: Notice) 
   if (bookingId) {
     const path = '/bookings/' + encodeURIComponent(bookingId);
     if (
-      ['previewsReady', 'selectionSubmitted', 'previewDueSoon', 'selectionDueSoon'].includes(event)
+      [
+        'previewsReady',
+        'revisedProofReady',
+        'proofApproved',
+        'proofRevisionRequested',
+        'selectionSubmitted',
+        'previewDueSoon',
+        'selectionDueSoon',
+      ].includes(event)
     )
       return path + '?tab=gallery';
     if (['retouchedPhotosDelivered', 'highlightsDueSoon', 'retouchDueSoon'].includes(event))

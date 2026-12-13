@@ -114,6 +114,8 @@ const vi: Record<GuideTopic, Guide> = {
         title: 'Người xem dự án và ảnh bàn giao',
         paragraphs: [
           'Thành viên được thêm vào dự án có thể xem thông tin dự án. Quyền xem lịch chụp và tệp bàn giao còn tùy vào vai trò của người đó trong buổi chụp. Hãy kiểm tra tên tài khoản trước khi thêm người.',
+          'Nếu có nút “Nhập ảnh để nhóm và chọn”, người chụp có thể nhập ảnh từ thư mục Drive đã cho phép xem qua liên kết. Ảnh xem trước được lưu riêng trong dự án và vẫn còn khi đổi quyền truy cập Drive.',
+          'Sau khi hoàn thành dự án, mở Ảnh & retouch để xin phép khách dùng từng ảnh bàn giao làm portfolio. Khách có thể đồng ý hoặc từ chối. Ảnh được đồng ý có thể sao chép vào bộ ảnh nháp cá nhân.',
           'Nếu dùng Google Drive, hãy kiểm tra quyền truy cập ngay trong Drive. Khi cần ngừng chia sẻ, nhớ xem lại cả danh sách người được mời và chế độ truy cập bằng liên kết.',
         ],
         action: { label: 'Kiểm tra dự án', to: '/projects' },
@@ -241,6 +243,8 @@ const en: Record<GuideTopic, Guide> = {
         title: 'Project members and delivered files',
         paragraphs: [
           'People added to a project can view project information. Access to bookings and delivery files also depends on their role in the shoot. Check the username before adding anyone.',
+          'When “Import photos for grouping” is available, photographers can import previews from a Drive folder already accessible by link. The previews are stored privately in the project and remain there if Drive sharing changes.',
+          'After completion, open Photos & retouching to request portfolio permission for a delivered photo. The client can approve or decline. Approved photos can be copied into a personal draft.',
           'For Google Drive folders, check sharing in Drive itself. To stop sharing, review both the people with access and the settings for anyone with a link.',
         ],
         action: { label: 'Review your projects', to: '/projects' },

@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { shootConfirmationWindowMs, type Booking } from '@frameroom/shared';
+import { proofingStage, shootConfirmationWindowMs, type Booking } from '@frameroom/shared';
 import type { Workspace } from '../../lib/types';
 import { patch, post } from '../../lib/api';
 import { useApi, useTask } from '../../lib/hooks';
@@ -83,10 +83,9 @@ export function BookingControls({
       allowed:
         b.status === 'proofing' &&
         w.isProvider &&
-        w.gallery?.status === 'selection_submitted' &&
-        !w.gallery.revisionRequestedAt &&
-        (!w.proofing.mode || w.gallery?.approvedRound === w.gallery?.round) &&
-        w.deliveries.length > 0,
+        !!w.gallery &&
+        proofingStage(w.proofing, w.gallery) === 'preparingDelivery' &&
+        w.deliveries.some((file) => !isOptimisticId(file.id)),
     },
     { to: 'completed', label: t.booking.complete, allowed: b.status === 'delivered' && w.isClient },
   ];
@@ -129,7 +128,10 @@ export function BookingControls({
               key={c.to}
               secondary={c.to === 'rejected' || c.to === 'cancelled'}
               pending={change.isPending}
-              disabled={c.to === 'proofing' && (uploadsPending || !hasPreviews)}
+              disabled={
+                (c.to === 'proofing' && (uploadsPending || !hasPreviews)) ||
+                (c.to === 'delivered' && uploadsPending)
+              }
               onClick={() => {
                 if (c.to === 'rejected' || c.to === 'cancelled') setDecision(c.to);
                 else change.mutate(c.to);

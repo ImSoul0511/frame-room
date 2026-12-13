@@ -15,6 +15,8 @@ export function MediaCard({
   photoId,
   destination,
   edit = false,
+  deferImage = false,
+  prioritizeImage = false,
 }: {
   portfolio: Pick<Portfolio, 'id' | 'title'> & Partial<Pick<Portfolio, 'status' | 'ownerName'>>;
   image?: string | null;
@@ -25,6 +27,8 @@ export function MediaCard({
   photoId?: string;
   destination?: string;
   edit?: boolean;
+  deferImage?: boolean;
+  prioritizeImage?: boolean;
 }) {
   const t = useStrings();
   const captionId = useId();
@@ -36,11 +40,12 @@ export function MediaCard({
   const imageLabel = title || description || portfolio.title;
   const visual = (
     <>
-      {image && image !== failedSrc ? (
+      {deferImage ? null : image && image !== failedSrc ? (
         <FittedImage
           src={image}
           alt={imageLabel}
-          loading="lazy"
+          loading={prioritizeImage ? 'eager' : 'lazy'}
+          fetchPriority={prioritizeImage ? 'high' : undefined}
           decoding="async"
           onError={() => {
             if (onImageError) onImageError(image);
