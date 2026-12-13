@@ -13,6 +13,7 @@ import { PhotographerForm } from '../features/catalog/ProviderForms';
 import { ReportButton } from './SettingsPage';
 import { PhotoGallery } from '../features/profiles/PhotoGallery';
 import { PortfolioUpload } from '../features/catalog/PortfolioUpload';
+import { SampleBookingPicker } from '../features/booking/PortfolioSamples';
 
 export function PortfolioPage() {
   const t = useStrings();
@@ -33,9 +34,12 @@ export function PortfolioPage() {
     <>
       <header className="portfolio-list-heading">
         <h1>{t.workspaceUi.portfolioNav}</h1>
-        <Link className="button-link dark" to="/portfolio/new">
-          <span aria-hidden="true">＋</span> {t.portfolio.new}
-        </Link>
+        <div className="portfolio-editor-toolbar">
+          {personal && <SampleBookingPicker />}
+          <Link className="button-link dark" to="/portfolio/new">
+            <span aria-hidden="true">＋</span> {t.portfolio.new}
+          </Link>
+        </div>
       </header>
       <QueryState query={list} empty={list.data?.length === 0} />
       {albums.length ? (

@@ -730,6 +730,7 @@ function DeliveryPanel({ workspace: w, now }: { workspace: Workspace; now: numbe
   return (
     <section className="panel">
       <h2>{t.booking.delivery}</h2>
+      {w.booking.status === 'completed' && <PortfolioSamples workspace={w} />}
       {['delivered', 'completed'].includes(w.booking.status) &&
         w.deliveries.some((file) => !file.driveUrl) && (
           <>
@@ -835,7 +836,6 @@ function DeliveryPanel({ workspace: w, now }: { workspace: Workspace; now: numbe
             </span>
           </a>
         ))}
-      {w.booking.status === 'completed' && <PortfolioSamples workspace={w} />}
       {w.isClient && w.review?.moderationReason ? (
         <p>
           {t.workspaceUi.reviewHidden} · {w.review.moderationReason}

@@ -33,6 +33,11 @@ const DEFAULT_DOC_FILES = [
  */
 const VI_TO_EN_SYNONYMS: ReadonlyArray<readonly [phrase: string, expansion: string]> = [
   ['dat lich', 'booking request schedule'],
+  ['book lich', 'booking request schedule'],
+  ['dat chup', 'booking request shoot'],
+  ['loi moi dat lich', 'booking invitation'],
+  ['xin phep', 'portfolio permission consent'],
+  ['nhom anh', 'grouping proofing similar photos'],
   ['lich chup', 'booking shoot schedule'],
   ['chon anh', 'proofing photo selection culling'],
   ['ban giao', 'delivery final images webp drive'],

@@ -71,9 +71,11 @@ test('portfolio covers recover and a batch upload retries only the failed attach
   const uploaded: { storagePath: string; caption: string; sortOrder: number }[] = [];
   let transfers = 0;
   let failSecond = true;
-  await page.route('**/fixture-cover/*.svg', (route) => {
+  const portrait = Promise.withResolvers<void>();
+  await page.route('**/fixture-cover/*.svg', async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path.endsWith('/missing.svg')) return route.fulfill({ status: 404 });
+    if (path.endsWith('/portrait.svg')) await portrait.promise;
     const aspect = path.endsWith('/portrait.svg') ? '360 720' : '720 360';
     const [width, height] = aspect.split(' ');
     return route.fulfill({
@@ -129,20 +131,26 @@ test('portfolio covers recover and a batch upload retries only the failed attach
     '/fixture-cover/landscape.svg',
   );
   await expect(grid.getByRole('link')).toHaveCount(5);
+  const delayed = grid.getByRole('link', { name: 'Ảnh dọc' }).getByRole('img');
+  await expect(delayed).toBeVisible();
+  const reserved = await delayed.boundingBox();
+  portrait.resolve();
+  await delayed.evaluate((img: HTMLImageElement) => img.decode());
+  const loaded = await delayed.boundingBox();
+  expect(loaded?.width).toBe(reserved?.width);
+  expect(loaded?.height).toBe(reserved?.height);
   await expect(page.getByText('Chưa có ảnh công khai')).toHaveCount(0);
   for (const width of [1280, 375]) {
     await page.setViewportSize({ width, height: 900 });
-    for (const [name, ratio] of [
-      ['Ảnh dọc', 0.5],
-      ['Ảnh ngang', 2],
-    ] as const) {
+    for (const name of ['Ảnh dọc', 'Ảnh ngang', 'Album còn ảnh']) {
       const tile = grid.getByRole('link', { name, exact: true });
       await expect(tile).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
       const image = tile.getByRole('img');
-      await expect(image).toHaveCSS('object-fit', 'contain');
+      await expect(image).toHaveCSS('object-fit', 'cover');
       await expect(async () => {
         const bounds = await image.boundingBox();
-        expect(bounds!.width / bounds!.height).toBeCloseTo(ratio);
+        expect(bounds!.width / bounds!.height).toBeCloseTo(1.5);
+        expect(bounds!.width).toEqual((await tile.boundingBox())!.width);
       }).toPass();
     }
     await page.screenshot({

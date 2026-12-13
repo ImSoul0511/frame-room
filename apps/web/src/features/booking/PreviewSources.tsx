@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { driveFolderId, driveShareUrlSchema, galleryDriveUrlSchema } from '@frameroom/shared';
 import { Action, Feedback, Field, FilePicker, Form, Modal } from '../../components/ui';
-import { isServiceUnavailable, patch, post, upload } from '../../lib/api';
+import { isServiceUnavailable, patch, post, RequestError, upload } from '../../lib/api';
 import { useTask } from '../../lib/hooks';
 import { useStrings } from '../../lib/i18n';
 import { env } from '../../lib/env';
@@ -79,7 +79,10 @@ export function PreviewSources({
       } catch (error) {
         const failure = error instanceof Error ? error : new Error(String(error));
         failed.push({ photo: { ...photo, path }, error: failure });
-        if (isServiceUnavailable(failure)) {
+        if (
+          isServiceUnavailable(failure) ||
+          (failure instanceof RequestError && failure.status === 429)
+        ) {
           for (const remaining of photos.slice(index + 1)) {
             failed.push({ photo: remaining, error: failure });
           }
@@ -109,6 +112,7 @@ export function PreviewSources({
     batch.mutate(photos);
   };
   const driveKey = env.VITE_GOOGLE_DRIVE_API_KEY;
+  const canImport = foldersOnly && !driveOnly && Boolean(driveKey);
   const listing = useTask(async (link: string) => {
     if (!driveKey) return;
     const photos = await listDrivePreviews(link, driveKey);
@@ -268,13 +272,6 @@ export function PreviewSources({
               value={label}
               onChange={(value) => setLabel(value.slice(0, 120))}
             />
-            <p className="muted">
-              {foldersOnly
-                ? t.workspaceUi.driveSharingHint
-                : delivery
-                  ? t.workspaceUi.driveDeliveryHint
-                  : t.workspaceUi.drivePreviewHint}
-            </p>
             {foldersOnly &&
               !driveOnly &&
               (driveKey ? (
@@ -283,7 +280,6 @@ export function PreviewSources({
                     {t.workspaceUi.importDriveHint} {sourceId && t.workspaceUi.driveConvert}
                   </p>
                   <Action
-                    secondary
                     pending={listing.isPending}
                     disabled={
                       !parsed.success ||
@@ -302,14 +298,22 @@ export function PreviewSources({
               ) : (
                 <p className="muted">{t.workspaceUi.driveImportUnavailable}</p>
               ))}
+            <p className="muted">
+              {foldersOnly
+                ? t.workspaceUi.driveSharingHint
+                : delivery
+                  ? t.workspaceUi.driveDeliveryHint
+                  : t.workspaceUi.drivePreviewHint}
+            </p>
             <Feedback error={drive.error} />
             <div className="row wrap">
               <Action
                 type="submit"
+                secondary={canImport}
                 disabled={!parsed.success || duplicate || listing.isPending}
                 pending={drive.isPending}
               >
-                {t.save}
+                {foldersOnly ? t.workspaceUi.saveDriveLinkOnly : t.save}
               </Action>
               {sourceId && (
                 <Action

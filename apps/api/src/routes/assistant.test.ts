@@ -66,7 +66,7 @@ describe('DocsAssistantService', () => {
           choices: [
             {
               message: {
-                content: 'Bạn có thể đặt lịch tại /bookings sau khi chọn dịch vụ phù hợp.',
+                content: 'Xin chào!  \\\nStudio xác nhận lịch. Xem tại /bookings.',
               },
             },
           ],
@@ -82,12 +82,12 @@ describe('DocsAssistantService', () => {
     );
 
     const result = await service.answer({
-      message: 'Quy trình đặt lịch chụp trên FrameRoom thế nào?',
+      message: 'Khi đặt lịch chụp với studio, ai xác nhận lịch?',
       language: 'vi',
       history: [],
     });
 
-    expect(result.reply).toContain('/bookings');
+    expect(result.reply).toBe('Xin chào!\nStudio xác nhận lịch. Xem tại /bookings.');
     expect(result.model).toBe('openai/gpt-oss-20b');
     expect(result.sources.length).toBeGreaterThan(0);
 
@@ -121,11 +121,30 @@ describe('DocsAssistantService', () => {
 });
 
 describe('POST /v1/assistant/chat', () => {
+  it.each([
+    'Quy trình đặt lịch chụp trên FrameRoom thế nào?',
+    'Làm sao để đặt lịch chụp ảnh?',
+    'cach book lich',
+    'How does the booking workflow work?',
+  ])('answers the booking walkthrough without model speculation: %s', async (message) => {
+    const response = await createApp().inject({
+      method: 'POST',
+      url: '/v1/assistant/chat',
+      payload: { message, language: 'en' },
+    });
+    expect(response.statusCode).toBe(200);
+    const { reply, sources } = response.json().data;
+    expect(reply).toContain(
+      message.startsWith('How') ? 'Send booking invitation' : 'Gửi lời mời đặt lịch',
+    );
+    expect(sources[0].routes).toContain('/bookings');
+  });
+
   it('returns 503 when GROQ_API_KEY is not configured', async () => {
     const response = await createApp().inject({
       method: 'POST',
       url: '/v1/assistant/chat',
-      payload: { message: 'How does booking work?', language: 'en' },
+      payload: { message: 'How do I reschedule a booking?', language: 'en' },
     });
 
     expect(response.statusCode).toBe(503);

@@ -1,12 +1,53 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { Action, Feedback, QueryState, Select } from '../../components/ui';
-import { post } from '../../lib/api';
+import { Action, Feedback, Modal, QueryState, Select } from '../../components/ui';
+import { dateTime, post } from '../../lib/api';
 import { useApi, useTask } from '../../lib/hooks';
 import { useStrings } from '../../lib/i18n';
 import type { Workspace, Portfolio } from '../../lib/types';
 import { refreshPortfolio } from '../catalog/photo-batch';
+import { SHOOT_TIME_ZONE } from './booking-schedule';
+
+type SampleBooking = {
+  id: string;
+  serviceName: string;
+  clientName: string;
+  scheduledStart: string;
+};
+
+export function SampleBookingPicker() {
+  const ui = useStrings().workspaceUi;
+  const [open, setOpen] = useState(false);
+  const bookings = useApi<SampleBooking[]>('/v1/me/portfolio-bookings', open);
+  return (
+    <>
+      <Action secondary onClick={() => setOpen(true)}>
+        {ui.samplePicker}
+      </Action>
+      {open && (
+        <Modal title={ui.samplePicker} onClose={() => setOpen(false)}>
+          <p>{ui.sampleEligibility}</p>
+          <QueryState
+            query={bookings}
+            empty={bookings.data?.length === 0}
+            emptyMessage={ui.sampleEmpty}
+          />
+          {bookings.data?.map((b) => (
+            <Link className="list-row" key={b.id} to={`/bookings/${b.id}?tab=delivery`}>
+              <strong>
+                {b.serviceName} · {b.clientName}
+              </strong>
+              <time dateTime={b.scheduledStart}>
+                {dateTime(b.scheduledStart, undefined, SHOOT_TIME_ZONE)}
+              </time>
+            </Link>
+          ))}
+        </Modal>
+      )}
+    </>
+  );
+}
 
 type Decision =
   | { action: 'approve' | 'decline'; photographerId: string }
@@ -52,11 +93,11 @@ export function PortfolioSamples({ workspace: w }: { workspace: Workspace }) {
       ['image/jpeg', 'image/png', 'image/webp'].includes(f.mimeType ?? '') &&
       (eligible || samples.requests.some((r) => r.deliveryId === f.id)),
   );
-  if (!photos.length) return null;
+  if (!photos.length && !eligible) return null;
   return (
     <section className="portfolio-samples">
       <h3>{ui.sampleTitle}</h3>
-      {eligible && <p className="muted">{ui.sampleHint}</p>}
+      {eligible && <p className="muted">{photos.length ? ui.sampleHint : ui.sampleEligibility}</p>}
       {canCopy && (
         <>
           <QueryState query={albums} />

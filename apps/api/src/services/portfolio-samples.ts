@@ -23,6 +23,25 @@ type Sample = {
   portfolioId?: string;
 };
 
+// Use the same delivery eligibility for the picker and the consent action.
+const sampleFile = `d.drive_url is null and d.mime_type in ('image/jpeg','image/png','image/webp')
+  and (d.selection_round is null or d.selection_round=(select g.round from galleries g where g.booking_id=d.booking_id))`;
+
+export function listSampleBookings(tx: Transaction, userId: string) {
+  return tx.rows(
+    `select b.id,b.service_name,b.scheduled_start,c.display_name as client_name
+     from bookings b join profiles c on c.id=b.client_id
+     join photographers p on p.user_id=$1
+     where b.status='completed' and b.client_id<>$1
+       and private.can_read_booking(b.id) and private.provider_side(b.id)
+       and (b.photographer_id=p.id or exists (
+         select 1 from booking_attendance a where a.booking_id=b.id and a.photographer_id=p.id))
+       and exists (select 1 from deliveries d where d.booking_id=b.id and ${sampleFile})
+     order by b.scheduled_start desc,b.id`,
+    [userId],
+  );
+}
+
 async function photographer(tx: Transaction, b: Booking, userId: string) {
   return tx.optional<{ id: string }>(
     `select p.id from photographers p where p.user_id=$1 and
@@ -69,9 +88,7 @@ export async function changeSample(
   requireCondition(b.status === 'completed', 422, 'invalid_transition');
   const file = await tx.one<{ storagePath: string; mimeType: string }>(
     `select d.storage_path,d.mime_type from deliveries d
-    where d.booking_id=$1 and d.id=$2 and d.drive_url is null
-      and d.mime_type in ('image/jpeg','image/png','image/webp')
-      and (d.selection_round is null or d.selection_round=(select g.round from galleries g where g.booking_id=$1))`,
+    where d.booking_id=$1 and d.id=$2 and ${sampleFile}`,
     [b.id, deliveryId],
   );
   let photographerId: string;

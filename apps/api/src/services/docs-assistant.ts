@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import type { ApiEnv } from '../config/env.js';
 import { ApiError } from '../lib/errors.js';
-import type { KnowledgeRetriever, RetrievedChunk } from './docs-rag.js';
+import { normalizeText, type KnowledgeRetriever, type RetrievedChunk } from './docs-rag.js';
 
 export const assistantMessageSchema = z.object({
   role: z.enum(['user', 'assistant']),
@@ -46,6 +46,53 @@ const groqResponseSchema = z.object({
 
 function hasVietnameseCharacters(text: string): boolean {
   return /[ĂăÂâĐđÊêÔôƠơƯư\u1EA0-\u1EF9]/u.test(text);
+}
+
+// Keep the common walkthrough available even when the model is offline.
+// Only match an overview. Specific questions (changes, pricing, etc.) need retrieval.
+function bookingOverview(message: string, language: 'vi' | 'en'): AssistantChatResult | undefined {
+  const question = normalizeText(message)
+    .replace(/[^a-z0-9]+/g, ' ')
+    .replace(/\b(?:(?:tren|on|using) )?frameroom\b/g, '')
+    .replace(/ +/g, ' ')
+    .trim();
+  const topic = question
+    .replace(/^(xin chao|chao ban|cho minh hoi) /, '')
+    .replace(/^(quy trinh|huong dan|cach|lam sao|lam the nao|minh muon) (de )?/, '')
+    .replace(/ (a|voi)$/, '')
+    .replace(/ (the nao|nhu the nao|ra sao|o dau|lam sao)$/, '');
+  const vi =
+    /^(dat lich|book lich)( chup)?( anh)?$/.test(topic) || /^(dat|book) chup( anh)?$/.test(topic);
+  const en =
+    /^how (can i|do i|to) book (a )?(photo ?shoot|shoot|session)$/.test(question) ||
+    /^how does (the )?booking( workflow| process)? work$/.test(question) ||
+    /^booking (workflow|process)$/.test(question);
+  if (!vi && !en) return;
+  const steps =
+    vi || language === 'vi'
+      ? [
+          'Đăng nhập, mở hồ sơ nhiếp ảnh gia hoặc studio và chọn gói dịch vụ phù hợp.',
+          'Nhấn “Chọn gói này”, chọn dự án có sẵn hoặc tạo dự án mới.',
+          'Mô tả ý tưởng, chọn ngày giờ chụp và kiểm tra chi phí. Nhấn “Gửi lời mời đặt lịch”.',
+          'Theo dõi lời mời trong Lịch chụp. Sau khi hai bên thống nhất nội dung chụp, nhiếp ảnh gia hoặc studio sẽ xác nhận lịch.',
+        ]
+      : [
+          'Sign in and open a service on a photographer or studio profile.',
+          'Click “Choose this service” and select a project or create one.',
+          'Describe your idea, choose a date and time, check the price and click “Send booking invitation”.',
+          'Track the invitation in Bookings. Once both sides agree on the shoot details, the photographer or studio confirms the booking.',
+        ];
+  return {
+    reply: steps.map((step, index) => `${index + 1}. ${step}`).join('\n'),
+    sources: [
+      {
+        source: 'docs/product/system-guide.md',
+        title: 'Booking lifecycle and Shoot Brief',
+        routes: ['/photographers', '/studios', '/bookings'],
+      },
+    ],
+    model: 'system-guide',
+  };
 }
 
 function buildSystemPrompt(chunks: RetrievedChunk[], preferredLanguage: 'en' | 'vi'): string {
@@ -92,6 +139,8 @@ export class DocsAssistantService {
   }
 
   async answer(input: AssistantChatInput): Promise<AssistantChatResult> {
+    const overview = bookingOverview(input.message, input.language);
+    if (overview) return overview;
     if (!this.env.GROQ_API_KEY) {
       throw new ApiError(
         503,
@@ -196,7 +245,7 @@ export class DocsAssistantService {
     }
 
     return {
-      reply,
+      reply: reply.replace(/\\[ \t]*\r?\n/g, '\n').replace(/[ \t]+\n/g, '\n'),
       sources: relevantSources.map((chunk) => ({
         title: chunk.title,
         source: chunk.source,

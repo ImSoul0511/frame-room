@@ -6,6 +6,7 @@ export const workspaceEnglish = {
   shootFirst: 'Upcoming shoots first',
   starCount: '{count} out of 5 stars',
   importDrive: 'Import photos for grouping',
+  saveDriveLinkOnly: 'Save link only',
   importDriveHint:
     'Copy JPEG, PNG and WebP photos directly in this folder to the private gallery. The folder must already allow access by link. Subfolders are skipped.',
   driveImportUnavailable:
@@ -15,6 +16,11 @@ export const workspaceEnglish = {
   driveEmpty: 'No supported photos found in this folder.',
   driveConvert:
     'After all photos are imported, the gallery will replace this link. The originals stay in Drive.',
+  noCover: 'No cover photo',
+  samplePicker: 'Request client photos',
+  sampleEligibility:
+    'Choose a completed shoot you photographed. Only individual JPEG, PNG or WebP photos delivered through FrameRoom are eligible. Drive links, ZIP archives and RAW files are excluded.',
+  sampleEmpty: 'No eligible shoots yet.',
   sampleTitle: 'Portfolio permissions',
   sampleHint:
     'Request permission for individual delivered images. Approved photos can be copied to a personal draft.',
@@ -65,7 +71,8 @@ export const workspaceEnglish = {
   openDriveFolder: 'Open Drive folder',
   driveFolderLink: 'Google Drive folder link',
   invalidDriveFolder: 'Enter a Google Drive folder link.',
-  driveSharingHint: 'Give the customer access to the folder in Google Drive.',
+  driveSharingHint:
+    'With a link only, clients open Drive and enter filenames. Photos are not grouped. Give the client access to the folder.',
   driveSelectedPhotos: 'Selected Drive photo names',
   drivePhotoNamesHint: 'Enter one filename per line.',
   invalidDrivePhotoNames: 'Use unique names of up to 255 characters.',
@@ -285,6 +292,7 @@ export const workspaceVietnamese: typeof workspaceEnglish = {
   shootFirst: 'Sắp chụp trước',
   starCount: '{count} trên 5 sao',
   importDrive: 'Nhập ảnh để nhóm và chọn',
+  saveDriveLinkOnly: 'Chỉ lưu liên kết',
   importDriveHint:
     'Sao chép ảnh JPEG, PNG và WebP trong thư mục vào thư viện riêng của dự án. Chỉ dùng với thư mục đã cho phép xem qua liên kết. Bỏ qua thư mục con.',
   driveImportUnavailable:
@@ -293,6 +301,11 @@ export const workspaceVietnamese: typeof workspaceEnglish = {
     'Không đọc được ảnh Drive. Hãy kiểm tra quyền tải xuống và kích thước tệp hoặc tải ảnh lên trực tiếp.',
   driveEmpty: 'Thư mục không có ảnh thuộc định dạng hỗ trợ.',
   driveConvert: 'Khi nhập đủ ảnh, thư viện sẽ thay thế liên kết này. Tệp gốc vẫn ở trên Drive.',
+  noCover: 'Chưa có ảnh bìa',
+  samplePicker: 'Xin phép dùng ảnh khách',
+  sampleEligibility:
+    'Chọn lịch đã hoàn tất mà bạn tham gia chụp. Bạn có thể xin phép dùng từng ảnh JPEG, PNG hoặc WebP đã bàn giao qua FrameRoom. Liên kết Drive, tệp ZIP và RAW không áp dụng.',
+  sampleEmpty: 'Chưa có lịch chụp nào đủ điều kiện.',
   sampleTitle: 'Quyền dùng ảnh làm portfolio',
   sampleHint:
     'Xin phép khách cho từng ảnh đã bàn giao. Khi khách đồng ý, bạn có thể sao chép ảnh vào bộ ảnh nháp cá nhân.',
@@ -342,7 +355,8 @@ export const workspaceVietnamese: typeof workspaceEnglish = {
   openDriveFolder: 'Mở thư mục Drive',
   driveFolderLink: 'Đường dẫn thư mục Google Drive',
   invalidDriveFolder: 'Nhập đường dẫn thư mục Google Drive.',
-  driveSharingHint: 'Cấp quyền xem thư mục cho khách trên Google Drive.',
+  driveSharingHint:
+    'Nếu chỉ lưu liên kết, khách sẽ mở Drive và nhập tên tệp để chọn ảnh. Ảnh sẽ không được nhóm. Hãy cấp quyền xem thư mục cho khách.',
   driveSelectedPhotos: 'Tên ảnh Drive đã chọn',
   drivePhotoNamesHint: 'Nhập mỗi tên ảnh trên một dòng.',
   invalidDrivePhotoNames: 'Mỗi tên ảnh phải khác nhau và dài tối đa 255 ký tự.',

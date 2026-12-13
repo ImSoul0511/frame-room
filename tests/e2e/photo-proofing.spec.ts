@@ -420,7 +420,7 @@ test('clients select previews and providers can add a Drive folder or upload the
   const folder = 'https://drive.google.com/drive/folders/preview-photos';
   await driveDialog.getByLabel('Google Drive folder link').fill(folder);
   await driveDialog.getByLabel('Folder name').fill('Camera A');
-  await driveDialog.getByRole('button', { name: 'Save changes', exact: true }).click();
+  await driveDialog.getByRole('button', { name: 'Save link only', exact: true }).click();
   await expect(page.getByRole('link', { name: 'Open Drive folder · Camera A' })).toHaveAttribute(
     'href',
     folder,
@@ -429,10 +429,10 @@ test('clients select previews and providers can add a Drive folder or upload the
   await page.getByRole('button', { name: 'Add Drive folder', exact: true }).click();
   await driveDialog.getByLabel('Google Drive folder link').fill(folder + '?usp=sharing');
   await expect(driveDialog.getByText('This folder is already in this round.')).toBeVisible();
-  await expect(driveDialog.getByRole('button', { name: 'Save changes' })).toBeDisabled();
+  await expect(driveDialog.getByRole('button', { name: 'Save link only' })).toBeDisabled();
   await driveDialog.getByLabel('Google Drive folder link').fill(folder + '-second');
   await driveDialog.getByLabel('Folder name').fill('Camera B');
-  await driveDialog.getByRole('button', { name: 'Save changes', exact: true }).click();
+  await driveDialog.getByRole('button', { name: 'Save link only', exact: true }).click();
   await expect(page.getByRole('link', { name: 'Open Drive folder · Camera B' })).toBeVisible();
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(`/bookings/${bookingId}`);

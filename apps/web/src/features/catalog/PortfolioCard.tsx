@@ -1,4 +1,3 @@
-import { Link } from 'react-router-dom';
 import { useStrings } from '../../lib/i18n';
 import { useState } from 'react';
 import { useApi } from '../../lib/hooks';
@@ -21,19 +20,10 @@ export function EditablePortfolioCard({ portfolio }: { portfolio: Portfolio }) {
         {portfolio.title} · {t.pending}
       </div>
     );
-  if (!coverUrl)
-    return (
-      <Link className="panel portfolio-placeholder" to={`/portfolios/${portfolio.id}?edit=1`}>
-        <strong>{portfolio.title}</strong>
-        <small className="muted">
-          {[portfolio.ownerName, t.portfolio[portfolio.status]].filter(Boolean).join(' · ')}
-        </small>
-      </Link>
-    );
   return (
     <PortfolioCard
       edit
-      portfolio={{ ...portfolio, coverUrl }}
+      portfolio={{ ...portfolio, coverUrl: coverUrl ?? null }}
       onImageError={(url) => setFailed((previous) => [...previous, url])}
     />
   );

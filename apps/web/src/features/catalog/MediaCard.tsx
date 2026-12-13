@@ -53,7 +53,9 @@ export function MediaCard({
           }}
         />
       ) : (
-        <span className="image-unavailable">{t.discovery.noImage}</span>
+        <span className="image-unavailable">
+          {edit ? t.workspaceUi.noCover : t.discovery.noImage}
+        </span>
       )}
       {description || edit ? (
         <span className="media-card-caption" id={captionId}>

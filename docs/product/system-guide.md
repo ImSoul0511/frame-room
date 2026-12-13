@@ -61,13 +61,21 @@ FrameRoom provides real-time messaging through the floating quick-chat launcher 
 
 All bookings are tracked at `/bookings` and `/bookings/:id`:
 
-1. **Request a booking**: Choose a service package (and optional add-ons) from a provider page, service detail page, or chat quote, and submit desired date, location, and shoot details.
+1. **Request a booking**: Sign in, find a photographer at `/photographers` or studio at `/studios`, open a service and choose “Choose this service” (“Chọn gói này”). You can also start from a private chat quote. Choose an existing project or create one, describe the concept, select a future start time, check the price and click “Send booking invitation” (“Gửi lời mời đặt lịch”). The invitation stays pending until the provider confirms.
 2. **Agree on a Shoot Brief**: Client and provider align on scope, deliverables, timeline, and terms in versioned Shoot Briefs. Both sides must approve the latest brief version.
 3. **Confirmation and scheduling**: Confirming a booking reserves the photographer and studio resources transactionally and provisions a private **Shoot Room**. For studio bookings, a manager assigns an active studio photographer and can reassign with a recorded reason if needed.
 4. **Collaborate in the Shoot Room**: Authorized participants exchange messages, reference files, and schedule updates inside the private booking room.
 5. **Proofing and photo selection**: After the shoot, the provider uploads watermarked or preview proofs (grouped by proof round). FrameRoom automatically groups visually similar photos so clients can compare shots side by side and select their favorite images.
-6. **Final delivery**: The provider delivers full-resolution WebP images (or linked Google Drive gallery sources when configured) directly in the booking workspace.
+6. **Final delivery**: The provider delivers final files or Google Drive links in the booking workspace.
 7. **Completion and review**: Once a booking is completed, the client can submit a review. Booking history is retained, and only clients of completed bookings can leave reviews.
+
+### Grouping preview photos from Google Drive
+
+For the first preview round, upload photos directly or use Add Drive folder and Import photos for grouping. Import copies supported JPEG, PNG and WebP files from the linked folder into the same private gallery as direct uploads. Subfolders are skipped. Send previews when ready. Saving only the folder link lets clients select by filename in Drive without grouping or in-app comparison.
+
+### Client permission for portfolio photos
+
+At `/portfolio`, photographers can choose Request client photos, open a completed shoot and request permission for individual JPEG, PNG or WebP files delivered through FrameRoom. The client can allow or decline each request under Delivery in `/bookings`. Only approved photos can be copied to a personal draft. Publishing is a separate step. Drive links, ZIP and RAW files are ineligible.
 
 ## Portfolios, services, and studio workspace
 

@@ -13,7 +13,7 @@ import {
   type ApiModule,
   type RouteMethod,
 } from '../plugins/route.js';
-import { changeSample, sampleAction } from '../services/portfolio-samples.js';
+import { changeSample, listSampleBookings, sampleAction } from '../services/portfolio-samples.js';
 import { createPortfolioUploadVerifier } from '../lib/portfolio-upload.js';
 import { assertProviderOwnership } from '../services/catalog.js';
 import * as bookings from '../services/bookings.js';
@@ -242,6 +242,7 @@ function registerBusiness(app: FastifyInstance, deps: ApiDependencies) {
     ),
   );
 
+  route('GET', '/v1/me/portfolio-bookings', empty, (c, tx) => listSampleBookings(tx, c.userId));
   route('GET', '/v1/bookings', empty, async (_c, tx) => {
     const rows = await tx.rows<
       schemas.Booking & {
