@@ -19,3 +19,4 @@ supabase/.branches/
 *.tmp
 .artifacts/
 .wrangler/
+.venv/

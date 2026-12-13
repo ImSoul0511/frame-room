@@ -6,7 +6,7 @@ import { v7 as uuidv7 } from 'uuid';
 import type { ApiEnv } from '../config/env.js';
 import { ApiError, requireCondition } from '../lib/errors.js';
 import type { Transaction } from '../repositories/database.js';
-import { requirePortfolioOwnership } from './catalog.js';
+import { previewMaxSide, requirePortfolioOwnership } from './catalog.js';
 import { readConversation } from './conversations.js';
 import { requireSubmittedSelection } from './collaboration.js';
 
@@ -121,7 +121,7 @@ const deliveryTypes: Record<string, string> = {
   raw: 'application/octet-stream',
 };
 
-// Cache only encoded thumbnails. Visibility is checked by the route on every request.
+// Cache only encoded previews and thumbnails. The route rechecks visibility on every request.
 export function thumbnailCache(limit = 24 * 1024 * 1024, ttl = 300_000) {
   const ready = new Map<string, { data: Buffer; expires: number }>();
   const pending = new Map<string, Promise<Buffer>>();
@@ -167,8 +167,12 @@ function imageCredit(owner: string) {
 // accounts. Only the public response gets the current author, without re-encoding pixels.
 const portfolioCredit = imageCredit('FrameRoom') + ' '.repeat(512);
 
-export async function portfolioDisplayImage(bytes: Buffer, owner: string, small: boolean) {
-  const side = small ? 320 : portfolioMaxSide;
+export async function portfolioDisplayImage(
+  bytes: Buffer,
+  owner: string,
+  size?: 'thumb' | 'preview',
+) {
+  const side = size === 'thumb' ? 320 : size === 'preview' ? previewMaxSide : portfolioMaxSide;
   const image = sharp(bytes, { limitInputPixels: 40_000_000 });
   const meta = await image.metadata();
   const credit = imageCredit(owner);
@@ -195,7 +199,7 @@ export async function portfolioDisplayImage(bytes: Buffer, owner: string, small:
     .rotate()
     .resize(side, side, { fit: 'inside', withoutEnlargement: true })
     .withXmp(credit)
-    .webp({ quality: 96, smartSubsample: true })
+    .webp({ quality: size === 'preview' ? 90 : 96, smartSubsample: true })
     .toBuffer();
 }
 export class MediaService {

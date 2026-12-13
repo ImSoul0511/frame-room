@@ -2,8 +2,6 @@ import { useState } from 'react';
 import { useAuth } from '../lib/auth';
 import { post } from '../lib/api';
 import { useTask } from '../lib/hooks';
-import { Link } from 'react-router-dom';
-import { hasAdminAccess } from '../lib/auth-navigation';
 import { useStrings } from '../lib/i18n';
 import { LanguageSwitcher } from '../components/LanguageSwitcher';
 import { AvatarEditor } from '../features/catalog/AvatarEditor';
@@ -17,14 +15,6 @@ export function SettingsPage() {
   return (
     <>
       <PageHeading title={t.workspaceUi.settings} />
-      {hasAdminAccess(profile?.roles) && (
-        <Link className="panel row wrap" to="/admin">
-          <strong>{t.admin.workspace}</strong>
-          <span className="admin-role">
-            {profile?.roles.includes('system_admin') ? t.admin.fullAccess : t.admin.viewOnly}
-          </span>
-        </Link>
-      )}
       <div className="settings-profile">
         <section className="panel settings-profile-panel">
           <h2>{t.profileUi.account}</h2>

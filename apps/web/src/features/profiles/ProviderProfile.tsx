@@ -69,9 +69,16 @@ export function ProviderProfile({
             </div>
           </div>
           {canRequest ? (
-            <button className="button-link dark" onClick={onContact}>
-              {t.profileUi.contact}
-            </button>
+            <div className="profile-actions">
+              {availability && (
+                <a className="button-link" href="#availability">
+                  {t.workspaceUi.availabilityTitle} <span aria-hidden="true">↓</span>
+                </a>
+              )}
+              <button className="button-link dark" onClick={onContact}>
+                {t.profileUi.contact}
+              </button>
+            </div>
           ) : null}
         </header>
       </div>
@@ -94,12 +101,7 @@ export function ProviderProfile({
               </button>
             ))}
           </nav>
-          {tab === 'works' ? (
-            <section className="profile-section">
-              <ProviderWorks type={provider.type} id={provider.id} />
-              {availability}
-            </section>
-          ) : null}
+          {tab === 'works' ? <ProviderWorks type={provider.type} id={provider.id} /> : null}
           {tab === 'about' ? (
             <section className="profile-section">
               <h2>{t.profileUi.about}</h2>
@@ -191,6 +193,7 @@ export function ProviderProfile({
               )}
             </section>
           ) : null}
+          {availability}
         </div>
         <aside className="profile-aside">
           <section className="profile-summary">

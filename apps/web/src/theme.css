@@ -105,16 +105,7 @@
 }
 
 :root[data-theme='dark']
-  :is(
-    h1,
-    h2,
-    h3,
-    .hero-content h1,
-    .hero-content h1 em,
-    .about-intro h1,
-    .auth-story h1,
-    .page-heading h1
-  ) {
+  :is(h1, h2, h3, .hero-content h1, .hero-content h1 em, .auth-story h1, .page-heading h1) {
   color: #f2f5ff;
 }
 
@@ -204,7 +195,6 @@
     .moodboard figure,
     .image-check,
     .glimpse-thumbnail,
-    .guide-card,
     .confirmation-panel,
     .profile-summary,
     .profile-message-preview,
@@ -304,8 +294,7 @@
 }
 
 /* Badges, overlays, and semantic status notices */
-:root[data-theme='dark'] .profile-kind,
-:root[data-theme='dark'] .proofing-selection-state {
+:root[data-theme='dark'] .profile-kind {
   background: #202636ee;
   color: var(--fr-ink);
   border-color: var(--fr-line);

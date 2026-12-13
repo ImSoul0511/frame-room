@@ -14,10 +14,12 @@ import {
   Field,
   Form,
   Modal,
+  PageHeading,
   QueryState,
   Select,
   Status,
 } from '../components/ui';
+import { LeafBranch } from '../components/LeafBranch';
 import '../features/projects/projects-list.css';
 
 export function ProjectsPage() {
@@ -51,28 +53,30 @@ export function ProjectsPage() {
   );
   return (
     <div className="projects-index">
-      <header className="projects-heading">
-        <h1>{t.project.title}</h1>
-        <button
-          type="button"
-          className="project-create-button"
-          disabled={create.isPending}
-          aria-busy={create.isPending}
-          onClick={() => setOpen(true)}
-        >
-          <span aria-hidden="true">+</span>
-          {t.project.new}
-        </button>
-      </header>
-      <QueryState
-        query={projects}
-        empty={projects.data?.length === 0}
-        emptyMessage={t.project.empty}
+      <PageHeading
+        title={t.project.title}
+        subtitle={t.project.subtitle}
+        artwork={<LeafBranch className="project-branch" />}
+        action={
+          <Action pending={create.isPending} onClick={() => setOpen(true)}>
+            {t.project.new}
+          </Action>
+        }
       />
+      <QueryState query={projects} />
+      {projects.isSuccess && projects.data.length === 0 && (
+        <section className="projects-empty">
+          <h2>{t.project.empty}</h2>
+          <p>{t.project.emptyHint}</p>
+          <Link className="button-link" to="/inspiration">
+            {t.design.browsePhotos}
+          </Link>
+        </section>
+      )}
       {invitations?.length ? (
         <section className="sent-invitations" aria-labelledby="sent-invitations-heading">
           <h2 id="sent-invitations-heading">{t.booking.sentInvitations}</h2>
-          <ul className="projects-list">
+          <ul>
             {invitations.map(({ id, title, serviceName, recipientName, scheduledStart }) => (
               <li key={id}>
                 <div>
@@ -101,12 +105,10 @@ export function ProjectsPage() {
         </section>
       ) : null}
       {Boolean(projects.data?.length) && (
-        <div className="projects-list">
-          <div className="project-list-columns" aria-hidden="true">
-            <span>{t.project.name}</span>
-            <span>{t.workspaceUi.projectOwner}</span>
-            <span>{t.project.updated}</span>
-          </div>
+        <section className="projects-list">
+          <h2>
+            {t.project.all} <span>({projects.data?.length})</span>
+          </h2>
           <ul role="list">
             {projects.data?.map((p) => {
               const pending = isOptimisticId(p.id);
@@ -119,44 +121,47 @@ export function ProjectsPage() {
                     aria-disabled={pending}
                     tabIndex={pending ? -1 : undefined}
                   >
-                    <div className="project-list-details">
-                      <span className="project-list-icon" aria-hidden="true">
-                        <svg width="21" height="21" viewBox="0 0 24 24" fill="none">
-                          <path
-                            d="M3.5 7V6a2 2 0 0 1 2-2H9l2 2h7.5a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2V7Zm0 2h17"
-                            stroke="currentColor"
-                            strokeWidth="1.5"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                          />
-                        </svg>
-                      </span>
-                      <div className="project-list-copy">
-                        <h2>{p.title}</h2>
-                        {p.idea && <p>{p.idea}</p>}
-                      </div>
-                    </div>
                     <div className="project-list-owner">
+                      <span className="sr-only">{t.workspaceUi.projectOwner}</span>
+                      <svg
+                        aria-hidden="true"
+                        width="20"
+                        height="20"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.5"
+                        strokeLinejoin="round"
+                      >
+                        <path d="M3 7V6a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Zm0 2h18" />
+                      </svg>
                       <span>
                         {p.studioName ?? (p.studioId ? t.nav.studio : t.messaging.personal)}
                       </span>
-                      {p.serviceStudioName && (
-                        <small>
-                          {t.workspaceUi.fulfilledBy} · {p.serviceStudioName}
-                        </small>
-                      )}
                     </div>
-                    {Number.isFinite(updated) && (
-                      <time className="project-list-updated" dateTime={p.updatedAt}>
-                        {dateFormat.format(updated)}
-                      </time>
+                    <h3>{p.title}</h3>
+                    {p.idea && <p>{p.idea}</p>}
+                    {p.serviceStudioName && (
+                      <small>
+                        {t.workspaceUi.fulfilledBy} · {p.serviceStudioName}
+                      </small>
                     )}
+                    <div className="project-list-footer">
+                      {pending
+                        ? t.pending
+                        : Number.isFinite(updated) && (
+                            <time dateTime={p.updatedAt}>
+                              {t.project.updated} · {dateFormat.format(updated)}
+                            </time>
+                          )}
+                      <span aria-hidden="true">→</span>
+                    </div>
                   </Link>
                 </li>
               );
             })}
           </ul>
-        </div>
+        </section>
       )}
       {open ? (
         <Modal title={t.project.new} onClose={() => setOpen(false)}>

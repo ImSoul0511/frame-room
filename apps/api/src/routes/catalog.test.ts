@@ -1209,6 +1209,14 @@ describe('GET /v1/portfolio-media', () => {
         width: 400,
       });
       expect(fetch.mock.calls.at(-1)?.[0].toString()).toMatch(/\/album\/old\.png$/);
+      const card = await app.inject('/v1/portfolio-media?size=preview&path=album/visible.webp');
+      expect(card.statusCode).toBe(200);
+      expect(fetch.mock.calls.at(-1)?.[0].toString()).toMatch(/\/album\/visible\.webp$/);
+      expect(await sharp(card.rawPayload).metadata()).toMatchObject({ width: 400 });
+      const before = fetch.mock.calls.length;
+      await app.inject('/v1/portfolio-media?size=preview&path=album/visible.webp');
+      expect(fetch).toHaveBeenCalledTimes(before + 1);
+      expect(fetch.mock.calls.at(-1)?.[0].toString()).toContain('/portfolio_images?');
     } finally {
       await app.close();
       vi.unstubAllGlobals();

@@ -124,6 +124,7 @@ export const discoveryPhotoSchema = z.object({
   portfolioId: idSchema,
   caption: z.string(),
   url: z.string(),
+  preview: z.object({ url: z.string(), width: z.number().int().positive() }).optional(),
   thumbnailUrl: z.string().optional(),
   width: z.number().int().nullish(),
   height: z.number().int().nullish(),

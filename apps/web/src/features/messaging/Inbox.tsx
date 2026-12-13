@@ -104,8 +104,9 @@ export function Inbox({
   const workspaceLinks = work
     ? (projects.data ?? []).filter((project) => !projectsWithRooms.has(project.id))
     : [];
-  const isPending = list.isPending || (work && projects.isPending);
-  const hasError = Boolean(list.error || (work && projects.error));
+  const conversations = tab === 'studio' && studioFilter ? scoped : list;
+  const isPending = conversations.isPending || (work && projects.isPending);
+  const hasError = Boolean(conversations.error || (work && projects.error));
   const defaultTeamId =
     work &&
     !selection.id &&
@@ -170,10 +171,12 @@ export function Inbox({
             </Select>
           </div>
         )}
-        {tab === 'studio' && studioFilter && <QueryState query={scoped} />}
         <nav className="messenger-conversations" aria-label={t.messaging.conversations}>
-          {list.isPending || list.error ? <QueryState query={list} /> : null}
-          {work && (projects.isPending || projects.error) ? <QueryState query={projects} /> : null}
+          {conversations.error && <QueryState query={conversations} />}
+          {work && projects.error && <QueryState query={projects} />}
+          {isPending && !hasError && !rows.length && !workspaceLinks.length && (
+            <QueryState query={conversations.isPending ? conversations : projects} />
+          )}
           {!isPending && !hasError && entries.length === 0 && workspaceLinks.length === 0 && (
             <p className="inbox-list-empty">{emptyMessages[tab]}</p>
           )}
@@ -254,24 +257,23 @@ export function Inbox({
               </Link>
             );
           })}
-          {!list.isPending &&
-            workspaceLinks.map((project) => (
-              <Link
-                key={project.id}
-                className="messenger-conversation"
-                to={`/projects/${project.id}`}
-                onClick={(event) => {
-                  if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey)
-                    onOpenProject?.();
-                }}
-              >
-                <UserAvatar name={project.title} className="messenger-avatar" />
-                <span className="messenger-conversation-name">
-                  {project.title}
-                  <small>{t.messaging.openProject}</small>
-                </span>
-              </Link>
-            ))}
+          {workspaceLinks.map((project) => (
+            <Link
+              key={project.id}
+              className="messenger-conversation"
+              to={`/projects/${project.id}`}
+              onClick={(event) => {
+                if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey)
+                  onOpenProject?.();
+              }}
+            >
+              <UserAvatar name={project.title} className="messenger-avatar" />
+              <span className="messenger-conversation-name">
+                {project.title}
+                <small>{t.messaging.openProject}</small>
+              </span>
+            </Link>
+          ))}
         </nav>
       </aside>
       {showingAssistant ? (
@@ -280,7 +282,13 @@ export function Inbox({
           onNavigate={onOpenProject}
         />
       ) : active ? (
-        <Suspense fallback={<p role="status">{t.pending}</p>}>
+        <Suspense
+          fallback={
+            <p className="loading" role="status">
+              {t.pending}
+            </p>
+          }
+        >
           <Thread
             key={active.id}
             conversation={active}

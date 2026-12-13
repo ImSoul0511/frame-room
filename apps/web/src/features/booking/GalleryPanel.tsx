@@ -1,7 +1,7 @@
-import { driveFolderId } from '@frameroom/shared';
+import { driveFolderId, isValidSelectionCount, type selectionInputSchema } from '@frameroom/shared';
 import { z } from 'zod';
 import { useAuth } from '../../lib/auth';
-import { readTabDraft, writeTabDraft } from '../../lib/tab-draft';
+import { readDraft, readTabDraft, writeDraft, writeTabDraft } from '../../lib/tab-draft';
 import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { Image, PhotoFeedback, Workspace } from '../../lib/types';
@@ -9,6 +9,7 @@ import { api, post } from '../../lib/api';
 import { useTask } from '../../lib/hooks';
 import { useStrings } from '../../lib/i18n';
 import { FittedImage } from '../../components/FittedImage';
+import { ExpandPhoto, PhotoViewer } from '../../components/PhotoViewer';
 import { Action, Area, Feedback, Provenance } from '../../components/ui';
 import { PhotoGroups, previewGroups, PreviewThumbnail } from './PhotoGroups';
 import { PhotoComparison } from './PhotoComparison';
@@ -41,10 +42,21 @@ export function GalleryPanel({
 }) {
   const { session } = useAuth();
   const draftKey = `proof:${session?.user.id}:${w.booking.id}:${w.gallery?.round ?? 1}`;
+  const client = useQueryClient();
+  // The optimistic status change remounts the editor before the server responds.
+  const choose = useTask(async (payload: z.input<typeof selectionInputSchema>) => {
+    await post(`/v1/bookings/${w.booking.id}/selections`, payload);
+    writeDraft(draftKey, undefined, 'localStorage');
+    writeTabDraft(draftKey, undefined);
+    await client.invalidateQueries({
+      queryKey: ['api', session?.user.id, `/v1/bookings/${w.booking.id}/workspace`],
+    });
+  });
   return (
     <GalleryEditor
       key={`${draftKey}:${w.gallery?.status}`}
       draftKey={draftKey}
+      choose={choose}
       workspace={w}
       onUploadBusyChange={onUploadBusyChange}
     />
@@ -52,10 +64,12 @@ export function GalleryPanel({
 }
 function GalleryEditor({
   draftKey,
+  choose,
   workspace: w,
   onUploadBusyChange,
 }: {
   draftKey: string;
+  choose: ReturnType<typeof useTask<z.input<typeof selectionInputSchema>>>;
   workspace: Workspace;
   onUploadBusyChange?: (busy: boolean) => void;
 }) {
@@ -63,11 +77,18 @@ function GalleryEditor({
   const client = useQueryClient();
   const [duplicateConfirmed, setDuplicateConfirmed] = useState('');
   const [saveFailed, setSaveFailed] = useState(false);
-  const [saved] = useState(() => readTabDraft(draftKey, proofDraft));
-  const [selection, setSelection] = useState<string[]>(
-    saved?.selection.filter((id) => w.images.some((image) => image.id === id)) ??
-      w.selections.map((s) => s.imageId),
+  const canSelect = w.isClient && w.gallery?.status === 'open_for_selection';
+  const [saved] = useState(() =>
+    canSelect
+      ? (readTabDraft(draftKey, proofDraft) ?? readDraft(draftKey, proofDraft, 'localStorage'))
+      : undefined,
   );
+  const [selection, setSelection] = useState<string[]>(() => {
+    if (!saved) return w.selections.map((s) => s.imageId);
+    const available = new Set(w.images.map((image) => image.id));
+    return saved.selection.filter((id) => available.has(id));
+  });
+  const chosen = new Set(selection);
   const [albumNote, setAlbumNote] = useState(saved?.albumNote ?? '');
   const [driveNames, setDriveNames] = useState<Record<string, string>>(saved?.driveNames ?? {});
   const [compact, setCompact] = useState(false);
@@ -76,6 +97,7 @@ function GalleryEditor({
   const [annotationIndex, setAnnotationIndex] = useState(saved?.annotationIndex ?? 0);
   const [drafts, setDrafts] = useState<Record<string, PhotoDraft>>(saved?.drafts ?? {});
   const [comparisonKey, setComparisonKey] = useState<string>();
+  const [viewerId, setViewerId] = useState<string>();
   const b = w.booking;
   const remove = useTask(async (id: string) => {
     await api(`/v1/bookings/${b.id}/gallery-images/${id}`, { method: 'DELETE' });
@@ -94,21 +116,21 @@ function GalleryEditor({
   const requestRevision = useTask(async () =>
     post(`/v1/bookings/${b.id}/selections/revision-request`),
   );
-  const canSelect = w.isClient && w.gallery?.status === 'open_for_selection';
   useEffect(() => {
-    if (canSelect) {
-      const ok = writeTabDraft(draftKey, {
-        selection,
-        albumNote,
-        driveNames,
-        step,
-        annotationIndex,
-        drafts,
-      });
-      queueMicrotask(() => setSaveFailed(!ok));
-    }
+    if (!canSelect) return;
+    const hasInput =
+      selection.length ||
+      albumNote ||
+      Object.values(driveNames).some(Boolean) ||
+      Object.keys(drafts).length;
+    const draft = hasInput
+      ? { selection, albumNote, driveNames, step, annotationIndex, drafts }
+      : undefined;
+    const ok = writeDraft(draftKey, draft, 'localStorage');
+    writeTabDraft(draftKey, ok ? undefined : draft);
+    queueMicrotask(() => setSaveFailed(!ok));
   }, [canSelect, draftKey, selection, albumNote, driveNames, step, annotationIndex, drafts]);
-  const albumMode = w.proofing.mode === 'album';
+  const albumMode = w.proofing.mode === 'album' || w.proofing.quota === 0;
   const round = w.gallery?.round ?? 1;
   const currentSources = (w.driveSources ?? []).filter((source) => source.round === round);
   const currentDrive = currentSources[0];
@@ -134,9 +156,7 @@ function GalleryEditor({
   const namedPhotos = pickedSources.flatMap((source) => source.names);
   const selectedNames = [
     ...namedPhotos,
-    ...visibleImages
-      .filter((image) => selection.includes(image.id))
-      .map((image) => image.caption ?? ''),
+    ...visibleImages.filter((image) => chosen.has(image.id)).map((image) => image.caption ?? ''),
   ]
     .filter(Boolean)
     .map((name) => name.normalize('NFC').trim().toLowerCase());
@@ -147,13 +167,13 @@ function GalleryEditor({
   const excluded = allowPick
     ? visibleImages.filter(
         (image) =>
-          !selection.includes(image.id) &&
+          !chosen.has(image.id) &&
           (drafts[image.id]?.general.trim() || drafts[image.id]?.pins.length),
       )
     : [];
-  const selectedCount = selection.length + namedPhotos.length;
+  const selectedCount = allowPick ? selection.length + namedPhotos.length : 0;
   const activeDrafts = Object.entries(drafts).filter(
-    ([imageId]) => !allowPick || selection.includes(imageId),
+    ([imageId]) => !allowPick || chosen.has(imageId),
   );
   const feedback = activeDrafts.flatMap(([imageId, draft]) => [
     ...(draft.general.trim() ? [{ imageId, note: draft.general.trim(), x: null, y: null }] : []),
@@ -166,36 +186,35 @@ function GalleryEditor({
       draft.general.length > 1000 ||
       draft.pins.some((pin) => !pin.note.trim() || pin.note.length > 1000),
   );
-  const validFeedback = invalidNotes.length === 0;
-  const choose = useTask(async () => {
-    await post(`/v1/bookings/${b.id}/selections`, {
-      imageIds: reviewing ? [] : selection,
+  const validFeedback = invalidNotes.length === 0 && albumNote.trim().length <= 2000;
+  const submit = () =>
+    choose.mutate({
+      imageIds: allowPick ? selection : [],
       albumNote,
       ...(namedPhotos.length
         ? pickedSources.every((source) => source.sourceId)
-          ? { driveSelections: pickedSources }
+          ? {
+              driveSelections: pickedSources.map(({ sourceId, names }) => ({
+                sourceId: sourceId!,
+                names,
+              })),
+            }
           : { drivePhotoNames: namedPhotos }
         : {}),
       feedback,
     });
-    writeTabDraft(draftKey, undefined);
-    await client.invalidateQueries({
-      predicate: ({ queryKey }) => queryKey[2] === `/v1/bookings/${b.id}/workspace`,
-    });
-  });
   const groups = previewGroups(visibleImages);
   const groupLeads = new Map<string, string>();
   const groupSelections = new Map<string, number>();
-  const chosen = new Set(selection);
   for (const [key, images] of groups) {
     const picks = images.filter((image) => chosen.has(image.id));
     groupLeads.set(key, (picks[0] ?? images[0]).id);
     groupSelections.set(key, picks.length);
   }
   const editablePhotos = visibleImages.filter((image) => (image.proofRound ?? 1) === round);
-  const annotationStep = canSelect && (!allowPick || step === 'annotate');
+  const annotationStep = canSelect && (!allowPick || (step === 'annotate' && selectedCount > 0));
   const annotationPhotos = allowPick
-    ? visibleImages.filter((photo) => selection.includes(photo.id))
+    ? visibleImages.filter((photo) => chosen.has(photo.id))
     : reviewing
       ? visibleImages.filter((photo) => (photo.proofRound ?? 1) === round)
       : visibleImages;
@@ -214,9 +233,12 @@ function GalleryEditor({
         )
       : visibleImages;
   const groupKey = visibleImages.find((photo) => photo.id === comparisonKey)?.similarityGroupKey;
+  const viewerPhotos = annotationStep ? annotationPhotos : displayedPhotos;
+  const viewerIndex = viewerId ? viewerPhotos.findIndex((photo) => photo.id === viewerId) : -1;
+  const viewed = viewerPhotos[viewerIndex];
   const compared = groupKey ? groups.get(groupKey) : undefined;
   const canPick = (id: string) =>
-    !canSelect || albumMode || selectedCount < w.proofing.quota || selection.includes(id);
+    !canSelect || albumMode || selectedCount < w.proofing.quota || chosen.has(id);
   const changeSelection = (id: string, checked: boolean) =>
     setSelection((previous) =>
       checked
@@ -231,22 +253,23 @@ function GalleryEditor({
     namedPhotos.every((name) => name.length <= 255);
   const canSubmit =
     validNames &&
-    (albumMode
-      ? round === 1 || hasRoundImages || Boolean(currentDrive)
-      : reviewing
-        ? hasRoundImages || Boolean(currentDrive)
-        : w.proofing.mode
-          ? selectedCount === w.proofing.quota
-          : selectedCount > 0 && selectedCount <= w.proofing.quota);
+    isValidSelectionCount(selectedCount, w.proofing, round) &&
+    (allowPick || round === 1 || hasRoundImages || Boolean(currentDrive));
+  const picking = allowPick && !annotationStep;
   return (
     <>
       <div className="section-header booking-gallery-heading">
-        <h2>{t.booking.gallery}</h2>
+        <h2>{picking ? t.workspaceUi.choosePreviewPhotos : t.booking.gallery}</h2>
         {w.gallery ? (
           <span className="booking-gallery-round">
             {t.booking.round} {w.gallery.round}
           </span>
         ) : null}
+        {picking && (
+          <p aria-live="polite" className="proofing-count">
+            {t.workspaceUi.selectionHint} {selectedCount}/{w.proofing.quota}
+          </p>
+        )}
       </div>
       {canUpload ? (
         <PreviewSources
@@ -280,7 +303,6 @@ function GalleryEditor({
         error={
           remove.error ??
           retryGroups.error ??
-          choose.error ??
           reopen.error ??
           requestRevision.error ??
           approve.error
@@ -306,14 +328,11 @@ function GalleryEditor({
         !['pending', 'running'].includes(w.gallery?.groupingStatus ?? '') && (
           <PhotoGroups bookingId={b.id} round={round} photos={editablePhotos} />
         )}
-      {allowPick && !annotationStep ? (
-        <div className="proofing-stage-heading">
-          <h3>{t.workspaceUi.choosePreviewPhotos}</h3>
-          <p>
-            {t.workspaceUi.selectionHint} {selectedCount}/{w.proofing.quota}
-          </p>
-        </div>
-      ) : null}
+      {w.gallery?.status === 'selection_submitted' && w.isClient && (
+        <p className="muted" role="status">
+          {choose.isPending ? t.messaging.sending : t.site.sentSelection}
+        </p>
+      )}
       {annotationStep ? (
         <div className="proofing-stage-heading">
           <h3>
@@ -335,8 +354,7 @@ function GalleryEditor({
           ))}
         </div>
       ) : null}
-      {allowPick &&
-        !annotationStep &&
+      {picking &&
         currentSources.map((source) => {
           const key = source.id ?? source.url;
           const name = source.label || driveFolderId(source.url);
@@ -355,7 +373,11 @@ function GalleryEditor({
             />
           );
         })}
-      {saveFailed && <p role="alert">{t.site.draftError}</p>}
+      {picking && selectedCount >= w.proofing.quota && (
+        <p role="status" className="muted">
+          {selectedCount > w.proofing.quota ? t.errors.selection_quota : t.site.selectionLimit}
+        </p>
+      )}
       {allowPick && possibleDuplicate && (
         <div className="notice">
           <p role="alert">{t.workspaceUi.duplicatePhotos}</p>
@@ -369,7 +391,7 @@ function GalleryEditor({
           </label>
         </div>
       )}
-      {allowPick && !annotationStep && groups.size > 0 && (
+      {picking && groups.size > 0 && (
         <label className="checkbox-row">
           <input
             type="checkbox"
@@ -382,6 +404,31 @@ function GalleryEditor({
           {t.site.compactPhotos} · {displayedPhotos.length}/{visibleImages.length}
         </label>
       )}
+      {viewed && (
+        <PhotoViewer
+          startFullscreen
+          photos={viewerPhotos}
+          index={viewerIndex}
+          onClose={() => setViewerId(undefined)}
+          onChange={(index) => {
+            setViewerId(viewerPhotos[index].id);
+            if (annotationStep) setAnnotationIndex(index);
+          }}
+        >
+          {picking &&
+            (canPick(viewed.id) ? (
+              <button
+                type="button"
+                aria-pressed={chosen.has(viewed.id)}
+                onClick={() => changeSelection(viewed.id, !chosen.has(viewed.id))}
+              >
+                {chosen.has(viewed.id) ? t.workspaceUi.unselectPhoto : t.workspaceUi.selectPhoto}
+              </button>
+            ) : (
+              <small>{t.site.selectionLimit}</small>
+            ))}
+        </PhotoViewer>
+      )}
       {compared && compared.length > 1 ? (
         <PhotoComparison
           key={comparisonKey}
@@ -389,7 +436,7 @@ function GalleryEditor({
           photos={compared}
           selected={selection}
           canPick={canPick}
-          onPick={allowPick && !annotationStep ? changeSelection : undefined}
+          onPick={picking ? changeSelection : undefined}
           onClose={() => setComparisonKey(undefined)}
         />
       ) : null}
@@ -418,23 +465,37 @@ function GalleryEditor({
         className={`proofing-gallery-grid${annotationStep ? ' proofing-gallery-review' : allowPick ? ' proofing-gallery-select' : ''}`}
       >
         {displayedPhotos.slice(0, page * 48).map((i, index) => (
-          <figure key={i.id} data-selected={selection.includes(i.id) || undefined}>
-            {allowPick && !annotationStep ? (
-              <button
-                type="button"
-                className="proofing-select-photo"
-                aria-label={`${selection.includes(i.id) ? t.workspaceUi.unselectPhoto : t.workspaceUi.selectPhoto}: ${i.caption || i.id}`}
-                aria-pressed={selection.includes(i.id)}
-                disabled={!canPick(i.id)}
-                onClick={() => changeSelection(i.id, !selection.includes(i.id))}
-              >
-                <PreviewThumbnail photo={i} />
-                <span className="proofing-selection-state">
-                  {selection.includes(i.id)
-                    ? t.workspaceUi.unselectPhoto
-                    : t.workspaceUi.selectPhoto}
-                </span>
-              </button>
+          <figure key={i.id} data-selected={chosen.has(i.id) || undefined}>
+            {picking ? (
+              <div className="proofing-preview">
+                <button
+                  type="button"
+                  className="proofing-select-photo"
+                  aria-label={`${chosen.has(i.id) ? t.workspaceUi.unselectPhoto : t.workspaceUi.selectPhoto}: ${i.caption || i.id}`}
+                  aria-pressed={chosen.has(i.id)}
+                  disabled={!canPick(i.id)}
+                  onClick={() => changeSelection(i.id, !chosen.has(i.id))}
+                >
+                  <PreviewThumbnail photo={i} />
+                  {chosen.has(i.id) && (
+                    <span className="proofing-selection-state" aria-hidden="true">
+                      <svg
+                        width="18"
+                        height="18"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2.75"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      >
+                        <path d="m5 12 4 4L19 6" />
+                      </svg>
+                    </span>
+                  )}
+                </button>
+                <ExpandPhoto caption={i.caption} onClick={() => setViewerId(i.id)} />
+              </div>
             ) : (
               <figcaption className="proofing-photo-caption">
                 <strong>
@@ -443,9 +504,10 @@ function GalleryEditor({
                 </strong>
               </figcaption>
             )}
-            {allowPick && !annotationStep ? null : (
+            {picking ? null : (
               <ProofingPhoto
                 image={i}
+                onExpand={() => setViewerId(i.id)}
                 notes={w.photoFeedback.filter((item) => item.imageId === i.id)}
                 editable={annotationStep}
                 showFeedback={annotationStep}
@@ -463,9 +525,9 @@ function GalleryEditor({
                 firstPinNumber={1}
               />
             )}
-            {allowPick && !annotationStep ? (
+            {picking ? (
               <figcaption className="proofing-photo-caption">
-                <strong>
+                <strong title={i.caption}>
                   {(compact ? visibleImages.indexOf(i) : index) + 1}.{' '}
                   {i.caption || t.booking.gallery}
                 </strong>
@@ -473,7 +535,7 @@ function GalleryEditor({
             ) : null}
             {i.similarityGroupKey && (groups.get(i.similarityGroupKey)?.length ?? 0) > 1 ? (
               <div className="proofing-group-action">
-                {compact && allowPick && !annotationStep && (
+                {compact && picking && (
                   <small>
                     {groupSelections.get(i.similarityGroupKey)} {t.site.inGroupSelected}
                   </small>
@@ -543,11 +605,17 @@ function GalleryEditor({
       ))}
       {annotationStep && (albumMode || (reviewing && currentDrive)) && (
         <>
-          <Area label={t.workspaceUi.albumFeedback} value={albumNote} onChange={setAlbumNote} />
+          <Area
+            label={t.workspaceUi.albumFeedback}
+            value={albumNote}
+            onChange={setAlbumNote}
+            error={albumNote.trim().length > 2000 ? t.site.noteLimit : undefined}
+          />
         </>
       )}
       {canSelect ? (
-        <div>
+        <>
+          <Feedback error={choose.error} />
           {excluded.length > 0 && (
             <p role="status">
               {t.site.excludedNotes} ·{' '}
@@ -556,7 +624,7 @@ function GalleryEditor({
                 .join(', ')}
             </p>
           )}
-          {(!validFeedback || checkDuplicates) && (
+          {(invalidNotes.length > 0 || checkDuplicates) && (
             <div role="alert" className="notice error">
               {checkDuplicates && t.site.duplicateCheck}
               {invalidNotes.map(([id]) => {
@@ -583,30 +651,29 @@ function GalleryEditor({
             </div>
           )}
           <div className="row wrap proofing-step-actions">
-            {annotationStep ? (
-              <>
-                {allowPick ? (
-                  <Action
-                    secondary
-                    disabled={choose.isPending}
-                    onClick={() => {
-                      setStep('select');
-                      setPage(1);
-                    }}
-                  >
-                    {t.workspaceUi.changeSelection}
-                  </Action>
-                ) : null}
-                {annotationPhotos.length > 1 &&
-                currentAnnotationIndex < annotationPhotos.length - 1 ? (
-                  <Action secondary onClick={() => setAnnotationIndex(currentAnnotationIndex + 1)}>
-                    {t.workspaceUi.nextPhoto}
-                  </Action>
-                ) : null}
-              </>
+            {saveFailed ? (
+              <small role="alert">{t.site.draftError}</small>
             ) : (
+              (selectedCount > 0 || albumNote || feedback.length > 0) && (
+                <small role="status" className="muted">
+                  {t.site.localDraft}
+                </small>
+              )
+            )}
+            {annotationStep && allowPick && (
               <Action
-                disabled={!canSubmit || checkDuplicates}
+                secondary
+                disabled={choose.isPending}
+                onClick={() => {
+                  setStep('select');
+                  setPage(1);
+                }}
+              >
+                {t.workspaceUi.changeSelection}
+              </Action>
+            )}
+            {picking && canSubmit && !checkDuplicates && (
+              <Action
                 onClick={() => {
                   setStep('annotate');
                   setPage(1);
@@ -616,19 +683,16 @@ function GalleryEditor({
                 {annotationPhotos.length ? t.workspaceUi.continueToAnnotation : t.site.reviewPhotos}
               </Action>
             )}
-            {annotationStep && (
-              <Action
-                pending={choose.isPending}
-                disabled={!canSubmit || !validFeedback || checkDuplicates}
-                onClick={() => choose.mutate()}
-              >
+            {annotationStep && canSubmit && validFeedback && !checkDuplicates && (
+              <Action pending={choose.isPending} onClick={submit}>
                 {t.workspaceUi.sendSelectionFeedback}
               </Action>
             )}
           </div>
-        </div>
+        </>
       ) : null}
-      {w.isClient &&
+      {!choose.isPending &&
+      w.isClient &&
       w.gallery?.status === 'selection_submitted' &&
       !w.gallery.revisionRequestedAt &&
       w.gallery.approvedRound !== round &&
@@ -637,7 +701,8 @@ function GalleryEditor({
           {t.workspaceUi.approveProof}
         </Action>
       ) : null}
-      {w.isClient &&
+      {!choose.isPending &&
+      w.isClient &&
       w.gallery?.status === 'selection_submitted' &&
       w.gallery.round <= Math.max(w.proofing.mode === 'print' ? 1 : 0, w.proofing.revisions) &&
       !w.gallery.revisionRequestedAt ? (
@@ -663,6 +728,7 @@ function GalleryEditor({
 
 function ProofingPhoto({
   image,
+  onExpand,
   notes,
   editable,
   showFeedback,
@@ -672,6 +738,7 @@ function ProofingPhoto({
   firstPinNumber,
 }: {
   image: Image;
+  onExpand: () => void;
   notes: PhotoFeedback[];
   editable: boolean;
   showFeedback: boolean;
@@ -740,6 +807,7 @@ function ProofingPhoto({
             {markers}
           </div>
         )}
+        <ExpandPhoto caption={image.caption} onClick={onExpand} />
       </div>
       {notes.length || showFeedback ? (
         <div className={showFeedback ? 'proofing-note-panel' : undefined}>
@@ -755,7 +823,6 @@ function ProofingPhoto({
           ) : null}
           {showFeedback ? (
             <div className="proofing-photo-feedback">
-              <p className="muted">{t.workspaceUi.pinHint}</p>
               {draft.pins.map((pin, index) => (
                 <div className="proofing-draft-pin" key={index}>
                   <Area

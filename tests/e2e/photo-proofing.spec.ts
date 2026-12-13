@@ -449,7 +449,7 @@ test('clients select previews and providers can add a Drive folder or upload the
   await page.goto(`/projects/${projectId}?tab=photos`);
   await page.getByLabel('Selected Drive photo names · Camera A').fill('one.png');
   await page.getByLabel('Selected Drive photo names · Camera B').fill('one.png');
-  await expect(page.getByRole('button', { name: 'Review selection' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Review selection' })).toHaveCount(0);
   await page.getByLabel('I checked the matching names', { exact: false }).check();
   await expect(page.getByRole('alert').filter({ hasText: 'share a filename' })).toBeVisible();
   await page.getByRole('button', { name: 'Review selection' }).click();

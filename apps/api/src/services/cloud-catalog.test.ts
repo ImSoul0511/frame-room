@@ -146,6 +146,8 @@ describe('Cloud catalog without a direct Postgres connection', () => {
             portfolio_id: USER,
             caption: `Photo ${index}`,
             storage_path: `photos/${index}.webp`,
+            width: index === 0 ? 1600 : 400,
+            height: index === 0 ? 2400 : 600,
             portfolios: { photographers: { display_name: 'Mai' }, studios: null },
             image_tags: [
               { tags: { id: USER, name: 'Soft', slug: 'soft', kind: 'mood', is_active: true } },
@@ -163,7 +165,10 @@ describe('Cloud catalog without a direct Postgres connection', () => {
         );
       }),
     );
-    const photos = await createCloudCatalog(settings)!.photos({
+    const photos = await createCloudCatalog({
+      ...settings,
+      API_PUBLIC_ORIGIN: 'https://api.example.test',
+    })!.photos({
       photographerId: USER,
       page: 2,
       pageSize: 12,
@@ -172,7 +177,12 @@ describe('Cloud catalog without a direct Postgres connection', () => {
     expect(photos).toHaveLength(2);
     expect(photos[0].portfolioId).toBe(photos[1].portfolioId);
     expect(photos[0].id).not.toBe(photos[1].id);
-    expect(photos[0].url).toContain('/photos/0.webp');
+    expect(new URL(photos[0].url).searchParams.get('path')).toBe('photos/0.webp');
+    expect(photos[0].preview).toEqual({
+      width: 800,
+      url: photos[0].url + '&size=preview',
+    });
+    expect(photos[1].preview).toEqual({ width: 400, url: photos[1].url });
     expect(photos[0].tags).toHaveLength(1);
   });
   it('paginates filtered collections and excludes hidden-image and inactive tags', async () => {

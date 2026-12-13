@@ -1,5 +1,5 @@
 import { Outlet, Link, useLocation, useNavigationType } from 'react-router-dom';
-import { Suspense, useEffect, useLayoutEffect } from 'react';
+import { Suspense, useLayoutEffect, useRef } from 'react';
 import { useAuth } from '../lib/auth';
 import { useStrings } from '../lib/i18n';
 import { LanguageSwitcher } from './LanguageSwitcher';
@@ -19,6 +19,7 @@ export function AppLayout() {
   const { profile, session, loading } = useAuth();
   const { pathname, search, hash, key } = useLocation();
   const action = useNavigationType();
+  const previousPath = useRef(pathname);
   const authScreen = ['/auth', '/auth/callback', '/reset-password', '/onboarding'].includes(
     pathname,
   );
@@ -50,8 +51,10 @@ export function AppLayout() {
     },
     [key],
   );
-  useEffect(() => {
-    if (!hash && !(action === 'POP' && positions.has(key)))
+  useLayoutEffect(() => {
+    const changedPage = previousPath.current !== pathname;
+    previousPath.current = pathname;
+    if (changedPage && !hash && !(action === 'POP' && positions.has(key)))
       window.scrollTo({ top: 0, behavior: 'instant' });
   }, [pathname, hash, action, key]);
   const content = (
@@ -118,7 +121,13 @@ export function AppLayout() {
         </ScrollHeader>
         <main id="main" className="main-content">
           <DetailBack />
-          <Suspense fallback={<p role="status">{t.pending}</p>}>
+          <Suspense
+            fallback={
+              <p className="loading" role="status">
+                {t.pending}
+              </p>
+            }
+          >
             <Outlet />
           </Suspense>
         </main>

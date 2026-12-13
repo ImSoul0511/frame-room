@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { QueryState } from '../components/ui';
+import { ExpandPhoto, PhotoViewer } from '../components/PhotoViewer';
 import { authorPhotos } from '../features/catalog/photo-links';
 import { PhotoDiscoveryGrid } from '../features/catalog/PhotoDiscoveryGrid';
 import { useApi } from '../lib/hooks';
@@ -14,6 +15,7 @@ export function PhotoDetailPage() {
   const t = useStrings();
   const { language } = useLanguage();
   const [failed, setFailed] = useState<string>();
+  const [viewing, setViewing] = useState<string>();
   const detail = useApi<{
     portfolio: Portfolio;
     images: (Omit<Image, 'tags'> & { tags: Tag[] })[];
@@ -31,10 +33,15 @@ export function PhotoDetailPage() {
     );
   const providerId = portfolio.photographerId ?? portfolio.studioId;
   const others = detail.data!.images.filter((image) => image.id !== photo.id && image.url);
+  const photos = detail.data!.images.filter((image) => image.url);
+  const index = photos.findIndex((image) => image.id === viewing);
   return (
     <article className="photo-detail-page">
       <div className="photo-detail-card">
         <div className="photo-detail-visual">
+          {photo.url && photo.url !== failed && (
+            <ExpandPhoto caption={photo.caption} onClick={() => setViewing(photo.id)} />
+          )}
           {photo.url && photo.url !== failed ? (
             <img
               src={photo.url}
@@ -120,6 +127,15 @@ export function PhotoDetailPage() {
           <ReportButton targetType="portfolio_image" targetId={photo.id} />
         </div>
       </div>
+      {index >= 0 && (
+        <PhotoViewer
+          startFullscreen
+          photos={photos}
+          index={index}
+          onChange={(next) => setViewing(photos[next].id)}
+          onClose={() => setViewing(undefined)}
+        />
+      )}
       {others.length > 0 && (
         <section className="photo-detail-related" aria-labelledby="related-photos-title">
           <h2 id="related-photos-title">{t.site.moreInAlbum}</h2>

@@ -42,15 +42,37 @@ export function buildPublicPortfolioImageUrl(
   supabaseUrl: string | undefined,
   storagePath: string | null | undefined,
   apiOrigin?: string,
+  size?: 'preview',
 ): string | null {
   if (!storagePath) return null;
-  if (apiOrigin)
-    return `${apiOrigin}/v1/portfolio-media?${new URLSearchParams({ path: storagePath })}`;
+  if (apiOrigin) {
+    const query = new URLSearchParams({ path: storagePath });
+    if (size) query.set('size', size);
+    return `${apiOrigin}/v1/portfolio-media?${query}`;
+  }
   if (/^https?:\/\//i.test(storagePath)) return storagePath;
   if (!supabaseUrl) return storagePath;
   const base = supabaseUrl.replace(/\/+$/, '');
   const path = storagePath.replace(/^\/+/, '');
   return `${base}/storage/v1/object/public/portfolio-images/${path}`;
+}
+
+export const previewMaxSide = 1200;
+
+export function discoveryPreview(
+  apiOrigin: string | undefined,
+  path: string,
+  dimensions: { width?: number | null; height?: number | null },
+) {
+  const { width, height } = dimensions;
+  if (!apiOrigin || !width || !height) return undefined;
+  const longest = Math.max(width, height);
+  // Smaller uploads can use the original directly without a second encoded copy.
+  const resize = longest > previewMaxSide;
+  return {
+    url: buildPublicPortfolioImageUrl(undefined, path, apiOrigin, resize ? 'preview' : undefined)!,
+    width: resize ? Math.max(1, Math.round((width * previewMaxSide) / longest)) : width,
+  };
 }
 
 export function buildPublicPortfolioThumbnailUrl(
@@ -71,9 +93,7 @@ export async function exploreProviders(
   const rows = await repo.discoverProviders(tx, query);
   return rows.map((row) => ({
     ...row,
-    coverUrl:
-      buildPublicPortfolioThumbnailUrl(apiOrigin, row.coverUrl) ??
-      buildPublicPortfolioImageUrl(supabaseUrl, row.coverUrl, apiOrigin),
+    coverUrl: buildPublicPortfolioImageUrl(supabaseUrl, row.coverUrl, apiOrigin, 'preview'),
   }));
 }
 
@@ -128,9 +148,7 @@ export async function getProviderDetail(
       ...pf,
       ownerName: provider.displayName,
       tags: tags.filter((tag) => tag.portfolioId === pf.id),
-      coverUrl:
-        buildPublicPortfolioThumbnailUrl(apiOrigin, pf.coverUrl) ??
-        buildPublicPortfolioImageUrl(supabaseUrl, pf.coverUrl, apiOrigin),
+      coverUrl: buildPublicPortfolioImageUrl(supabaseUrl, pf.coverUrl, apiOrigin, 'preview'),
     })),
     reviews,
   };
@@ -244,9 +262,7 @@ export async function getServiceDetail(
       ...portfolio,
       previews: portfolio.previews.map((photo) => ({
         ...photo,
-        url:
-          buildPublicPortfolioThumbnailUrl(apiOrigin, photo.url) ??
-          buildPublicPortfolioImageUrl(supabaseUrl, photo.url, apiOrigin)!,
+        url: buildPublicPortfolioImageUrl(supabaseUrl, photo.url, apiOrigin, 'preview')!,
       })),
     })),
     addOns,
@@ -394,6 +410,7 @@ export async function listDiscoveryPhotos(
   return rows.map((row) => ({
     ...row,
     url: buildPublicPortfolioImageUrl(supabaseUrl, row.url, apiOrigin)!,
+    preview: discoveryPreview(apiOrigin, row.url, row),
     thumbnailUrl: buildPublicPortfolioThumbnailUrl(apiOrigin, row.url),
   }));
 }
@@ -409,6 +426,7 @@ export function mapRankedPhoto(input: unknown, supabaseUrl?: string, apiOrigin?:
     ownerName: row.ownerName,
     tags: row.tags,
     url: buildPublicPortfolioImageUrl(supabaseUrl, row.storagePath, apiOrigin)!,
+    preview: discoveryPreview(apiOrigin, row.storagePath, row),
     thumbnailUrl: buildPublicPortfolioThumbnailUrl(apiOrigin, row.storagePath),
   };
 }
@@ -448,9 +466,7 @@ export async function listPublicPortfolios(
   );
   return rows.map((row) => ({
     ...row,
-    coverUrl:
-      buildPublicPortfolioThumbnailUrl(apiOrigin, row.coverUrl) ??
-      buildPublicPortfolioImageUrl(supabaseUrl, row.coverUrl, apiOrigin),
+    coverUrl: buildPublicPortfolioImageUrl(supabaseUrl, row.coverUrl, apiOrigin, 'preview'),
     tags: tags.filter((tag) => tag.portfolioId === row.id),
   }));
 }

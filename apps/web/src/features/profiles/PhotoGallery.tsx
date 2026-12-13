@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { PhotoFields, type PhotoInfo } from '../catalog/PhotoFields';
 import { Action, Feedback, Form, Modal } from '../../components/ui';
 import { useStrings } from '../../lib/i18n';
-import { ReportButton } from '../../pages/SettingsPage';
+import { PhotoViewer } from '../../components/PhotoViewer';
 import { PhotoDiscoveryGrid } from '../catalog/PhotoDiscoveryGrid';
 import type { Image, Portfolio } from '../../lib/types';
 import { api, patch } from '../../lib/api';
@@ -25,9 +25,6 @@ export function PhotoGallery({
     setSelected(null);
   });
   const current = selected === null || remove.isPending ? null : photos[selected];
-  const previous = () =>
-    setSelected((value) => (value === null ? null : (value + photos.length - 1) % photos.length));
-  const next = () => setSelected((value) => (value === null ? null : (value + 1) % photos.length));
   return (
     <>
       <PhotoDiscoveryGrid
@@ -43,61 +40,37 @@ export function PhotoGallery({
             : undefined
         }
       />
-      {current ? (
-        <Modal
-          title={editing ? t.portfolio.editPhoto : t.profileUi.gallery}
-          onClose={() => setSelected(null)}
-        >
-          {editing ? (
+      {current &&
+        selected !== null &&
+        (editing ? (
+          <Modal title={t.portfolio.editPhoto} onClose={() => setEditing(false)}>
             <EditPhoto key={current.id} photo={current} onDone={() => setEditing(false)} />
-          ) : (
-            <div
-              className="photo-lightbox"
-              onKeyDown={(event) => {
-                if (event.key === 'ArrowLeft') previous();
-                if (event.key === 'ArrowRight') next();
+          </Modal>
+        ) : (
+          <PhotoViewer
+            photos={photos}
+            index={selected}
+            onChange={setSelected}
+            onClose={() => setSelected(null)}
+          >
+            <button type="button" onClick={() => setEditing(true)}>
+              {t.portfolio.editPhoto}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (
+                  window.confirm(
+                    `${t.workspaceUi.deletePhoto} · ${current.caption || t.profileUi.photo}?`,
+                  )
+                )
+                  remove.mutate(current.id);
               }}
             >
-              <div className="photo-lightbox-image" tabIndex={0}>
-                <img src={current.url} alt={current.caption || t.profileUi.photo} />
-                {current.caption ? <p className="media-card-caption">{current.caption}</p> : null}
-              </div>
-              <div className="row between wrap">
-                <button className="text-button" onClick={previous}>
-                  {t.profileUi.previous}
-                </button>
-                <span className="muted">
-                  {(selected ?? 0) + 1} / {photos.length}
-                </span>
-                <button className="text-button" onClick={next}>
-                  {t.profileUi.next}
-                </button>
-              </div>
-              {canEdit ? (
-                <>
-                  <Action onClick={() => setEditing(true)}>{t.portfolio.editPhoto}</Action>
-                  <Action
-                    secondary
-                    pending={remove.isPending}
-                    onClick={() => {
-                      if (
-                        window.confirm(
-                          `${t.workspaceUi.deletePhoto} · ${current.caption || t.profileUi.photo}?`,
-                        )
-                      )
-                        remove.mutate(current.id);
-                    }}
-                  >
-                    {t.workspaceUi.deletePhoto}
-                  </Action>
-                </>
-              ) : (
-                <ReportButton targetType="portfolio_image" targetId={current.id} />
-              )}
-            </div>
-          )}
-        </Modal>
-      ) : null}
+              {t.workspaceUi.deletePhoto}
+            </button>
+          </PhotoViewer>
+        ))}
       <Feedback error={remove.error} />
     </>
   );

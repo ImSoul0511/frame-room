@@ -6,6 +6,7 @@ import {
   decisionInputSchema,
   reviewInputSchema,
   selectionInputSchema,
+  isValidSelectionCount,
   photoFeedbackInputSchema,
   type Booking,
 } from '@frameroom/shared';
@@ -214,15 +215,7 @@ export async function submitSelection(
   );
   const count =
     input.imageIds.length + driveNames.length + sources.reduce((sum, s) => sum + s.names.length, 0);
-  requireCondition(count <= 10000, 422, 'selection_quota');
-  requireCondition(
-    terms.mode === 'album' ||
-      (terms.mode
-        ? count === (g.round === 1 ? terms.quota : 0)
-        : count > 0 && count <= terms.quota),
-    422,
-    'selection_quota',
-  );
+  requireCondition(isValidSelectionCount(count, terms, g.round), 422, 'selection_quota');
   const images = await tx.rows<{ id: string }>(
     'select id from gallery_images where gallery_id=$1 and id=any($2::uuid[])',
     [g.id, input.imageIds],
@@ -239,6 +232,7 @@ export async function submitSelection(
   requireCondition(
     feedbackImages.length === feedbackImageIds.length &&
       (terms.mode === 'album' ||
+        terms.quota === 0 ||
         g.round > 1 ||
         feedbackImageIds.every((id) => input.imageIds.includes(id))),
     422,

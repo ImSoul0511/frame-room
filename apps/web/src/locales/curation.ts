@@ -36,19 +36,28 @@ export const curationEnglish = {
   genreDescription:
     'A collection of photographs, individual stories and the people who can bring your idea to life.',
   otherGenres: 'Discover other genres',
-  aboutKicker: 'A PLACE FOR CREATIVE CONNECTIONS',
-  aboutTitle: 'Good stories begin with people',
+  aboutKicker: 'About FrameRoom',
+  aboutTitle: 'What would you like',
+  aboutAccent: 'to remember?',
   aboutDescription:
-    'FrameRoom brings people, photographers and studios together. A place to find inspiration, meet a creative collaborator and turn a small idea into photographs worth keeping.',
-  aboutStepOne: 'Find your inspiration',
+    'Maybe it’s the way your family crowds around the kitchen table, or the light in your first apartment. FrameRoom helps you find a photographer or studio and plan a shoot around what matters to you.',
+  aboutExplore: 'Find a photographer or studio',
+  aboutSteps: 'From a first idea to the final photos',
+  aboutStepOne: 'Start with a photo',
   aboutStepOneDescription:
-    'Explore twelve genres and discover the details that make a photograph feel like you.',
-  aboutStepTwo: 'Meet your collaborator',
+    'Look through the gallery. Is it the warm light you like, or the way nobody looks at the camera? One detail gives your photographer a place to start.',
+  aboutStepTwo: 'Plan the shoot',
   aboutStepTwoDescription:
-    'Get to know photographers and studios through their portfolios, style and stories.',
-  aboutStepThree: 'Make it happen',
+    'Compare packages, check availability and send a message. Agree on the time, location and number of edited photos before you book.',
+  aboutStepThree: 'Choose your favourites',
   aboutStepThreeDescription:
-    'Start a conversation, shape your Shoot Brief and plan your shoot together.',
+    'Open your project after the shoot to review previews, pick the photos you love and leave notes about edits. Come back here for the finished files.',
+  aboutExample: 'A first message',
+  aboutQuote:
+    '“We’re moving next month. Could you photograph the three of us making breakfast in our old kitchen? That’s when the morning light comes in.”',
+  aboutProvider: 'Behind the camera?',
+  aboutProviderText:
+    'Show people how you work through your albums. Describe what each package includes, discuss the details with your clients and keep their selections and feedback together.',
   genreStories: {
     portrait: {
       title: 'Simply, beautifully you',
@@ -150,19 +159,28 @@ export const curationVietnamese: typeof curationEnglish = {
   genreKicker: 'QUA TỪNG LĂNG KÍNH',
   genreDescription: 'Ngắm bộ ảnh, đọc câu chuyện phía sau và tìm người kể chuyện cùng bạn.',
   otherGenres: 'Khám phá thể loại khác',
-  aboutKicker: 'NƠI NHỮNG Ý TƯỞNG GẶP NHAU',
-  aboutTitle: 'Câu chuyện đẹp bắt đầu từ con người',
+  aboutKicker: 'Về FrameRoom',
+  aboutTitle: 'Bạn muốn giữ lại',
+  aboutAccent: 'khoảnh khắc nào?',
   aboutDescription:
-    'FrameRoom kết nối bạn với nhiếp ảnh gia và phòng chụp. Một nơi để tìm cảm hứng, gặp người đồng hành và biến ý tưởng nhỏ thành những khung hình muốn giữ mãi.',
-  aboutStepOne: 'Tìm chút cảm hứng',
+    'Có thể là bữa sáng cả nhà quây quần bên nhau, hay vệt nắng trong căn hộ đầu tiên của bạn. FrameRoom giúp bạn tìm nhiếp ảnh gia hoặc studio để cùng lên kế hoạch cho buổi chụp ấy.',
+  aboutExplore: 'Tìm nhiếp ảnh gia hoặc studio',
+  aboutSteps: 'Từ ý tưởng đến bộ ảnh',
+  aboutStepOne: 'Bắt đầu từ một tấm ảnh',
   aboutStepOneDescription:
-    'Dạo qua mười hai thể loại và tìm những chi tiết khiến một khung hình mang dấu ấn của bạn.',
-  aboutStepTwo: 'Gặp người đồng điệu',
+    'Thử xem vài bộ ảnh và để ý điều khiến bạn dừng lại. Là màu nắng ấm hay dáng cười tự nhiên? Chỉ một chi tiết như thế cũng giúp người chụp hiểu gu của bạn.',
+  aboutStepTwo: 'Hẹn một buổi chụp',
   aboutStepTwoDescription:
-    'Làm quen với nhiếp ảnh gia và phòng chụp qua bộ ảnh, phong cách và câu chuyện của họ.',
-  aboutStepThree: 'Cùng nhau thực hiện',
+    'Xem các gói dịch vụ và lịch trống trên hồ sơ. Nhắn cho người chụp để thống nhất giờ hẹn, địa điểm và số ảnh được chỉnh sửa trước khi đặt lịch.',
+  aboutStepThree: 'Chọn ảnh bạn thích',
   aboutStepThreeDescription:
-    'Bắt đầu trò chuyện, hoàn thiện bản kế hoạch và lên lịch cho buổi chụp của bạn.',
+    'Sau buổi chụp, mở dự án để xem ảnh, đánh dấu những tấm bạn thích và ghi chú chỗ cần chỉnh. Khi ảnh hoàn tất, bạn có thể quay lại đây để nhận tệp.',
+  aboutExample: 'Gợi ý cho tin nhắn đầu tiên',
+  aboutQuote:
+    '“Tháng sau nhà mình chuyển đi rồi. Bạn có thể chụp cảnh cả nhà mình cùng làm bữa sáng trong căn bếp cũ không? Tầm tám giờ nắng vừa vào cửa sổ.”',
+  aboutProvider: 'Bạn là người đứng sau ống kính?',
+  aboutProviderText:
+    'Chọn những bộ ảnh thể hiện rõ cách bạn chụp và mô tả cụ thể từng gói dịch vụ. Khi khách đặt lịch, bạn có thể trao đổi, gửi ảnh xem trước và đọc góp ý cho từng tấm ngay trong dự án.',
   genreStories: {
     portrait: {
       title: 'Là bạn, thật tự nhiên',

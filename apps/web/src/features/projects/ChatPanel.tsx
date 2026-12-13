@@ -77,7 +77,11 @@ function Conversation({ projectId, initial }: { projectId: string; initial: UIMe
             {m.parts.map((part, i) => (part.type === 'text' ? <p key={i}>{part.text}</p> : null))}
           </div>
         ))}
-        {busy ? <p role="status">{t.pending}</p> : null}
+        {chat.status === 'submitted' ? (
+          <p className="loading" role="status">
+            {t.pending}
+          </p>
+        ) : null}
       </div>
       <div className="row wrap">
         <button

@@ -1,4 +1,12 @@
-# Add patterns to ignore here, one per line
-# Example:
-# *.log
-# tmp/
+.github/
+.husky/
+.venv/
+notebooks/
+docs/
+tests/
+plans/
+scripts/
+agents/
+deploy/
+packages/
+report/

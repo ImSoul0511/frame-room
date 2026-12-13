@@ -1,5 +1,6 @@
 import { NavLink } from 'react-router-dom';
 import { useStrings } from '../lib/i18n';
+import './info-pages.css';
 
 export function InfoNavigation() {
   const t = useStrings();

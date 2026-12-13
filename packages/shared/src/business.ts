@@ -501,6 +501,17 @@ export function driveFolderId(url: string) {
 
 export const shootConfirmationWindowMs = 24 * 60 * 60 * 1000;
 
+export function isValidSelectionCount(
+  count: number,
+  { mode, quota }: { mode?: 'select' | 'print' | 'album'; quota: number },
+  round: number,
+) {
+  if (count > 10000) return false;
+  if (mode === 'album') return true;
+  if ((mode && round > 1) || quota === 0) return count === 0;
+  return count > 0 && count <= quota;
+}
+
 export const selectionInputSchema = z.object({
   imageIds: z.array(idSchema).max(10000),
   albumNote: z.string().trim().max(2000).optional(),

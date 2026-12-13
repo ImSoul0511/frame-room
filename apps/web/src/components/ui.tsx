@@ -23,15 +23,17 @@ export function PageHeading({
   title,
   subtitle,
   action,
+  artwork,
 }: {
   title: string;
   subtitle?: string;
   action?: ReactNode;
+  artwork?: ReactNode;
 }) {
   const t = useStrings();
   return (
     <header className="page-heading">
-      <Botanical className="page-heading-flower" />
+      {artwork ?? <Botanical className="page-heading-flower" />}
       <div>
         <p className="eyebrow">
           {t.eyebrow} / {t.personal}
@@ -356,12 +358,13 @@ export function QueryState({
   empty = false,
   emptyMessage,
 }: {
-  query: { isPending: boolean; error: Error | null; refetch: () => unknown };
+  query: { isPending: boolean; fetchStatus?: string; error: Error | null; refetch: () => unknown };
   empty?: boolean;
   emptyMessage?: string;
 }) {
   const t = useStrings();
   if (isUnauthorized(query.error)) return <SessionExpired />;
+  if (query.isPending && query.fetchStatus === 'idle') return null;
   if (query.isPending)
     return (
       <div className="loading" role="status">

@@ -13,13 +13,9 @@
   --color-background-card: #fdfaf3;
   --font-family-script: 'Imperial Script', cursive;
 }
-.hero-content h1,
-.about-intro h1 {
+.hero-content h1 {
   font-family: var(--font-family-script);
   font-weight: 400;
-  letter-spacing: 0;
-}
-.hero-content h1 {
   font-size: clamp(3.4rem, 6.6vw, 6rem);
   line-height: 1.05;
   letter-spacing: 0;
@@ -1244,49 +1240,6 @@
 .directory-card-studio h2 {
   font-size: 1.5rem;
 }
-.about-garden {
-  position: relative;
-  isolation: isolate;
-  height: 300px;
-  overflow: hidden;
-  display: grid;
-  place-items: center;
-  border-block: 1px solid var(--fr-line);
-  margin: 20px 0 50px;
-  background: #edeaf2;
-}
-.about-garden > span {
-  font: clamp(3rem, 7vw, 6rem) var(--font-family-script);
-}
-.about-garden .botanical {
-  position: absolute;
-  right: -20px;
-  width: 280px;
-  bottom: -160px;
-  z-index: -1;
-}
-.about-garden .leaf-branch {
-  position: absolute;
-  left: -50px;
-  width: 300px;
-  top: 20px;
-  z-index: -1;
-}
-.about-steps {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 45px;
-}
-.about-steps h2 {
-  font-size: 2.6rem;
-  line-height: 1.15;
-  margin-bottom: 20px;
-}
-.about-steps p {
-  font-size: 0.875rem;
-  color: var(--fr-muted);
-  margin-bottom: 22px;
-}
 .page-heading h1 {
   font-size: clamp(2.8rem, 4.5vw, 4rem);
   line-height: 1.15;
@@ -1486,10 +1439,6 @@
   }
   .directory-heading h1 {
     font-size: 3.6rem;
-  }
-  .about-steps {
-    grid-template-columns: 1fr;
-    gap: 35px;
   }
   .profile-navigation {
     gap: 5px 20px;
@@ -1741,6 +1690,57 @@
 }
 .media-card.collection-card:is(:hover, :focus-within) {
   box-shadow: none;
+}
+.media-grid.portfolio-list-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, max(245px, 30%)), 1fr));
+  gap: 1.25rem;
+  margin-top: 0;
+}
+.portfolio-list-grid > :only-child {
+  grid-column: 1 / -1;
+  max-width: 31rem;
+}
+.portfolio-list-grid > :is(.media-card, .portfolio-placeholder) {
+  border: 1px solid var(--fr-line);
+  border-radius: 1rem;
+  margin: 0;
+  background: var(--fr-paper);
+  overflow: hidden;
+}
+.portfolio-list-grid > :is(.media-card, .portfolio-placeholder):is(:hover, :focus-within) {
+  border-color: var(--fr-accent);
+}
+.portfolio-list-grid > .portfolio-placeholder {
+  min-height: 11rem;
+  align-content: center;
+  justify-items: center;
+  background: var(--fr-soft);
+}
+.portfolio-list-grid .media-card-image .fitted-image {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 3 / 2;
+  background: var(--fr-soft);
+  border-radius: 0;
+}
+.portfolio-list-grid .media-card-image .fitted-image img {
+  width: min(100%, calc(100% * var(--photo-ratio) / 1.5));
+  height: auto;
+}
+.portfolio-list-grid .media-card-caption {
+  padding: 0.8rem 1rem 1rem;
+  gap: 0.2rem;
+}
+.portfolio-list-grid .media-card-caption strong {
+  font-size: 1.05rem;
+  line-height: 1.35;
+}
+.portfolio-list-grid .media-card-caption :is(small, span) {
+  color: var(--fr-muted);
+  font-size: 0.85rem;
+  white-space: normal;
+  -webkit-line-clamp: 1;
 }
 .directory-card {
   border-radius: 1.15rem;

@@ -242,6 +242,28 @@ async function prepare(
   return { sentMessages, quotes, bookingRequests, session, directMessages };
 }
 
+test('the personal inbox shows no loading text while team messages are pending', async ({
+  page,
+}) => {
+  await prepare(page);
+  let release!: () => void;
+  const hold = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route('**/v1/team-conversations', async (route) => {
+    await hold;
+    return route.fallback();
+  });
+  try {
+    await page.goto('/messages');
+    const inbox = page.locator('.messenger-conversations');
+    await expect(inbox.locator('a[href*="direct-thread"]')).toBeVisible();
+    await expect(inbox.locator('.loading')).toHaveCount(0);
+  } finally {
+    release();
+  }
+});
+
 test('a manager replies as the studio in the shared customer inbox', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   const { sentMessages } = await prepare(page, 'provider', false, true);

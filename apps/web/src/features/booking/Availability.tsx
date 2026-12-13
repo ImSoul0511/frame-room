@@ -85,7 +85,7 @@ export function Availability({
     else days.set(day, [slot]);
   }
   return (
-    <section className="profile-section">
+    <section id="availability" className="profile-section" tabIndex={-1}>
       <h2>{t.workspaceUi.availabilityTitle}</h2>
       {genre && query.data?.availabilityPublic !== false ? (
         <Select

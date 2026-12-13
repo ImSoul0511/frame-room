@@ -163,7 +163,12 @@ function CreateAlbum({ draftKey, initialOwner }: { draftKey: string; initialOwne
     setPublish(false);
     create.reset();
   }
-  if (!ready) return <p role="status">{t.pending}</p>;
+  if (!ready)
+    return (
+      <p className="loading" role="status">
+        {t.pending}
+      </p>
+    );
   const disabled = !input.success || (!created && !validOwner) || selection.invalid;
   return (
     <div className="portfolio-create">

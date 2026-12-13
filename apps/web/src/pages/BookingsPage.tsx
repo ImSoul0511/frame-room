@@ -186,7 +186,7 @@ export function BookingDetails({
         {photoDeadlines}
         {canProof && (w.gallery || w.isProvider) ? (
           <GalleryPanel
-            key={`${w.gallery?.round}-${w.gallery?.status}`}
+            key={w.gallery?.round}
             workspace={w}
             onUploadBusyChange={setUploadingPreviews}
           />

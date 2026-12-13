@@ -45,16 +45,20 @@ describe('media boundary', () => {
     expect(result.get(paths[0])).toEqual({ url: 'signed/' + paths[0], thumbnailUrl: undefined });
     expect(result.get(paths[100])?.thumbnailUrl).toBe('signed/' + thumbnailPath(paths[100]));
   });
-  it('keeps author credits in XMP without changing visible pixels in either size', async () => {
+  it('keeps author credits in XMP without changing visible pixels at any size', async () => {
     const source = await sharp({
-      create: { width: 720, height: 480, channels: 3, background: '#ddd' },
+      create: { width: 1440, height: 960, channels: 3, background: '#ddd' },
     })
       .png()
       .toBuffer();
-    for (const small of [true, false]) {
-      const a = await portfolioDisplayImage(source, 'Đỗ Mai & Co.', small);
-      const b = await portfolioDisplayImage(source, 'Minh', small);
-      expect(await sharp(a).metadata()).toMatchObject({ format: 'webp', width: small ? 320 : 720 });
+    for (const [size, width] of [
+      ['thumb', 320],
+      ['preview', 1200],
+      [undefined, 1440],
+    ] as const) {
+      const a = await portfolioDisplayImage(source, 'Đỗ Mai & Co.', size);
+      const b = await portfolioDisplayImage(source, 'Minh', size);
+      expect(await sharp(a).metadata()).toMatchObject({ format: 'webp', width });
       const first = await sharp(a).raw().toBuffer();
       const second = await sharp(b).raw().toBuffer();
       expect(first.equals(second)).toBe(true);
@@ -80,7 +84,11 @@ describe('media boundary', () => {
       expect((await sharp(bytes).stats()).channels[0].min).toBeGreaterThan(250);
       if (bucket === 'portfolio-images') {
         const original = Buffer.from(bytes);
-        const display = await portfolioDisplayImage(bytes, '@minh', metadata.width === 320);
+        const display = await portfolioDisplayImage(
+          bytes,
+          '@minh',
+          metadata.width === 320 ? 'thumb' : undefined,
+        );
         expect(bytes.equals(original)).toBe(true);
         expect(metadata.xmp?.toString()).not.toContain('@minh');
         expect((await sharp(display).metadata()).xmp?.toString()).toContain('FrameRoom · @minh');

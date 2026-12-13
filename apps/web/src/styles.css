@@ -756,10 +756,20 @@ details summary {
 .loading {
   display: flex;
   align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  margin: 0;
+  text-align: center;
+  animation: loading-appear 120ms 200ms backwards;
   gap: 10px;
   min-height: 100px;
   color: var(--fr-muted);
   font-size: 0.8125rem;
+}
+@keyframes loading-appear {
+  from {
+    opacity: 0;
+  }
 }
 .empty-state {
   padding: 60px 24px;

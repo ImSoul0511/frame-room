@@ -32,6 +32,7 @@ import {
 import {
   buildPublicPortfolioImageUrl,
   buildPublicPortfolioThumbnailUrl,
+  discoveryPreview,
   mapRankedPhoto,
   singleDisplayNameMatch,
 } from './catalog.js';
@@ -113,13 +114,12 @@ export function createCloudCatalog(env: ApiEnv) {
     return {
       ...portfolio,
       ownerName: ownerName ?? photographers?.displayName ?? studios?.name ?? null,
-      coverUrl:
-        buildPublicPortfolioThumbnailUrl(env.API_PUBLIC_ORIGIN, images[0]?.storagePath) ??
-        buildPublicPortfolioImageUrl(
-          env.SUPABASE_URL,
-          images[0]?.storagePath,
-          env.API_PUBLIC_ORIGIN,
-        ),
+      coverUrl: buildPublicPortfolioImageUrl(
+        env.SUPABASE_URL,
+        images[0]?.storagePath,
+        env.API_PUBLIC_ORIGIN,
+        'preview',
+      ),
       tags: [...new Map(tags.map((tag) => [tag.id, tag])).values()],
     };
   }
@@ -248,9 +248,12 @@ export function createCloudCatalog(env: ApiEnv) {
       return {
         ...provider,
         ...identities.get(provider.id),
-        coverUrl:
-          buildPublicPortfolioThumbnailUrl(env.API_PUBLIC_ORIGIN, path) ??
-          buildPublicPortfolioImageUrl(env.SUPABASE_URL, path, env.API_PUBLIC_ORIGIN),
+        coverUrl: buildPublicPortfolioImageUrl(
+          env.SUPABASE_URL,
+          path,
+          env.API_PUBLIC_ORIGIN,
+          'preview',
+        ),
       };
     });
   };
@@ -367,6 +370,7 @@ export function createCloudCatalog(env: ApiEnv) {
             env.API_PUBLIC_ORIGIN,
           )!,
           thumbnailUrl: buildPublicPortfolioThumbnailUrl(env.API_PUBLIC_ORIGIN, row.storagePath),
+          preview: discoveryPreview(env.API_PUBLIC_ORIGIN, row.storagePath, row),
           ownerName: row.portfolios.photographers?.displayName ?? row.portfolios.studios?.name,
           tags: row.imageTags.flatMap((item) =>
             item.tags && item.tags.isActive !== false ? [item.tags] : [],
@@ -677,13 +681,12 @@ export function createCloudCatalog(env: ApiEnv) {
             caption: photo.caption,
             width: photo.width,
             height: photo.height,
-            url:
-              buildPublicPortfolioThumbnailUrl(env.API_PUBLIC_ORIGIN, photo.storage_path) ??
-              buildPublicPortfolioImageUrl(
-                env.SUPABASE_URL,
-                photo.storage_path,
-                env.API_PUBLIC_ORIGIN,
-              ),
+            url: buildPublicPortfolioImageUrl(
+              env.SUPABASE_URL,
+              photo.storage_path,
+              env.API_PUBLIC_ORIGIN,
+              'preview',
+            ),
           })),
         })),
         addOns,

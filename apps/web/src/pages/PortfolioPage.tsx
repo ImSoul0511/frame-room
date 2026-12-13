@@ -31,18 +31,15 @@ export function PortfolioPage() {
     );
   return (
     <>
-      <PageHeading
-        title={t.workspaceUi.portfolioNav}
-        subtitle={t.portfolio.subtitle}
-        action={
-          <Link className="button-link dark" to="/portfolio/new">
-            {t.portfolio.new}
-          </Link>
-        }
-      />
+      <header className="portfolio-list-heading">
+        <h1>{t.workspaceUi.portfolioNav}</h1>
+        <Link className="button-link dark" to="/portfolio/new">
+          <span aria-hidden="true">＋</span> {t.portfolio.new}
+        </Link>
+      </header>
       <QueryState query={list} empty={list.data?.length === 0} />
       {albums.length ? (
-        <div className="media-grid">
+        <div className="media-grid portfolio-list-grid">
           {albums.map((portfolio) => (
             <EditablePortfolioCard key={portfolio.id} portfolio={portfolio} />
           ))}
@@ -95,17 +92,33 @@ export function PortfolioDetailPage() {
     return (
       <div className="portfolio-editor">
         <header className="portfolio-editor-header">
-          <h1>{p.title}</h1>
-          {p.description ? <p>{p.description}</p> : null}
-        </header>
-        <div className="portfolio-editor-toolbar">
-          <span className="muted">
-            {photos.length} {t.profileUi.photos} · {t.portfolio[p.status]}
-          </span>
-          <div className="row wrap">
+          <div>
+            <h1>{p.title}</h1>
+            <span className="muted">
+              {photos.length} {t.profileUi.photos} · {t.portfolio[p.status]}
+            </span>
+          </div>
+          <div className="portfolio-editor-toolbar">
+            <PortfolioUpload key={id} portfolioId={id} photos={photos} />
             {p.status === 'published' && (
-              <Link className="text-button" to={'/portfolios/' + id}>
-                {t.site.viewAlbum}
+              <Link
+                className="album-tool"
+                to={'/portfolios/' + id}
+                aria-label={t.site.viewAlbum}
+                title={t.site.viewAlbum}
+              >
+                <svg
+                  aria-hidden="true"
+                  width="20"
+                  height="20"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.65"
+                >
+                  <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7S2 12 2 12Z" />
+                  <circle cx="12" cy="12" r="3" />
+                </svg>
               </Link>
             )}
             {p.status === 'draft' && photos.length > 0 && (
@@ -113,9 +126,11 @@ export function PortfolioDetailPage() {
                 {t.site.publish}
               </Action>
             )}
-            <PortfolioUpload key={id} portfolioId={id} photos={photos} />
-            <Action
-              secondary
+            <button
+              className="album-tool"
+              type="button"
+              title={t.portfolio.albumSettings}
+              aria-label={t.portfolio.albumSettings}
               onClick={() => {
                 setStatus(p.status);
                 update.reset();
@@ -123,10 +138,24 @@ export function PortfolioDetailPage() {
                 setInfo({ title: p.title, description: p.description, genre: p.genre });
               }}
             >
-              {t.portfolio.albumSettings}
-            </Action>
+              <svg
+                aria-hidden="true"
+                width="19"
+                height="19"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.7"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M3 7h4m5 0h9M3 17h9m5 0h4" />
+                <circle cx="9.5" cy="7" r="2.5" />
+                <circle cx="14.5" cy="17" r="2.5" />
+              </svg>
+            </button>
           </div>
-        </div>
+        </header>
         <Feedback error={publish.error} />
         {photos.length ? <PhotoGallery photos={photos} portfolio={p} canEdit /> : null}
         {info ? (

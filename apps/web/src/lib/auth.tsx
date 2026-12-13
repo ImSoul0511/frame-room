@@ -161,7 +161,12 @@ export function RequireAuth({
 
   const auth = useAuth();
   const location = useLocation();
-  if (auth.loading || auth.profileLoading) return <p role="status">{strings.pending}</p>;
+  if (auth.loading || auth.profileLoading)
+    return (
+      <p className="loading" role="status">
+        {strings.pending}
+      </p>
+    );
   if (!auth.session)
     return (
       <Navigate

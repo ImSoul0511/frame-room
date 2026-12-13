@@ -382,7 +382,12 @@ export function OnboardingPage() {
   const t = useStrings();
   const auth = useAuth();
   const [params] = useSearchParams();
-  if (auth.loading || auth.profileLoading) return <p role="status">{t.pending}</p>;
+  if (auth.loading || auth.profileLoading)
+    return (
+      <p className="loading" role="status">
+        {t.pending}
+      </p>
+    );
   if (!auth.session)
     return (
       <Navigate
@@ -432,7 +437,12 @@ function OnboardingForm() {
       replace: true,
     });
   });
-  if (auth.loading) return <p role="status">{t.pending}</p>;
+  if (auth.loading)
+    return (
+      <p className="loading" role="status">
+        {t.pending}
+      </p>
+    );
   if (!auth.session) return <Navigate to="/auth" replace />;
   return (
     <section className="onboarding-page narrow-page">

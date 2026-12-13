@@ -120,7 +120,13 @@ export function ChatLauncher() {
               </svg>
             </button>
           </header>
-          <Suspense fallback={<p role="status">{t.pending}</p>}>
+          <Suspense
+            fallback={
+              <p className="loading" role="status">
+                {t.pending}
+              </p>
+            }
+          >
             {ready ? (
               <Inbox
                 compact

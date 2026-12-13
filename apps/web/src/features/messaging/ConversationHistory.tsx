@@ -113,7 +113,9 @@ export function ConversationHistory({
           {t.discovery.loadEarlierMessages}
         </Action>
       ) : null}
-      {query.isPending || query.error ? <QueryState query={query} /> : null}
+      {query.error || (query.isPending && !items.length && !pendingMessage) ? (
+        <QueryState query={query} />
+      ) : null}
       {items.length === 0 && !query.isPending && !query.error && !pendingMessage ? (
         <p className="messenger-empty-history">{t.messaging.emptyConversation}</p>
       ) : null}

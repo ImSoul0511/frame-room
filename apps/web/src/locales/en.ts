@@ -289,6 +289,10 @@ export const english = {
     ideaTooLong: 'The idea must be 4,000 characters or fewer.',
     useInBrief: 'Use in shoot brief',
     title: 'Creative projects',
+    subtitle: 'Save ideas, invite collaborators and keep track of each shoot.',
+    emptyHint:
+      'Choose “New project” to jot down your first idea. You can find a photographer later.',
+    all: 'All projects',
     new: 'New project',
     name: 'Project name',
     idea: 'Describe your idea',

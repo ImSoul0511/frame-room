@@ -75,7 +75,7 @@ export const catalogModule: ApiModule = {
           );
     app.get('/v1/portfolio-media', async (request, reply) => {
       const { path, size } = z
-        .object({ path: z.string().max(500), size: z.literal('thumb').optional() })
+        .object({ path: z.string().max(500), size: z.enum(['thumb', 'preview']).optional() })
         .parse(request.query);
       let objectPath = path;
       if (/^https?:\/\//i.test(path)) {
@@ -114,12 +114,11 @@ export const catalogModule: ApiModule = {
             preview !== objectPath ? objectPath : undefined,
           ),
           owner,
-          size === 'thumb',
+          size,
         );
-      const display =
-        size === 'thumb'
-          ? await cachedThumbnail(JSON.stringify([objectPath, owner]), render)
-          : await render();
+      const display = size
+        ? await cachedThumbnail(JSON.stringify([objectPath, owner, size]), render)
+        : await render();
       return reply
         .header('Cache-Control', 'private, max-age=60, must-revalidate')
         .header('X-Content-Type-Options', 'nosniff')

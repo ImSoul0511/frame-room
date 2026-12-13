@@ -1,51 +1,76 @@
 import { Link } from 'react-router-dom';
 import { InfoNavigation } from '../components/InfoNavigation';
 import portrait from '../assets/genres/portrait.webp';
-import wedding from '../assets/genres/wedding.webp';
+import outdoors from '../assets/genres/outdoor.webp';
+import family from '../assets/genres/family.webp';
 import { useStrings } from '../lib/i18n';
 
 export function AboutPage() {
   const t = useStrings();
+  const c = t.curation;
+  const steps = [
+    [c.aboutStepOne, c.aboutStepOneDescription, '/inspiration', t.design.browsePhotos],
+    [c.aboutStepTwo, c.aboutStepTwoDescription, '/explore', c.explore],
+    [c.aboutStepThree, c.aboutStepThreeDescription, '/projects', t.project.title],
+  ];
   return (
-    <section className="about-story">
+    <article className="about-story info-page">
       <InfoNavigation />
       <header className="about-spread">
         <div className="about-intro">
-          <p className="eyebrow">{t.curation.aboutKicker}</p>
-          <h1>{t.curation.aboutTitle}</h1>
-          <p>{t.curation.aboutDescription}</p>
+          <p className="eyebrow">{c.aboutKicker}</p>
+          <h1>
+            {c.aboutTitle} <em>{c.aboutAccent}</em>
+          </h1>
+          <p>{c.aboutDescription}</p>
           <Link className="button-link dark" to="/explore">
-            {t.curation.explore}
+            {c.aboutExplore}
           </Link>
         </div>
-        <div className="about-photographs" aria-hidden="true">
-          <img className="about-portrait" src={portrait} alt="" />
-          <img className="about-print" src={wedding} alt="" />
+        <div className="about-photographs">
+          <Link to="/genres/portrait">
+            <img src={portrait} alt="" />
+            <span>01 &nbsp; / &nbsp; {t.genreLabels.portrait}</span>
+          </Link>
+          <Link to="/genres/outdoor">
+            <img src={outdoors} alt="" />
+            <span>02 &nbsp; / &nbsp; {t.genreLabels.outdoor}</span>
+          </Link>
         </div>
       </header>
-      <div className="about-chapters">
-        <article>
-          <h2>{t.curation.aboutStepOne}</h2>
-          <p>{t.curation.aboutStepOneDescription}</p>
-          <Link className="button-link" to="/home#genres">
-            {t.curation.genres}
+      <section className="about-process">
+        <h2>{c.aboutSteps}</h2>
+        <div className="about-chapters">
+          {steps.map(([title, description, to, label], index) => (
+            <section key={to}>
+              <span className="info-number" aria-hidden="true">
+                0{index + 1}
+              </span>
+              <h3>{title}</h3>
+              <p>{description}</p>
+              <Link className="info-link" to={to}>
+                {label} <span aria-hidden="true">→</span>
+              </Link>
+            </section>
+          ))}
+        </div>
+      </section>
+      <figure className="about-note">
+        <img src={family} alt="" loading="lazy" />
+        <figcaption>
+          <p className="eyebrow">{c.aboutExample}</p>
+          <blockquote>{c.aboutQuote}</blockquote>
+        </figcaption>
+      </figure>
+      <section className="about-provider">
+        <h2>{c.aboutProvider}</h2>
+        <div>
+          <p>{c.aboutProviderText}</p>
+          <Link className="info-link" to="/support">
+            {t.site.support} <span aria-hidden="true">→</span>
           </Link>
-        </article>
-        <article>
-          <h2>{t.curation.aboutStepTwo}</h2>
-          <p>{t.curation.aboutStepTwoDescription}</p>
-          <Link className="button-link" to="/photographers">
-            {t.curation.photographers}
-          </Link>
-        </article>
-        <article>
-          <h2>{t.curation.aboutStepThree}</h2>
-          <p>{t.curation.aboutStepThreeDescription}</p>
-          <Link className="button-link" to="/projects">
-            {t.nav.projects}
-          </Link>
-        </article>
-      </div>
-    </section>
+        </div>
+      </section>
+    </article>
   );
 }

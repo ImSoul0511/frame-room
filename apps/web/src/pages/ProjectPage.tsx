@@ -37,6 +37,12 @@ export function ProjectPage() {
     <div className="project-workspace">
       <PageHeading
         title={p.title}
+        subtitle={[
+          `${t.workspaceUi.projectOwner} · ${p.studioName ?? (p.studioId ? t.nav.studio : t.messaging.personal)}`,
+          p.serviceStudioName && `${t.workspaceUi.fulfilledBy} · ${p.serviceStudioName}`,
+        ]
+          .filter(Boolean)
+          .join('  /  ')}
         action={
           isOwner && !p.bookingId && !p.studioId ? (
             <Link className="button-link dark" to={`/explore?project=${id}`}>
@@ -45,21 +51,11 @@ export function ProjectPage() {
           ) : undefined
         }
       />
-      <div className="row wrap">
-        <span>
-          {t.workspaceUi.projectOwner} · {p.studioName ?? t.messaging.personal}
-        </span>
-        {p.serviceStudioName && (
-          <span>
-            {t.workspaceUi.fulfilledBy} · {p.serviceStudioName}
-          </span>
-        )}
-        {p.groupId && (
-          <Link className="button-link" to={`/messages?conversation=${p.groupId}`}>
-            {t.workspaceUi.projectGroup}
-          </Link>
-        )}
-      </div>
+      {p.groupId && (
+        <Link className="button-link" to={`/messages?conversation=${p.groupId}`}>
+          {t.workspaceUi.projectGroup}
+        </Link>
+      )}
       {tabs.length > 1 ? (
         <div className="tabs" role="tablist" aria-label={t.project.title}>
           {tabs.map((key) => (
@@ -86,7 +82,7 @@ export function ProjectPage() {
           <>
             <div className="project-content-main">
               {p.idea ? (
-                <section className="panel">
+                <section className="panel project-notes">
                   <h2>{t.workspaceUi.notes}</h2>
                   <p className="project-description">{p.idea}</p>
                 </section>

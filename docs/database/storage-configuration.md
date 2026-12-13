@@ -37,8 +37,13 @@ even if later hidden through the API. Do not store sensitive or unlicensed conte
 there. Reassignment can stop new reads but cannot revoke an already issued signed
 URL before expiry.
 
-Public portfolio grids use the 320 px WebP thumbnail through the media endpoint. The endpoint checks
-the source photo's publication status and serves the full-size source for older uploads without a
-thumbnail. Photo detail pages continue to use the full-size URL.
+Explore cards and public photo grids can request `size=preview` from `/v1/portfolio-media`.
+The API builds this WebP from the main image, limiting its longest side to 1200 px without
+upscaling. The photo feed supplies the preview URL and pixel width so the browser can choose
+the main image for larger displays. Detail pages use the main image. The existing 320 px
+`size=thumb` variant remains available for smaller tiles and as a fallback.
+
+The endpoint checks publication status on every request before using the in-memory cache.
+Previews and thumbnails have separate cache keys. No new stored files or backfill are required.
 
 Cloud setup must create buckets and policies before media flows, configure the server-only service role key, verify object key conventions used in `media.ts`, and test cross-account read/insert denial. Storage files themselves are not contained in a Git archive or SQL migration.

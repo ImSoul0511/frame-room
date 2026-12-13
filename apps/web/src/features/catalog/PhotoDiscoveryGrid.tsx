@@ -9,6 +9,7 @@ export interface DiscoveryPhoto {
   caption: string;
   url: string;
   thumbnailUrl?: string;
+  preview?: { url: string; width: number };
   width?: number | null;
   height?: number | null;
   ownerName?: string | null;
@@ -27,22 +28,28 @@ function PhotoGridImage({
   width: number;
 }) {
   const t = useStrings();
-  const [failedSource, setFailedSource] = useState<string>();
+  const [failed, setFailed] = useState<string[]>([]);
   const thumb = photo.thumbnailUrl;
-  const source = failedSource === photo.url ? thumb : photo.url;
-  // Thumbnails fit inside a 320px square. Portraits have fewer than 320 horizontal pixels.
-  const thumbWidth =
-    photo.width && photo.height
-      ? Math.max(1, Math.round((320 * photo.width) / Math.max(photo.width, photo.height)))
-      : 0;
-  const responsive =
-    thumb && photo.url && !failedSource && thumbWidth && photo.width && photo.width > thumbWidth;
+  const source = [photo.url, thumb].find((url) => url && !failed.includes(url));
+  // Legacy responses and album tiles have just a 320px thumbnail and the original.
+  const candidate =
+    photo.preview ??
+    (thumb && photo.width && photo.height
+      ? {
+          url: thumb,
+          width: Math.max(1, Math.round((320 * photo.width) / Math.max(photo.width, photo.height))),
+        }
+      : undefined);
+  const srcSet =
+    candidate && !failed.length && photo.width && candidate.width < photo.width
+      ? `${candidate.url} ${candidate.width}w, ${photo.url} ${photo.width}w`
+      : undefined;
   if (!width) return null;
-  return source && source !== failedSource && failedSource !== 'unavailable' ? (
+  return source ? (
     <img
       src={source}
-      srcSet={responsive ? `${thumb} ${thumbWidth}w, ${photo.url} ${photo.width}w` : undefined}
-      sizes={responsive ? `${Math.ceil(width)}px` : undefined}
+      srcSet={srcSet}
+      sizes={srcSet ? `${Math.ceil(width)}px` : undefined}
       alt={label}
       loading="lazy"
       decoding="async"
@@ -50,8 +57,11 @@ function PhotoGridImage({
       height={photo.height || undefined}
       onError={(event) => {
         const current = event.currentTarget.currentSrc;
-        const failedThumb = thumb && current === new URL(thumb, document.baseURI).href;
-        setFailedSource(failedSource ? 'unavailable' : failedThumb ? thumb : photo.url);
+        const url =
+          candidate && current === new URL(candidate.url, document.baseURI).href
+            ? candidate.url
+            : source;
+        setFailed((previous) => [...previous, url]);
       }}
     />
   ) : (
@@ -63,10 +73,12 @@ export function PhotoDiscoveryGrid({
   photos,
   className,
   onOpenPhoto,
+  maxHeightRatio = Infinity,
 }: {
   photos: GridPhoto[];
   className?: string;
   onOpenPhoto?: (index: number) => void;
+  maxHeightRatio?: number;
 }) {
   const t = useStrings();
   const [params] = useSearchParams();
@@ -109,7 +121,7 @@ export function PhotoDiscoveryGrid({
       photo.width && photo.width > 0 && photo.height && photo.height > 0
         ? photo.width / photo.height
         : 3 / 4;
-    const height = columnWidth / ratio;
+    const height = columnWidth * Math.min(1 / ratio, maxHeightRatio);
     const position = {
       top: bottoms[column],
       left: column * (columnWidth + layout.gap),
@@ -135,7 +147,7 @@ export function PhotoDiscoveryGrid({
         };
         const content = (
           <PhotoGridImage
-            key={`${photo.url}:${photo.thumbnailUrl ?? ''}`}
+            key={`${photo.url}:${photo.preview?.url ?? ''}:${photo.thumbnailUrl ?? ''}`}
             photo={photo}
             label={label}
             width={columnWidth}
