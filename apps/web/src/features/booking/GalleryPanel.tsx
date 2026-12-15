@@ -6,6 +6,7 @@ import { api, post } from '../../lib/api';
 import { useTask } from '../../lib/hooks';
 import { useStrings } from '../../lib/i18n';
 import { FittedImage } from '../../components/FittedImage';
+import { LoadingState } from '../../components/LoadingState';
 import { Action, Area, Feedback, Provenance } from '../../components/ui';
 import { PhotoComparison } from './PhotoComparison';
 import { PreviewSources } from './PreviewSources';
@@ -206,9 +207,7 @@ export function GalleryPanel({
         }
       />
       {w.gallery?.groupingStatus === 'pending' || w.gallery?.groupingStatus === 'running' ? (
-        <p className="muted" role="status">
-          {t.workspaceUi.groupingPending}
-        </p>
+        <LoadingState size="compact" label={t.workspaceUi.groupingPending} />
       ) : null}
       {w.gallery?.groupingStatus === 'failed' ? (
         <div className="row wrap" role="status">

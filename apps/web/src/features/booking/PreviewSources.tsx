@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { ProgressBar } from '@astryxdesign/core/ProgressBar';
 import { driveFolderId, galleryDriveUrlSchema } from '@frameroom/shared';
 import { Action, Feedback, Field, FilePicker, Form, Modal } from '../../components/ui';
 import { patch, post, upload } from '../../lib/api';
@@ -142,9 +143,13 @@ export function PreviewSources({
         </div>
       ))}
       {batch.isPending ? (
-        <p role="status">
-          {t.workspaceUi.uploadingPreviewSet} {completed}/{batch.variables?.length}
-        </p>
+        <ProgressBar
+          label={t.workspaceUi.uploadingPreviewSet}
+          value={completed}
+          max={batch.variables.length}
+          hasValueLabel
+          formatValueLabel={(value, max) => `${value}/${max}`}
+        />
       ) : null}
       {failures.length ? (
         <div>

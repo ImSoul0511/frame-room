@@ -15,6 +15,7 @@ import { Selector } from '@astryxdesign/core/Selector';
 import { genres } from '@frameroom/shared';
 import { useStrings } from '../lib/i18n';
 import { Botanical } from './Botanical';
+import { LoadingState } from './LoadingState';
 import { ModalSubmissionContext } from '../lib/modal-submission';
 
 export function PageHeading({
@@ -352,12 +353,7 @@ export function QueryState({
   emptyMessage?: string;
 }) {
   const t = useStrings();
-  if (query.isPending)
-    return (
-      <div className="loading" role="status">
-        {t.pending}
-      </div>
-    );
+  if (query.isPending) return <LoadingState />;
   if (query.error)
     return (
       <div className="notice error" role="alert">

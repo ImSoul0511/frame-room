@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { ProgressBar } from '@astryxdesign/core/ProgressBar';
 import { FittedImage } from '../../components/FittedImage';
 import { Action, Area, Feedback, FilePicker, Form, Modal, Select } from '../../components/ui';
 import { post, upload } from '../../lib/api';
@@ -194,9 +195,13 @@ export function PortfolioUpload({ portfolioId, photos }: { portfolioId: string; 
               </fieldset>
             ) : null}
             {pending ? (
-              <p role="status">
-                {t.portfolio.uploadingSelection} {completed}/{drafts.length}
-              </p>
+              <ProgressBar
+                label={t.portfolio.uploadingSelection}
+                value={completed}
+                max={batch.variables.length}
+                hasValueLabel
+                formatValueLabel={(value, max) => `${value}/${max}`}
+              />
             ) : null}
             {!pending && firstError ? <Feedback error={firstError.error} /> : null}
             <div className="row wrap">

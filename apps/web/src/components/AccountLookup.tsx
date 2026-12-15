@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../lib/auth';
 import { useStrings } from '../lib/i18n';
 import { UserAvatar } from './UserAvatar';
+import { LoadingState } from './LoadingState';
 import './account-lookup.css';
 
 type AccountSuggestion = {
@@ -128,16 +129,15 @@ export function AccountLookup<T extends AccountSuggestion>({
     'aria-controls': results.length ? listId : undefined,
     'aria-activedescendant': results[active] ? optionId(active) : undefined,
   };
+  const isLoading = canSearch && (!ready || query.isFetching);
   const status =
     showLookup && incompleteEmail
       ? t.discovery.fullEmailHint
-      : canSearch && (!ready || query.isFetching)
-        ? t.pending
-        : ready && query.error
-          ? query.error.message
-          : ready && query.isSuccess && !results.length
-            ? emptyMessage
-            : undefined;
+      : ready && query.error
+        ? query.error.message
+        : ready && query.isSuccess && !results.length
+          ? emptyMessage
+          : undefined;
   return (
     <div
       className={className ? `account-lookup ${className}` : 'account-lookup'}
@@ -174,6 +174,10 @@ export function AccountLookup<T extends AccountSuggestion>({
               </span>
             </button>
           ))}
+        </div>
+      ) : isLoading ? (
+        <div className="account-lookup-popup">
+          <LoadingState size="compact" />
         </div>
       ) : status ? (
         <div className="account-lookup-popup account-lookup-status" role="status">

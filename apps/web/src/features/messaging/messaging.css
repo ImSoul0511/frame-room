@@ -10,6 +10,21 @@
 .messenger-layout .messenger-sidebar {
   min-width: 0;
 }
+.messenger-sidebar .loading-state {
+  margin: 0.5rem;
+}
+.messenger-thread-loading {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+  place-items: center;
+  padding: 1rem;
+}
+.messenger-thread-loading > .loading-state,
+.messenger-history > .loading-state {
+  width: min(100%, 18rem);
+  align-self: center;
+}
 .messenger-layout .messenger-sidebar-header h2 {
   color: #242c3b;
 }

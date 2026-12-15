@@ -287,6 +287,9 @@
   border-top: 1px solid #d9d1dd;
 }
 .photographer-logout-box button {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
   min-height: 44px;
   width: 100%;
   padding: 10px 16px;
@@ -1106,6 +1109,7 @@
 }
 .directory-no-photo {
   grid-area: 1 / 1 / -1 / -1;
+  position: relative;
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -1113,6 +1117,10 @@
   gap: 18px;
   padding: 25px;
   text-align: center;
+}
+.directory-cover-skeleton {
+  position: absolute;
+  inset: 0;
 }
 .directory-no-photo > span {
   font: 2rem var(--font-family-heading);

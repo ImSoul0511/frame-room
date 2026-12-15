@@ -2,6 +2,7 @@ import { UserAvatar } from '../../components/UserAvatar';
 import { useVisible } from './use-visible';
 import { PortfolioCard } from './PortfolioCard';
 import { Link, useSearchParams } from 'react-router-dom';
+import { Skeleton } from '@astryxdesign/core/Skeleton';
 import type { Provider } from '@frameroom/shared';
 import { useApi } from '../../lib/hooks';
 import { useStrings } from '../../lib/i18n';
@@ -25,12 +26,20 @@ export function ProviderCard({
   const destination = `/providers/${provider.type}/${encodeURIComponent(provider.type === 'photographer' ? (provider.userName ?? detail.data?.userName ?? provider.id) : provider.id)}${project ? `?project=${encodeURIComponent(project)}` : ''}`;
   return (
     <article className={`directory-card directory-card-${provider.type}`} ref={ref}>
-      <div className="directory-featured" aria-label={t.curation.recentWork}>
+      <div
+        className="directory-featured"
+        aria-label={t.curation.recentWork}
+        aria-busy={detail.isPending || undefined}
+      >
         {featured ? (
           <PortfolioCard portfolio={{ ...featured, ownerName: provider.displayName }} />
         ) : (
           <div className="directory-no-photo">
-            <p>{detail.isPending ? t.pending : t.curation.noWork}</p>
+            {detail.isPending ? (
+              <Skeleton className="directory-cover-skeleton" radius="none" />
+            ) : (
+              <p>{t.curation.noWork}</p>
+            )}
           </div>
         )}
       </div>

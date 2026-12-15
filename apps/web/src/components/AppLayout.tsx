@@ -8,6 +8,7 @@ import { NotificationBell } from './NotificationBell';
 import { AccountMenu } from './AccountMenu';
 import { PrimaryNavigation } from './PrimaryNavigation';
 import { ScrollHeader } from './ScrollHeader';
+import { LoadingState } from './LoadingState';
 import { ChatLauncher } from '../features/messaging/ChatLauncher';
 import { DetailBack, PageFooter, ScrollToTop } from './PageNavigation';
 
@@ -81,7 +82,7 @@ export function AppLayout() {
         </ScrollHeader>
         <main id="main" className="main-content">
           <DetailBack />
-          <Suspense fallback={<p role="status">{t.pending}</p>}>
+          <Suspense fallback={<LoadingState size="page" />}>
             <Outlet />
           </Suspense>
         </main>

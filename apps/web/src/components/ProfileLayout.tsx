@@ -1,4 +1,5 @@
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { Spinner } from '@astryxdesign/core/Spinner';
 import { useStrings } from '../lib/i18n';
 import { useAuth } from '../lib/auth';
 import { supabase } from '../lib/api';
@@ -47,9 +48,11 @@ export function ProfileLayout() {
               <button
                 className="text-button"
                 disabled={logout.isPending}
+                aria-busy={logout.isPending || undefined}
                 onClick={() => logout.mutate()}
               >
-                {logout.isPending ? t.pending : t.logout}
+                {t.logout}
+                {logout.isPending && <Spinner size="sm" shade="inherit" aria-hidden="true" />}
               </button>
             </div>
           </nav>

@@ -294,12 +294,16 @@ test('clients select previews and providers can add a Drive folder or upload the
   });
   const picker = page.getByLabel('Upload photo set', { exact: true });
   await picker.setInputFiles([fixture('one.png'), fixture('two.png')]);
-  await expect(page.getByText('Uploading photo set 0/2')).toBeVisible();
+  const progress = page.getByRole('progressbar', { name: 'Uploading photo set' });
+  await expect(progress).toBeVisible();
+  await expect(progress).toHaveAttribute('aria-valuetext', '0/2');
   await expect.poll(() => waitingUploads.length).toBe(1);
   await waitingUploads[0]();
   await expect.poll(() => waitingUploads.length).toBe(2);
+  await expect(progress).toHaveAttribute('aria-valuetext', '1/2');
   await waitingUploads[1]();
   await expect.poll(() => uploadedCaptions).toEqual(['one.png', 'two.png']);
+  await expect(progress).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Confirm photo', exact: true })).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Add Drive folder', exact: true }).click();

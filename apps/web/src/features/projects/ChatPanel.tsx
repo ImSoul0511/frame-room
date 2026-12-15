@@ -9,6 +9,7 @@ import { getLanguage } from '../../lib/locale-store';
 import { useApi, useTask } from '../../lib/hooks';
 import { useStrings } from '../../lib/i18n';
 import { Action, Area, Feedback, QueryState } from '../../components/ui';
+import { LoadingState } from '../../components/LoadingState';
 
 export function ChatPanel({ projectId }: { projectId: string }) {
   const history = useApi<{ id: string; role: 'user' | 'assistant'; content: string }[]>(
@@ -77,7 +78,7 @@ function Conversation({ projectId, initial }: { projectId: string; initial: UIMe
             {m.parts.map((part, i) => (part.type === 'text' ? <p key={i}>{part.text}</p> : null))}
           </div>
         ))}
-        {busy ? <p role="status">{t.pending}</p> : null}
+        {busy ? <LoadingState size="compact" /> : null}
       </div>
       <div className="row wrap">
         <button

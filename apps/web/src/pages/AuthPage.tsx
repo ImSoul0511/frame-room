@@ -10,6 +10,7 @@ import { supabase, post, api, RequestError } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { useTask } from '../lib/hooks';
 import { Action, Area, Field, Feedback, Form, Select } from '../components/ui';
+import { LoadingState } from '../components/LoadingState';
 import { GenreChoices } from '../features/catalog/GenreChoices';
 import { Botanical } from '../components/Botanical';
 import { useStrings } from '../lib/i18n';
@@ -121,12 +122,7 @@ export function AuthPage({
     if (profileMissing) return <Navigate to={onboarding} replace />;
     if (auth.profile && mode !== 'reset') return <Navigate to={next} replace />;
   }
-  if (auth.loading || (auth.session && auth.profileLoading))
-    return (
-      <p className="auth-loading" role="status">
-        {t.pending}
-      </p>
-    );
+  if (auth.loading || (auth.session && auth.profileLoading)) return <LoadingState size="page" />;
   if (!recovery && auth.session && auth.profileError && !profileMissing)
     return (
       <section className="narrow-page">
@@ -298,10 +294,9 @@ export function AuthPage({
 }
 
 export function OnboardingPage() {
-  const t = useStrings();
   const auth = useAuth();
   const [params] = useSearchParams();
-  if (auth.loading || auth.profileLoading) return <p role="status">{t.pending}</p>;
+  if (auth.loading || auth.profileLoading) return <LoadingState size="page" />;
   if (!auth.session)
     return (
       <Navigate
@@ -351,7 +346,7 @@ function OnboardingForm() {
       replace: true,
     });
   });
-  if (auth.loading) return <p role="status">{t.pending}</p>;
+  if (auth.loading) return <LoadingState size="page" />;
   if (!auth.session) return <Navigate to="/auth" replace />;
   return (
     <section className="onboarding-page narrow-page">

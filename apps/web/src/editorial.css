@@ -558,10 +558,6 @@ select {
   font-size: 0.875rem;
   overflow-wrap: anywhere;
 }
-.auth-loading {
-  text-align: center;
-  padding: 80px 20px;
-}
 .onboarding-page {
   max-width: 620px;
   padding-top: 30px;
@@ -602,7 +598,6 @@ select {
   color: #60677b;
 }
 .notice,
-.loading,
 .empty-state,
 .list-row,
 .tabs button,

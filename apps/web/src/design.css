@@ -281,7 +281,10 @@ body {
   overflow-y: auto;
   overscroll-behavior: contain;
 }
-.notification-preview-list > :is(.empty-state, .loading) {
+.notification-preview-list > .loading-state {
+  margin: 0.75rem;
+}
+.notification-preview-list > .empty-state {
   padding: 18px;
   color: #68748d;
   font-size: 0.875rem;

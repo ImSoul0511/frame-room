@@ -7,6 +7,7 @@ import { api, RequestError, supabase } from './api';
 import { useStrings } from '../lib/i18n';
 import { hotSingleton } from './hot-singleton';
 import { optimisticCache } from './query-client';
+import { LoadingState } from '../components/LoadingState';
 
 type AuthState = {
   session: Session | null;
@@ -88,7 +89,7 @@ export function RequireAuth({
 
   const auth = useAuth();
   const location = useLocation();
-  if (auth.loading || auth.profileLoading) return <p role="status">{strings.pending}</p>;
+  if (auth.loading || auth.profileLoading) return <LoadingState size="page" />;
   if (!auth.session)
     return (
       <Navigate

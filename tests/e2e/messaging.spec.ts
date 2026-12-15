@@ -469,6 +469,69 @@ test('work groups include booked projects and shared projects without bookings',
   await expect(mini).toBeHidden();
 });
 
+for (const width of [375, 1280]) {
+  test(`quick chat contains both loading states at ${width}px`, async ({ page }) => {
+    const vietnamese = width === 375;
+    const loadingLabel = vietnamese ? 'Đang tải…' : 'Loading…';
+    await page.setViewportSize({ width, height: 812 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await prepare(page);
+
+    let openThread = () => {};
+    const threadReady = new Promise<void>((resolve) => (openThread = resolve));
+    let loadHistory = () => {};
+    const historyReady = new Promise<void>((resolve) => (loadHistory = resolve));
+    await page.route('**/ConversationThread.tsx*', async (route) => {
+      await threadReady;
+      await route.continue();
+    });
+    await page.route('**/v1/conversations/direct-thread/messages**', async (route) => {
+      await historyReady;
+      await route.fallback();
+    });
+
+    try {
+      await page.goto('/home');
+      if (vietnamese) {
+        await page.getByLabel('Language', { exact: true }).click();
+        await page.getByRole('option', { name: 'Tiếng Việt', exact: true }).click();
+      }
+      await expect(
+        page.getByRole('heading', {
+          name: vietnamese
+            ? 'Mỗi góc nhìn, một câu chuyện.'
+            : 'Every perspective, a story to tell.',
+        }),
+      ).toBeVisible();
+      await page.locator('button.floating-chat').click();
+      const mini = page.locator('#quick-chat');
+      await mini.getByRole('link', { name: 'Alex', exact: true }).click();
+      const threadState = mini.locator('.messenger-thread-loading').getByRole('status');
+      await expect(threadState).toHaveText(loadingLabel);
+      await expect(threadState).toHaveCSS('justify-content', 'center');
+      await expect(threadState.locator('.astryx-spinner')).toBeVisible();
+      await expect(
+        mini.getByRole('button', { name: vietnamese ? 'Đóng' : 'Close', exact: true }),
+      ).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        width,
+      );
+
+      openThread();
+      const history = mini.getByRole('log');
+      const historyState = history.getByRole('status');
+      await expect(historyState).toHaveText(loadingLabel);
+      await expect(historyState.locator('.astryx-spinner')).toBeVisible();
+      loadHistory();
+      await expect(historyState).toHaveCount(0);
+      await expect(mini.getByRole('textbox')).toBeEditable();
+    } finally {
+      openThread();
+      loadHistory();
+    }
+  });
+}
+
 test('quick chat expands into the same direct conversation and keeps its draft', async ({
   page,
 }) => {

@@ -720,14 +720,6 @@ details summary {
   background: #edf4de;
   color: #45562c;
 }
-.loading {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 100px;
-  color: var(--fr-muted);
-  font-size: 0.8125rem;
-}
 .empty-state {
   padding: 60px 24px;
   text-align: center;

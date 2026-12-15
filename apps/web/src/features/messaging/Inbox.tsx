@@ -4,6 +4,7 @@ import type { CreativeProject } from '@frameroom/shared';
 import type { Conversation } from './types';
 import type { Studio } from '../../lib/types';
 import { QueryState, Select } from '../../components/ui';
+import { LoadingState } from '../../components/LoadingState';
 import { UserAvatar } from '../../components/UserAvatar';
 import { useAuth } from '../../lib/auth';
 import { useApi } from '../../lib/hooks';
@@ -256,7 +257,13 @@ export function Inbox({
           onNavigate={onOpenProject}
         />
       ) : active ? (
-        <Suspense fallback={<p role="status">{t.pending}</p>}>
+        <Suspense
+          fallback={
+            <div className="messenger-thread-loading">
+              <LoadingState />
+            </div>
+          }
+        >
           <Thread
             key={active.id}
             conversation={active}
