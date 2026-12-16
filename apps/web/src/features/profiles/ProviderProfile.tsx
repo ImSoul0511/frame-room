@@ -60,6 +60,11 @@ export function ProviderProfile({
           <div className="profile-name">
             <p className="eyebrow">{provider.city || t.eyebrow}</p>
             <h1>{provider.displayName}</h1>
+            {detail.userName && (
+              <p className="muted" style={{ overflowWrap: 'anywhere' }}>
+                @{detail.userName}
+              </p>
+            )}
             <div className="profile-tags">
               {provider.genres.map((genre) => (
                 <span className="card-tag" key={genre}>
@@ -68,16 +73,18 @@ export function ProviderProfile({
               ))}
             </div>
           </div>
-          {canRequest ? (
+          {canRequest || availability ? (
             <div className="profile-actions">
               {availability && (
                 <a className="button-link" href="#availability">
                   {t.workspaceUi.availabilityTitle} <span aria-hidden="true">↓</span>
                 </a>
               )}
-              <button className="button-link dark" onClick={onContact}>
-                {t.profileUi.contact}
-              </button>
+              {canRequest && (
+                <button className="button-link dark" onClick={onContact}>
+                  {t.profileUi.contact}
+                </button>
+              )}
             </div>
           ) : null}
         </header>

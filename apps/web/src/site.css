@@ -228,7 +228,7 @@
 }
 .photo-detail-card {
   display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(340px, 1fr);
+  grid-template-columns: minmax(0, min(54.545%, var(--photo-width, 100%))) minmax(340px, 1fr);
   align-items: start;
   overflow: hidden;
   border-radius: 32px;
@@ -241,12 +241,14 @@
   place-items: center;
   min-width: 0;
   background: var(--fr-soft);
+  overflow: hidden;
+  border-radius: 24px;
 }
 .photo-detail-visual img {
   display: block;
   width: 100%;
   height: auto;
-  max-height: 85dvh;
+  max-height: 85svh;
   object-fit: contain;
   border: 0;
   border-radius: 24px;

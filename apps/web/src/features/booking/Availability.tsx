@@ -52,7 +52,7 @@ export function Availability({
   type: ProviderType;
   id: string;
   studioGenres?: readonly Service['genre'][];
-  onAsk: (slot?: AvailableSlot) => void;
+  onAsk?: (slot?: AvailableSlot) => void;
 }) {
   const t = useStrings();
   const { language } = useLanguage();
@@ -108,9 +108,11 @@ export function Availability({
               ? t.workspaceUi.photographerCalendarPrivate
               : t.workspaceUi.studioCalendarPrivate}
           </p>
-          <Action secondary onClick={() => onAsk()}>
-            {t.workspaceUi.privateCalendar}
-          </Action>
+          {onAsk && (
+            <Action secondary onClick={() => onAsk()}>
+              {t.workspaceUi.privateCalendar}
+            </Action>
+          )}
         </>
       )}
       {query.data?.availabilityPublic && (
@@ -141,7 +143,7 @@ export function Availability({
                           ? t.workspaceUi.slotAvailable
                           : t.workspaceUi.photographerSlotBusy}
                     </span>
-                    {slot.available ? (
+                    {slot.available && onAsk ? (
                       <Action secondary onClick={() => onAsk({ ...slot, genre })}>
                         {t.workspaceUi.askAboutSlot}
                       </Action>

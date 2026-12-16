@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ProjectMember, ProjectMemberCandidate } from '@frameroom/shared';
 import { api, post } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
@@ -7,6 +7,8 @@ import { useApi, useTask } from '../../lib/hooks';
 import { useStrings } from '../../lib/i18n';
 import { Action, Feedback, Form, Modal, QueryState } from '../../components/ui';
 import { AccountLookup } from '../../components/AccountLookup';
+import { UserAvatar } from '../../components/UserAvatar';
+import { loadSessionClient } from '../../lib/session-client';
 
 export function ProjectMembers({
   projectId,
@@ -24,6 +26,26 @@ export function ProjectMembers({
   const candidatePath = `/v1/creative-projects/${projectId}/member-candidates`;
   const queryKey = ['api', session?.user.id ?? 'public', path];
   const members = useApi<ProjectMember[]>(path);
+  const memberIds = [...new Set(members.data?.map(({ userId }) => userId))].sort();
+  const avatars = useQuery({
+    queryKey: [...queryKey, 'avatars', memberIds],
+    enabled: Boolean(session && memberIds.length),
+    staleTime: 60_000,
+    retry: false,
+    queryFn: async ({ signal }) => {
+      const supabase = await loadSessionClient();
+      if (!supabase) return new Map<string, string>();
+      const { data, error } = await supabase
+        .from('profiles')
+        .select('id, avatar_path')
+        .in('id', memberIds)
+        .abortSignal(signal);
+      if (error) throw error;
+      return new Map<string, string>(
+        data.flatMap(({ id, avatar_path }) => (avatar_path ? [[id, avatar_path]] : [])),
+      );
+    },
+  });
   const [showForm, setShowForm] = useState(!compact);
   const [account, setAccount] = useState('');
   const [selectedId, setSelectedId] = useState<string>();
@@ -47,7 +69,7 @@ export function ProjectMembers({
   });
   return (
     <section className="panel project-members">
-      <div className="row wrap between">
+      <div className="project-members-heading">
         <h2>{t.project.members}</h2>
         {compact && canManage ? (
           <button
@@ -100,15 +122,20 @@ export function ProjectMembers({
           <Feedback error={add.error} success={add.isSuccess ? t.project.memberAdded : null} />
         </Form>
       ) : null}
-      <QueryState query={members} />
+      <QueryState query={members} empty={members.data?.length === 0} />
       <ul className="project-member-list">
         {members.data?.map((member) => (
           <li key={member.userId} className="list-row project-member">
+            <UserAvatar
+              className="project-avatar"
+              name={member.displayName}
+              avatarPath={avatars.data?.get(member.userId)}
+            />
             <div className="project-member-identity">
               <strong>{member.displayName}</strong>
-              <span className="muted">@{member.userName}</span>
+              <span className="project-handle">@{member.userName}</span>
             </div>
-            <div className="row wrap project-member-actions">
+            <div className="project-member-actions">
               <span>
                 {member.role === 'owner'
                   ? t.project.owner

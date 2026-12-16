@@ -445,7 +445,10 @@ export async function availableResources(tx: Transaction, id: string) {
     'select content from brief_versions where booking_id=$1 order by version desc limit 1',
     [id],
   );
-  const scope = briefContentSchema.safeParse(latest?.content).data?.requirements;
+  const scope =
+    b.status === 'pending'
+      ? briefContentSchema.safeParse(latest?.content).data?.requirements
+      : undefined;
   return tx.rows(
     `select r.id,r.name,r.type,not exists (
        select 1 from schedule_entries e where e.resource_id=r.id and e.booking_id is distinct from $2::uuid
@@ -465,7 +468,7 @@ export async function updateTeam(
   tx: Transaction,
   id: string,
   actorId: string,
-  input: { photographerIds: string[]; version: number; reason: string },
+  input: { photographerIds: string[]; resourceIds?: string[]; version: number; reason: string },
 ) {
   const b = await booking(tx, id, true);
   requireCondition(
@@ -479,6 +482,7 @@ export async function updateTeam(
   await manageProvider(tx, null, b.studioId);
   requireCondition(b.version === input.version, 409, 'stale_version');
   const pending = b.status === 'pending';
+  requireCondition(!pending || !input.resourceIds?.length, 422, 'invalid_assignment');
   requireCondition(pending || input.reason, 422, 'reason_required');
   const candidates = (await availablePhotographers(tx, id)) as {
     id: string;
@@ -512,8 +516,9 @@ export async function updateTeam(
     b.assignedPhotographerId && input.photographerIds.includes(b.assignedPhotographerId)
       ? b.assignedPhotographerId
       : input.photographerIds[0];
+  const previousResources = pending ? [] : await reservedResources(tx, id);
   if (!pending) {
-    const resources = await reservedResources(tx, id);
+    const resources = input.resourceIds ?? previousResources;
     await tx.execute('select private.reserve_booking($1,$2,$3,$4,$5)', [
       id,
       b.scheduledStart,
@@ -536,6 +541,10 @@ export async function updateTeam(
         .filter((person) => person.isAssigned)
         .map((person) => person.id),
       photographerIds: input.photographerIds,
+      ...(input.resourceIds && {
+        previousResourceIds: previousResources,
+        resourceIds: input.resourceIds,
+      }),
       reason: input.reason,
     },
     'assignmentUpdated',

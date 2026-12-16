@@ -199,6 +199,62 @@ describe('media and project route integration', () => {
     expect(list.statusCode).toBe(200);
     expect(list.json()).toEqual({ data: [invited] });
   });
+  it('separates the current and archived lists and rejects ambiguous filters', async () => {
+    const list = vi.spyOn(projects, 'listProjects').mockResolvedValue([]);
+    const instance = app();
+    for (const archived of [false, true]) {
+      const url = '/v1/creative-projects' + (archived ? '?archived=true' : '');
+      expect((await instance.inject({ url, headers })).statusCode).toBe(200);
+      expect(list).toHaveBeenLastCalledWith(expect.anything(), archived);
+    }
+    const invalid = await instance.inject({ url: '/v1/creative-projects?archived=yes', headers });
+    expect(invalid.statusCode).toBe(400);
+  });
+
+  it('archives and restores only the verified owner’s list entry', async () => {
+    const execute = vi.fn();
+    const instance = app(
+      {},
+      { ...db, run: async (_id, action) => action({ execute } as unknown as Transaction) },
+    );
+    const project = { ownerId: actor, bookingStatus: 'completed' } as Awaited<
+      ReturnType<typeof projects.findProject>
+    >;
+    const find = vi.spyOn(projects, 'findProject').mockResolvedValue(project);
+    const request = {
+      method: 'PATCH' as const,
+      url: '/v1/creative-projects/' + projectId + '/archive',
+    };
+    const payload = { archived: true };
+    expect((await instance.inject({ ...request, payload })).statusCode).toBe(401);
+    expect(
+      (await instance.inject({ ...request, headers, payload: { ...payload, userId: actor } }))
+        .statusCode,
+    ).toBe(400);
+    find.mockResolvedValueOnce({ ...project, ownerId: 'someone-else' });
+    expect((await instance.inject({ ...request, headers, payload })).statusCode).toBe(403);
+    for (const bookingStatus of [null, 'cancelled', 'rejected', 'delivered', 'proofing'] as const) {
+      find.mockResolvedValueOnce({ ...project, bookingStatus });
+      const result = await instance.inject({ ...request, headers, payload });
+      expect(result.statusCode).toBe(409);
+      expect(result.body).toContain('project_not_completed');
+    }
+    expect(execute).not.toHaveBeenCalled();
+    for (const archived of [true, false]) {
+      const result = await instance.inject({ ...request, headers, payload: { archived } });
+      expect(result.statusCode).toBe(200);
+      expect(result.json()).toEqual({ data: { archived } });
+      expect(execute).toHaveBeenLastCalledWith(
+        expect.stringContaining(
+          archived
+            ? 'insert into private.project_archives'
+            : 'delete from private.project_archives',
+        ),
+        [actor, projectId],
+      );
+    }
+  });
+
   it('does not sign private reference URLs after project access is denied', async () => {
     vi.spyOn(projects, 'findProject').mockRejectedValue(
       new ApiError(404, 'NOT_FOUND', 'project_not_found'),
@@ -211,4 +267,59 @@ describe('media and project route integration', () => {
     expect(response.statusCode).toBe(404);
     expect(url).not.toHaveBeenCalled();
   });
+});
+it('keeps retouch bytes in private delivery storage and returns only the WebP preview', async () => {
+  const prefix = projectId + '/round-2';
+  vi.spyOn(MediaService.prototype, 'authorizeUpload').mockResolvedValue(prefix);
+  vi.spyOn(MediaService.prototype, 'upload').mockImplementation(
+    async (_bucket, _prefix, _bytes, _mime, stage) => {
+      await stage?.(prefix + '/hash.webp');
+      return {
+        storagePath: prefix + '/hash.webp',
+        mimeType: 'image/webp',
+        width: 320,
+        height: 240,
+      };
+    },
+  );
+  const put = vi.spyOn(MediaService.prototype, 'put').mockResolvedValue();
+  const execute = vi.fn();
+  const one = vi
+    .fn()
+    .mockResolvedValueOnce({ allowed: true })
+    .mockResolvedValueOnce({ serviceSnapshot: { proofingMode: 'select', selectionQuota: 1 } });
+  const instance = app(
+    {},
+    {
+      ...db,
+      run: async (_id, fn) => fn({ one, execute, optional: vi.fn() } as unknown as Transaction),
+    },
+  );
+  const response = await instance.inject({
+    method: 'POST',
+    url: '/v1/uploads?bucket=gallery-previews&scopeId=' + projectId + '&retouchRound=2',
+    headers: { ...headers, 'content-type': 'multipart/form-data; boundary=test' },
+    payload:
+      '--test\r\nContent-Disposition: form-data; name="file"; filename="final.jpg"\r\nContent-Type: image/jpeg\r\n\r\noriginal-bytes\r\n--test--\r\n',
+  });
+  expect(response.statusCode).toBe(201);
+  expect(put).toHaveBeenCalledWith(
+    'deliveries',
+    prefix + '/hash.jpg',
+    Buffer.from('original-bytes'),
+    'image/jpeg',
+    true,
+  );
+  expect(response.json().data.storagePath).toBe(prefix + '/hash.webp');
+  expect(response.body).not.toContain('hash.jpg');
+  expect(execute).toHaveBeenCalledWith(expect.stringContaining('private.retouch_originals'), [
+    prefix + '/hash.webp',
+    projectId,
+    prefix + '/hash.jpg',
+    'final.jpg',
+    'image/jpeg',
+    14,
+    2,
+  ]);
+  expect(execute.mock.invocationCallOrder[0]).toBeLessThan(put.mock.invocationCallOrder[0]);
 });

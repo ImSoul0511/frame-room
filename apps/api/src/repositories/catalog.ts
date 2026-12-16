@@ -109,7 +109,9 @@ function providerSearchCondition(term: string, parameter: number) {
   }
   return `(trim(private.photo_search_text($${parameter})) <> '' and (strpos(private.photo_search_text(array_to_string(p.styles,' ')),private.photo_search_text($${parameter})) > 0 or strpos(private.photo_search_text(p.display_name), private.photo_search_text($${parameter})) > 0 or (p.type = 'photographer' and exists (
     select 1 from photographers ph join profiles pr on pr.id = ph.user_id where ph.id = p.id
-      and (strpos(lower(pr.user_name), ${value}) > 0 or strpos(private.photo_search_text(pr.display_name), private.photo_search_text($${parameter})) > 0)
+      and (strpos(lower(pr.user_name), ltrim(${value},'@')) > 0 or strpos(private.photo_search_text(pr.display_name), private.photo_search_text($${parameter})) > 0)
+  )) or (p.type = 'studio' and exists (
+    select 1 from studios st where st.id=p.id and strpos(st.user_name,ltrim(${value},'@')) > 0
   ))))`;
 }
 
@@ -150,7 +152,7 @@ export async function discoverProviders(
   const rows = await tx.rows<ExploreProvider>(
     `select p.id, p.type, p.display_name, p.bio, p.city, p.district,
             p.genres, p.styles, p.price_from, p.rating_avg, p.review_count,
-            cover.storage_path as cover_url, pr.user_name,
+            cover.storage_path as cover_url, coalesce(pr.user_name, st.user_name) as user_name,
             coalesce(pr.avatar_path, st.avatar_path) as avatar_path,
             coalesce(ph.cover_path, st.cover_path) as cover_path
      from providers p
@@ -211,10 +213,11 @@ export async function listProvidersByType(
   const rows = await tx.rows<Provider>(
     `select p.id, p.type, p.display_name, p.bio, p.city, p.district,
             p.genres, p.styles, p.price_from, p.rating_avg, p.review_count,
-            pr.user_name, pr.avatar_path
+            coalesce(pr.user_name, st.user_name) as user_name, coalesce(pr.avatar_path, st.avatar_path) as avatar_path
      from providers p
      left join photographers ph on p.type = 'photographer' and ph.id = p.id
      left join profiles pr on pr.id = ph.user_id
+     left join studios st on p.type = 'studio' and st.id = p.id
      where ${conditions.join(' and ')}
      order by ${query.sort === 'price' ? 'p.price_from asc nulls last,' : ''} p.rating_avg desc nulls last, p.review_count desc, p.display_name, p.id
      limit $${limitParam} offset $${offsetParam}`,
@@ -235,6 +238,15 @@ export async function findProviderById(
      from providers p
      where p.type = $1 and p.id = $2 and ${VISIBLE_PROVIDER_SQL}`,
     [type, id],
+  );
+  return row ? coerceProvider(row) : undefined;
+}
+
+export async function findStudioByUserName(tx: Transaction, userName: string) {
+  const row = await tx.optional<Provider>(
+    `select p.* from providers p join studios s on s.id=p.id
+     where p.type='studio' and s.user_name=$1 and ${VISIBLE_PROVIDER_SQL}`,
+    [userName],
   );
   return row ? coerceProvider(row) : undefined;
 }
@@ -280,8 +292,8 @@ export function findPhotographerProfileImages(tx: Transaction, id: string) {
 }
 
 export function findStudioProfileImages(tx: Transaction, id: string) {
-  return tx.optional<{ coverPath: string | null; avatarPath: string | null; userName?: never }>(
-    `select to_jsonb(s)->>'cover_path' as cover_path, to_jsonb(s)->>'avatar_path' as avatar_path
+  return tx.optional<{ coverPath: string | null; avatarPath: string | null; userName: string }>(
+    `select s.user_name, to_jsonb(s)->>'cover_path' as cover_path, to_jsonb(s)->>'avatar_path' as avatar_path
      from studios s where s.id=$1 and not s.is_hidden and s.deleted_at is null`,
     [id],
   );
@@ -439,7 +451,7 @@ export async function isStudioManager(
 /** Lists active studios where the user is a member, including their role. */
 export async function listStudiosForUser(tx: Transaction, userId: string): Promise<MyStudio[]> {
   return tx.rows<MyStudio>(
-    `select s.id, s.name, s.description, s.city, s.district, s.address,
+    `select s.id, s.name, s.user_name, s.description, s.city, s.district, s.address,
             s.genres::text[] as genres, s.created_by, s.is_hidden, s.created_at, s.updated_at, s.contact_email,
             m.role
      from studios s
@@ -457,9 +469,9 @@ export async function insertStudio(
   input: StudioInput,
 ): Promise<Studio> {
   return tx.one<Studio>(
-    `insert into studios (name, description, city, district, address, genres, created_by, contact_email)
-     values ($1, $2, $3, $4, $5, $6::genre[], $7, $8)
-     returning id, name, description, city, district, address,
+    `insert into studios (name, description, city, district, address, genres, created_by, contact_email, user_name)
+     values ($1, $2, $3, $4, $5, $6::genre[], $7, $8, ${input.userName ? '$9' : 'default'})
+     returning id, name, user_name, description, city, district, address,
                genres::text[] as genres, created_by, is_hidden, created_at, updated_at, contact_email`,
     [
       input.name,
@@ -470,6 +482,7 @@ export async function insertStudio(
       input.genres,
       userId,
       input.contactEmail ?? null,
+      ...(input.userName ? [input.userName] : []),
     ],
   );
 }
@@ -493,14 +506,19 @@ export async function insertStudioMember(
 export async function updateStudio(
   tx: Transaction,
   studioId: string,
-  input: StudioInput,
+  input: StudioInput | { userName: string },
 ): Promise<Studio> {
+  if (!('name' in input))
+    return tx.one<Studio>(
+      'update studios set user_name=$2, updated_at=now() where id=$1 and deleted_at is null returning *',
+      [studioId, input.userName],
+    );
   return tx.one<Studio>(
     `update studios
-     set name = $2, description = $3, city = $4, district = $5,
+     set name = $2, description = $3, city = $4, district = $5, user_name=coalesce($10,user_name),
          address = $6, genres = $7::genre[], contact_email = case when $9 then $8 else contact_email end, updated_at = now()
      where id = $1 and deleted_at is null
-     returning id, name, description, city, district, address,
+     returning id, name, user_name, description, city, district, address,
                genres::text[] as genres, created_by, is_hidden, created_at, updated_at, contact_email`,
     [
       studioId,
@@ -512,6 +530,7 @@ export async function updateStudio(
       input.genres,
       input.contactEmail ?? null,
       input.contactEmail !== undefined,
+      input.userName ?? null,
     ],
   );
 }
@@ -540,7 +559,7 @@ export async function listStudioTeam(
 export async function findActivePublicService(tx: Transaction, id: string) {
   type PublicServiceRow = Service & { providerName: string; userName: string | null };
   const row = await tx.optional<PublicServiceRow>(
-    `select s.*, coalesce(ph.display_name, st.name) as provider_name, pr.user_name
+    `select s.*, coalesce(ph.display_name, st.name) as provider_name, coalesce(pr.user_name, st.user_name) as user_name
      from services s
      left join photographers ph on ph.id = s.photographer_id
      left join profiles pr on pr.id = ph.user_id

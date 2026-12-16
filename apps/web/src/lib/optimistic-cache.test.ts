@@ -102,6 +102,8 @@ describe('optimistic cache journal', () => {
 
   it('deduplicates created records and replaces the temporary ID with the real one', async () => {
     const s = setup('/v1/creative-projects', []);
+    const archive = ['api', 'alice', '/v1/creative-projects?archived=true'];
+    s.client.setQueryData(archive, []);
     const transaction = await s.begin(
       '/v1/creative-projects',
       { title: 'New', idea: 'Shoot' },
@@ -112,6 +114,7 @@ describe('optimistic cache journal', () => {
     ]);
     transaction.commit({ id: 'real', title: 'New', idea: 'Shoot' });
     expect(s.data()).toEqual([expect.objectContaining({ id: 'real' })]);
+    expect(s.client.getQueryData(archive)).toEqual([]);
   });
 
   it('scopes changes to the current account', async () => {

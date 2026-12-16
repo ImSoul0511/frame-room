@@ -1,6 +1,7 @@
 import type { Booking, BriefContent, CreativeProject, Provider, Service } from '@frameroom/shared';
 export interface Studio {
   id: string;
+  userName?: string;
   name: string;
   description: string;
   city: string;

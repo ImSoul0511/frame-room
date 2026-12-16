@@ -284,6 +284,16 @@ export const english = {
     deleteDescription: 'Remove this project from your list. Its data is retained.',
     deleteConfirm: 'Delete this project? It will no longer appear in your projects.',
     deleteBooked: 'Projects linked to a booking cannot be deleted.',
+    archive: 'Archive project',
+    archiveDescription:
+      'This project is complete. Archive it to hide it from your current projects. Your history and delivered photos will remain available.',
+    restore: 'Restore project',
+    restoreDescription:
+      'This project is archived. Restore it to show it in your current projects again.',
+    current: 'Current',
+    archived: 'Archived',
+    emptyArchive: 'No archived projects yet.',
+    archiveHint: 'You can archive completed projects in Project settings.',
     nameRequired: 'Enter a project name.',
     nameTooLong: 'The project name must be 120 characters or fewer.',
     ideaRequired: 'Describe your idea.',
@@ -293,7 +303,7 @@ export const english = {
     subtitle: 'Save ideas, invite collaborators and keep track of each shoot.',
     emptyHint:
       'Choose “New project” to jot down your first idea. You can find a photographer later.',
-    all: 'All projects',
+    all: 'Current projects',
     new: 'New project',
     name: 'Project name',
     idea: 'Describe your idea',
@@ -796,6 +806,7 @@ export const english = {
     counterparty_required: 'The other party needs to confirm this decision.',
     project_already_booked: 'This project already has a booking.',
     project_has_booking: 'Projects linked to a booking cannot be deleted.',
+    project_not_completed: 'Only completed projects can be archived.',
     project_owner_required: 'Only the project owner can perform this action.',
     project_member_not_found: 'This account was not found. Check the username or email.',
     project_owner_protected: 'The project owner always has access and cannot be removed.',

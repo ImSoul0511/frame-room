@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { listDrivePreviews, downloadDrivePreview } from './drive-previews';
+import { listDrivePreviews, downloadDrivePreview, downloadDriveEdit } from './drive-previews';
 
 afterEach(() => vi.unstubAllGlobals());
 const folder = 'https://drive.google.com/drive/folders/demo?resourcekey=folder-key';
@@ -34,4 +34,16 @@ it('preserves the link on unavailable folders and rejects oversized downloads up
   await expect(listDrivePreviews(folder, 'fixture')).rejects.toThrow();
   await expect(downloadDrivePreview({ ...photo, size: '99999999' }, 'fixture')).rejects.toThrow();
   expect(fetch).toHaveBeenCalledTimes(1);
+});
+it('imports one edited original by Drive file ID and rejects folders', async () => {
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json(photo))
+    .mockResolvedValueOnce(new Response('edit'));
+  vi.stubGlobal('fetch', fetch);
+  await expect(downloadDriveEdit(folder, 'fixture')).rejects.toThrow();
+  const file = await downloadDriveEdit('https://drive.google.com/file/d/one/view', 'fixture');
+  expect(file.name).toBe(photo.name);
+  expect(await file.text()).toBe('edit');
+  expect(fetch).toHaveBeenCalledTimes(2);
 });

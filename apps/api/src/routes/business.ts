@@ -286,6 +286,11 @@ function registerBusiness(app: FastifyInstance, deps: ApiDependencies) {
     .min(1)
     .max(20)
     .refine((ids) => new Set(ids).size === ids.length);
+  const resourceIds = z
+    .array(schemas.idSchema)
+    .max(20)
+    .refine((ids) => new Set(ids).size === ids.length)
+    .optional();
   route(
     'POST',
     '/v1/bookings/:id/accept',
@@ -293,11 +298,7 @@ function registerBusiness(app: FastifyInstance, deps: ApiDependencies) {
       version: z.number().int().positive(),
       briefId: schemas.idSchema,
       photographerIds: photographerIds.optional(),
-      resourceIds: z
-        .array(schemas.idSchema)
-        .max(20)
-        .refine((ids) => new Set(ids).size === ids.length)
-        .optional(),
+      resourceIds,
     }),
     (c, tx, i) => bookings.acceptBooking(tx, c.params.id, c.userId, i),
     { status: 200 },
@@ -307,6 +308,7 @@ function registerBusiness(app: FastifyInstance, deps: ApiDependencies) {
     '/v1/bookings/:id/team',
     z.object({
       photographerIds,
+      resourceIds,
       version: z.number().int().positive(),
       reason: z.string().trim().max(1000).default(''),
     }),

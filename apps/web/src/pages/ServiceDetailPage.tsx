@@ -43,6 +43,7 @@ export function ServiceDetailPage() {
         <div>
           <Link className="text-button" to={profilePath}>
             {provider.displayName}
+            {provider.userName && <small> @{provider.userName}</small>}
           </Link>
           <p className="eyebrow">{t.genreLabels[service.genre]}</p>
           <h1>{service.name}</h1>

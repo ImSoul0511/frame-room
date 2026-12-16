@@ -15,6 +15,7 @@ export function PhotoDetailPage() {
   const t = useStrings();
   const { language } = useLanguage();
   const [failed, setFailed] = useState<string>();
+  const [measured, setMeasured] = useState<{ id: string; ratio: number }>();
   const [viewing, setViewing] = useState<string>();
   const detail = useApi<{
     portfolio: Portfolio;
@@ -35,15 +36,29 @@ export function PhotoDetailPage() {
   const others = detail.data!.images.filter((image) => image.id !== photo.id && image.url);
   const photos = detail.data!.images.filter((image) => image.url);
   const index = photos.findIndex((image) => image.id === viewing);
+  const ratio =
+    measured?.id === photo.id
+      ? measured.ratio
+      : photo.width && photo.height
+        ? photo.width / photo.height
+        : undefined;
   return (
     <article className="photo-detail-page">
-      <div className="photo-detail-card">
+      <div
+        className="photo-detail-card"
+        style={ratio ? ({ '--photo-width': `${85 * ratio}svh` } as React.CSSProperties) : undefined}
+      >
         <div className="photo-detail-visual">
           {photo.url && photo.url !== failed && (
             <ExpandPhoto caption={photo.caption} onClick={() => setViewing(photo.id)} />
           )}
           {photo.url && photo.url !== failed ? (
             <img
+              key={photo.id}
+              onLoad={({ currentTarget: img }) => {
+                if (img.naturalHeight && img.naturalWidth / img.naturalHeight !== ratio)
+                  setMeasured({ id: photo.id, ratio: img.naturalWidth / img.naturalHeight });
+              }}
               src={photo.url}
               onError={() => setFailed(photo.url)}
               alt={photo.caption || t.profileUi.photo}
@@ -56,7 +71,15 @@ export function PhotoDetailPage() {
             <div role="status">
               <p>{t.discovery.noImage}</p>
               {photo.url && (
-                <button className="text-button" type="button" onClick={() => setFailed(undefined)}>
+                <button
+                  className="text-button"
+                  type="button"
+                  disabled={detail.isFetching}
+                  onClick={async () => {
+                    await detail.refetch();
+                    setFailed(undefined);
+                  }}
+                >
                   {t.retry}
                 </button>
               )}

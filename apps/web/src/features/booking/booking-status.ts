@@ -1,5 +1,10 @@
-import type { Booking } from '@frameroom/shared';
+import { proofingStage, type Booking } from '@frameroom/shared';
 import type { Translations } from '../../lib/i18n';
+import type { Workspace } from '../../lib/types';
+
+export function workspaceProofingStage({ booking, gallery, proofing }: Workspace) {
+  return booking.status === 'proofing' && gallery ? proofingStage(proofing, gallery) : undefined;
+}
 
 export function bookingStatusLabel(
   t: Translations,

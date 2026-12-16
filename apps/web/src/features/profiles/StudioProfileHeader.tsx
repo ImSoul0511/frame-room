@@ -54,6 +54,11 @@ export function StudioProfileHeader({ studio }: { studio: Studio }) {
           <div className="profile-name">
             <p className="eyebrow">{studio.city || t.eyebrow}</p>
             <h1>{studio.name}</h1>
+            {studio.userName && (
+              <p className="muted" style={{ overflowWrap: 'anywhere' }}>
+                @{studio.userName}
+              </p>
+            )}
             <div className="profile-tags">
               {studio.genres?.map((genre) => (
                 <span className="card-tag" key={genre}>
@@ -63,7 +68,7 @@ export function StudioProfileHeader({ studio }: { studio: Studio }) {
             </div>
             {studio.description ? <p className="studio-profile-bio">{studio.description}</p> : null}
           </div>
-          <Link className="button-link" to={`/providers/studio/${studio.id}`}>
+          <Link className="button-link" to={`/providers/studio/${studio.userName ?? studio.id}`}>
             {t.discovery.viewProfile}
           </Link>
         </header>

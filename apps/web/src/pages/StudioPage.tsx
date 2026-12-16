@@ -1,7 +1,12 @@
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { lookupEmailSchema, type CatalogService, type OwnPhotographer } from '@frameroom/shared';
+import {
+  lookupEmailSchema,
+  profileInputSchema,
+  type CatalogService,
+  type OwnPhotographer,
+} from '@frameroom/shared';
 import type { Studio, Member, Resource } from '../lib/types';
 import { api, post, patch, currency, dateTime, RequestError } from '../lib/api';
 import { useAuth } from '../lib/auth';
@@ -33,6 +38,8 @@ export function StudioPage() {
   const studios = useApi<Studio[]>('/v1/me/studios');
   const [open, setOpen] = useState(false);
   const [name, setName] = useState('');
+  const [userName, setUserName] = useState('');
+  const handle = profileInputSchema.shape.userName.safeParse(userName);
   const [description, setDescription] = useState('');
   const [city, setCity] = useState('');
   const [address, setAddress] = useState('');
@@ -45,6 +52,7 @@ export function StudioPage() {
     async () => {
       const studio = await post<Studio>('/v1/studios', {
         name,
+        userName: handle.data,
         description,
         city,
         address,
@@ -81,6 +89,11 @@ export function StudioPage() {
           >
             <span className="studio-monogram">{s.name.slice(0, 1)}</span>
             <h2>{s.name}</h2>
+            {s.userName && (
+              <small className="muted" style={{ overflowWrap: 'anywhere' }}>
+                @{s.userName}
+              </small>
+            )}
             <p>{s.city}</p>
             <span className="status">
               {s.role === 'manager' ? t.studio.manager : t.studio.member}
@@ -95,6 +108,7 @@ export function StudioPage() {
             if (create.isPending) return;
             if (
               name ||
+              userName ||
               description ||
               city ||
               address ||
@@ -112,6 +126,7 @@ export function StudioPage() {
               <Action
                 onClick={() => {
                   setName('');
+                  setUserName('');
                   setDescription('');
                   setCity('');
                   setAddress('');
@@ -130,6 +145,16 @@ export function StudioPage() {
           ) : (
             <Form onSubmit={() => create.mutate()}>
               <Field label={t.studio.name} value={name} onChange={setName} required />
+              <Field
+                label={t.workspaceUi.studioUsername}
+                value={userName}
+                onChange={(value) => {
+                  setUserName(value);
+                  create.reset();
+                }}
+                description={t.workspaceUi.studioUsernameHint}
+                error={userName.trim() && !handle.success ? t.profileUi.usernameHint : undefined}
+              />
               <Area label={t.studio.description} value={description} onChange={setDescription} />
               <ProvinceSelect value={city} onChange={setCity} required />
               <Field label={t.workspaceUi.address} value={address} onChange={setAddress} required />
@@ -142,7 +167,11 @@ export function StudioPage() {
               />
               <GenreChoices value={selectedGenres} onChange={setSelectedGenres} />
               <Feedback error={create.error} />
-              <Action type="submit" pending={create.isPending} disabled={!selectedGenres.length}>
+              <Action
+                type="submit"
+                pending={create.isPending}
+                disabled={!selectedGenres.length || (!!userName.trim() && !handle.success)}
+              >
                 {t.studio.new}
               </Action>
             </Form>
@@ -323,6 +352,69 @@ function StudioMember({ studio }: { studio: Studio }) {
     </>
   );
 }
+function StudioUsername({ studio }: { studio: Studio }) {
+  const t = useStrings();
+  const client = useQueryClient();
+  const [value, setValue] = useState<string | null>(null);
+  const parsed = profileInputSchema.shape.userName.safeParse(value);
+  const save = useTask(async (userName: string) => {
+    await patch(`/v1/studios/${studio.id}`, { userName });
+    await client.invalidateQueries({ queryKey: ['api'] });
+    setValue(null);
+  });
+  return (
+    <>
+      <Action
+        secondary
+        onClick={() => {
+          save.reset();
+          setValue(studio.userName ?? '');
+        }}
+      >
+        {t.workspaceUi.editStudioUsername}
+      </Action>
+      {value !== null && (
+        <Modal
+          title={t.workspaceUi.editStudioUsername}
+          pending={save.isPending}
+          onClose={() => setValue(null)}
+        >
+          <Form
+            onSubmit={() => {
+              if (parsed.success && parsed.data !== studio.userName) save.mutate(parsed.data);
+            }}
+          >
+            <Field
+              label={t.workspaceUi.studioUsername}
+              value={value}
+              required
+              disabled={save.isPending}
+              onChange={(next) => {
+                setValue(next);
+                save.reset();
+              }}
+              description={t.profileUi.usernameHint}
+              error={!parsed.success ? t.profileUi.usernameHint : undefined}
+            />
+            {parsed.success && (
+              <p className="muted" style={{ overflowWrap: 'anywhere' }}>
+                /providers/studio/{parsed.data}
+              </p>
+            )}
+            <Feedback error={save.error} />
+            <Action
+              type="submit"
+              pending={save.isPending}
+              disabled={!parsed.success || parsed.data === studio.userName}
+            >
+              {t.save}
+            </Action>
+          </Form>
+        </Modal>
+      )}
+    </>
+  );
+}
 function StudioManager({ studio }: { studio: Studio }) {
   const t = useStrings();
   const client = useQueryClient();
@@ -403,6 +495,7 @@ function StudioManager({ studio }: { studio: Studio }) {
         <>
           <AvailabilitySetting type="studio" id={studio.id} />
           <div className="row wrap">
+            <StudioUsername studio={studio} />
             <Link className="button-link" to={`/portfolio/new?studio=${studio.id}`}>
               {t.portfolio.new}
             </Link>

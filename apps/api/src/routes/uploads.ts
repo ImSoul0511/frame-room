@@ -4,8 +4,14 @@ import { authenticateVerified } from '../lib/auth.js';
 import { ApiError, requireCondition } from '../lib/errors.js';
 import type { ApiModule } from '../plugins/route.js';
 import { MediaService, uploadBuckets } from '../services/media.js';
+import { isRetouch } from '../services/collaboration.js';
+import { booking } from '../services/access.js';
 
-const querySchema = z.object({ bucket: z.enum(uploadBuckets), scopeId: idSchema.optional() });
+const querySchema = z.object({
+  bucket: z.enum(uploadBuckets),
+  scopeId: idSchema.optional(),
+  retouchRound: z.coerce.number().int().min(2).optional(),
+});
 const outputSchema = z.object({
   storagePath: z.string(),
   mimeType: z.string(),
@@ -28,7 +34,7 @@ export const uploadsModule: ApiModule = {
       requestContentType: 'multipart/form-data',
       response: outputSchema,
       envelope: true,
-      errors: [400, 401, 403, 404, 413, 422, 503],
+      errors: [400, 401, 403, 404, 409, 413, 422, 503],
     });
     app.post('/v1/uploads', async (request, reply) => {
       const actor = await authenticateVerified(deps.authenticate, request.headers.authorization);
@@ -41,17 +47,33 @@ export const uploadsModule: ApiModule = {
           : await deps.db.run(actor.id, (tx) =>
               media.authorizeUpload(tx, actor.id, query.bucket, query.scopeId),
             );
+      if (query.retouchRound) {
+        requireCondition(
+          query.bucket === 'gallery-previews' && query.scopeId,
+          400,
+          'invalid_input',
+        );
+        requireCondition(
+          prefix === `${query.scopeId}/round-${query.retouchRound}`,
+          409,
+          'stale_version',
+        );
+        const b = await deps.db.run(actor.id, (tx) => booking(tx, query.scopeId!));
+        requireCondition(isRetouch(b), 422, 'invalid_selection');
+      }
       const inputLimit = uploadInputLimit(query.bucket);
       // Give the parser one byte of headroom so it can accept a file at the exact cap.
       const parts = request.parts({ limits: { fileSize: inputLimit + 1 } });
       let file: Buffer | undefined;
       let mime = '';
+      let name = '';
       try {
         for await (const part of parts) {
           requireCondition(part.type === 'file' && !file, 400, 'one_file_required');
           if (part.type === 'file') {
             file = await part.toBuffer();
             mime = part.mimetype;
+            name = part.filename;
           }
         }
       } catch (error) {
@@ -75,6 +97,37 @@ export const uploadsModule: ApiModule = {
                 )?.userName,
             )
           : undefined;
+      const original = file;
+      const stageRetouch = async (previewPath: string) => {
+        // The preview path hashes the original bytes. Never reconstruct a final from its WebP.
+        const path = previewPath.replace(
+          /\.webp$/,
+          mime === 'image/jpeg' ? '.jpg' : mime === 'image/png' ? '.png' : '.webp',
+        );
+        const fileName = Array.from(name.replace(/[\\/]/g, '_'))
+          .filter((c) => c.charCodeAt(0) >= 32)
+          .join('')
+          .trim()
+          .slice(-200);
+        // Commit the attempt before Storage writes so interrupted transfers are tracked.
+        // Retrying a known path refreshes its grace period without losing its history.
+        await deps.db.run(actor.id, (tx) =>
+          tx.execute(
+            `insert into private.retouch_originals(preview_path,booking_id,storage_path,file_name,mime_type,size_bytes,edit_round)
+           values($1,$2,$3,$4,$5,$6,$7) on conflict(preview_path) do update set created_at=clock_timestamp()`,
+            [
+              previewPath,
+              query.scopeId,
+              path,
+              fileName || path.split('/').pop(),
+              mime,
+              original.length,
+              query.retouchRound,
+            ],
+          ),
+        );
+        await media.put('deliveries', path, original, mime, true);
+      };
       const result =
         query.bucket === 'portfolio-images'
           ? await media.upload(query.bucket, prefix, file, mime, (path) =>
@@ -85,8 +138,15 @@ export const uploadsModule: ApiModule = {
                 ),
               ),
             )
-          : uploader
-            ? await media.upload(query.bucket, prefix, file, mime, undefined, uploader)
+          : query.retouchRound || uploader
+            ? await media.upload(
+                query.bucket,
+                prefix,
+                file,
+                mime,
+                query.retouchRound ? stageRetouch : undefined,
+                uploader,
+              )
             : await media.upload(query.bucket, prefix, file, mime);
       return reply.code(201).send({ data: outputSchema.parse(result) });
     });

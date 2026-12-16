@@ -118,7 +118,9 @@ export async function getProviderDetail(
     'id' in lookup
       ? await repo.findProviderById(tx, type, lookup.id)
       : 'userName' in lookup
-        ? await repo.findPhotographerByUserName(tx, lookup.userName)
+        ? type === 'studio'
+          ? await repo.findStudioByUserName(tx, lookup.userName)
+          : await repo.findPhotographerByUserName(tx, lookup.userName)
         : singleDisplayNameMatch(await repo.findPhotographersByDisplayName(tx, lookup.displayName));
   if (!provider) {
     throw new ApiError(404, 'NOT_FOUND', `${type}_not_found`);
@@ -225,7 +227,7 @@ export async function updateStudio(
   tx: Transaction,
   userId: string,
   studioId: string,
-  input: StudioInput,
+  input: StudioInput | { userName: string },
 ): Promise<Studio> {
   await requireStudioManager(tx, studioId, userId);
   return repo.updateStudio(tx, studioId, input);

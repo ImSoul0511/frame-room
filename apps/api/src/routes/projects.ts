@@ -1,6 +1,7 @@
 import {
   artifactSchema,
   idSchema,
+  projectArchiveSchema,
   projectInputSchema,
   projectMemberCandidateSchema,
   projectMemberInputSchema,
@@ -13,7 +14,7 @@ import { z } from 'zod';
 import { defineRoute, type ApiModule } from '../plugins/route.js';
 import { MediaService } from '../services/media.js';
 import * as repo from '../repositories/projects.js';
-import { deleteProject, patchProject } from '../services/projects.js';
+import { deleteProject, patchProject, setProjectArchived } from '../services/projects.js';
 import { access } from '../services/access.js';
 import {
   addProjectMember,
@@ -73,6 +74,18 @@ export const projectsModule: ApiModule = {
         transaction((tx) => removeProjectMember(tx, actor.id, params.id, params.userId)),
     });
     defineRoute(app, deps, {
+      method: 'PATCH',
+      url: '/v1/creative-projects/:id/archive',
+      summary: 'Archive a completed project or restore it in the caller’s own list.',
+      access: 'verified',
+      params,
+      body: projectArchiveSchema,
+      response: projectArchiveSchema,
+      errors: [409],
+      handler: ({ actor, params, body, transaction }) =>
+        transaction((tx) => setProjectArchived(tx, actor.id, params.id, body.archived)),
+    });
+    defineRoute(app, deps, {
       method: 'DELETE',
       url: '/v1/creative-projects/:id',
       summary: 'Remove an owned project without a booking or active AI job.',
@@ -86,10 +99,12 @@ export const projectsModule: ApiModule = {
     defineRoute(app, deps, {
       method: 'GET',
       url: '/v1/creative-projects',
-      summary: 'List accessible creative projects.',
+      summary: 'List current projects, or only the caller’s archived projects.',
       access: 'verified',
+      query: z.object({ archived: z.enum(['true', 'false']).optional() }),
       response: z.array(projectSchema),
-      handler: ({ transaction }) => transaction(repo.listProjects),
+      handler: ({ transaction, query }) =>
+        transaction((tx) => repo.listProjects(tx, query.archived === 'true')),
     });
     defineRoute(app, deps, {
       method: 'POST',

@@ -5,7 +5,6 @@ import {
   bookingStatusSchema,
   canStageDelivery,
   deliveryTermsSchema,
-  proofingStage,
   shootConfirmationWindowMs,
   type Booking,
 } from '@frameroom/shared';
@@ -40,7 +39,7 @@ import { PreviewSources } from '../features/booking/PreviewSources';
 import { CompletionStatus } from '../features/booking/CompletionStatus';
 import { BookingCalendar } from '../features/booking/BookingCalendar';
 import { BookingTimeRange } from '../features/booking/BookingTimeRange';
-import { bookingStatusLabel } from '../features/booking/booking-status';
+import { bookingStatusLabel, workspaceProofingStage } from '../features/booking/booking-status';
 import {
   compareShootTimes,
   listedBookings,
@@ -48,6 +47,9 @@ import {
 } from '../features/booking/booking-schedule';
 import { projectMessagesUrl } from '../features/messaging/inbox-data';
 import { useBookingClock } from '../features/booking/use-booking-clock';
+import { useBookingWorkspace } from '../features/booking/use-booking-workspace';
+import { ProjectOverview } from '../features/projects/ProjectOverview';
+import { ProjectAgreementFacts } from '../features/projects/ProjectAgreementFacts';
 import '../features/booking/booking-detail.css';
 
 export function BookingsPage() {
@@ -138,11 +140,7 @@ export function BookingDetails({
     setParams(next);
   };
   const briefOnly = !photosOnly && tab === 'brief';
-  const data = useApi<Workspace>(
-    `/v1/bookings/${id}/workspace${briefOnly ? '?view=brief' : ''}`,
-    true,
-    30000,
-  );
+  const data = useBookingWorkspace(id, briefOnly, 30_000);
   const grouping =
     !briefOnly && ['pending', 'running'].includes(data.data?.gallery?.groupingStatus ?? '');
   const job = useApi<{ status: string | null }>(
@@ -167,8 +165,7 @@ export function BookingDetails({
   const w = data.data;
   const b = w.booking;
   const canProof = ['in_progress', 'proofing', 'delivered', 'completed'].includes(b.status);
-  const stage =
-    b.status === 'proofing' && w.gallery ? proofingStage(w.proofing, w.gallery) : undefined;
+  const stage = workspaceProofingStage(w);
   const statusLabel = bookingStatusLabel(t, { status: b.status, proofingStage: stage }, w.isClient);
   const canUpload = w.isProvider && stage && canStageDelivery(stage);
   const showDelivery = canUpload || ['delivered', 'completed'].includes(b.status);
@@ -208,7 +205,7 @@ export function BookingDetails({
   if (photosOnly) {
     return (
       <div className="booking-detail">
-        {(stage || showDelivery) && <Status status={b.status} label={statusLabel} />}
+        {!inProject && (stage || showDelivery) && <Status status={b.status} label={statusLabel} />}
         {photoDeadlines}
         {delivery}
         {['delivered', 'completed'].includes(b.status) ? null : canProof &&
@@ -240,6 +237,21 @@ export function BookingDetails({
   const sentInvitation = inProject && w.isClient && b.status === 'pending';
   const note = w.briefs[0]?.content.requirements?.notes ?? b.note;
   const pendingText = b.studioId ? t.booking.waitingForStudio : t.booking.waitingForPhotographer;
+  const photoLink = briefOnly &&
+    (stage || b.status === 'delivered' || b.status === 'completed') && (
+      <Link
+        className="button-link"
+        to={
+          inProject
+            ? '?tab=photos'
+            : ['delivered', 'completed'].includes(b.status)
+              ? '?tab=delivery'
+              : '?tab=gallery'
+        }
+      >
+        {t.workspaceUi.projectPhotos}
+      </Link>
+    );
   const locale = language === 'vi' ? 'vi-VN' : 'en-GB';
   const formatDate = new Intl.DateTimeFormat(locale, {
     day: 'numeric',
@@ -263,59 +275,59 @@ export function BookingDetails({
       <section className="panel booking-summary">
         {sentInvitation && <span className="eyebrow">{t.booking.sentInvitations}</span>}
         <header className="booking-section-heading">
-          {inProject ? <h2>{b.serviceName}</h2> : <h1>{b.serviceName}</h1>}
-          <Status status={b.status} label={statusLabel} />
+          {inProject ? (
+            <>
+              <h2>{t.workspaceUi.projectOverview}</h2>
+              {photoLink}
+            </>
+          ) : (
+            <>
+              <h1>{b.serviceName}</h1>
+              <Status status={b.status} label={statusLabel} />
+            </>
+          )}
         </header>
-        {briefOnly && (stage || b.status === 'delivered' || b.status === 'completed') && (
-          <div className="row wrap">
-            <Link
-              className="button-link"
-              to={
-                inProject
-                  ? '?tab=photos'
-                  : ['delivered', 'completed'].includes(b.status)
-                    ? '?tab=delivery'
-                    : '?tab=gallery'
-              }
-            >
-              {t.workspaceUi.projectPhotos}
-            </Link>
-          </div>
-        )}
-        <p>{w.studioName ?? (b.studioId ? t.nav.studio : t.messaging.personal)}</p>
-        <dl className="booking-facts">
-          {Boolean(w.photographers?.length) && (
-            <div>
-              <dt>{t.photographer}</dt>
-              <dd>{w.photographers?.map((p) => p.displayName).join(', ')}</dd>
-            </div>
-          )}
-          {Boolean(w.resources?.length) && (
-            <div>
-              <dt>{t.studio.resources}</dt>
-              <dd>{w.resources.map((r) => r.name).join(', ')}</dd>
-            </div>
-          )}
-          {(['start', 'end'] as const).map((endpoint) => {
-            const value = endpoint === 'start' ? b.scheduledStart : b.scheduledEnd;
-            const date = new Date(value);
-            return (
-              <div key={endpoint}>
-                <dt>{t.booking[endpoint]}</dt>
-                <dd>
-                  <time className="booking-date-time" dateTime={value}>
-                    <span>{formatTime.format(date)}</span>
-                    <span>{formatDate.format(date)}</span>
-                  </time>
-                </dd>
+        {!inProject && photoLink ? <div className="row wrap">{photoLink}</div> : null}
+        {inProject ? (
+          <ProjectOverview workspace={w} />
+        ) : (
+          <>
+            <p>{w.studioName ?? (b.studioId ? t.nav.studio : t.messaging.personal)}</p>
+            <dl className="booking-facts">
+              {Boolean(w.photographers?.length) && (
+                <div>
+                  <dt>{t.photographer}</dt>
+                  <dd>{w.photographers?.map((p) => p.displayName).join(', ')}</dd>
+                </div>
+              )}
+              {Boolean(w.resources?.length) && (
+                <div>
+                  <dt>{t.studio.resources}</dt>
+                  <dd>{w.resources.map((r) => r.name).join(', ')}</dd>
+                </div>
+              )}
+              {(['start', 'end'] as const).map((endpoint) => {
+                const value = endpoint === 'start' ? b.scheduledStart : b.scheduledEnd;
+                const date = new Date(value);
+                return (
+                  <div key={endpoint}>
+                    <dt>{t.booking[endpoint]}</dt>
+                    <dd>
+                      <time className="booking-date-time" dateTime={value}>
+                        <span>{formatTime.format(date)}</span>
+                        <span>{formatDate.format(date)}</span>
+                      </time>
+                    </dd>
+                  </div>
+                );
+              })}
+              <div>
+                <dt>{t.booking.price}</dt>
+                <dd>{currency(b.totalPrice)}</dd>
               </div>
-            );
-          })}
-          <div>
-            <dt>{t.booking.price}</dt>
-            <dd>{currency(b.totalPrice)}</dd>
-          </div>
-        </dl>
+            </dl>
+          </>
+        )}
         {b.status === 'pending' &&
         w.isClient &&
         w.briefs[0]?.clientApproved &&
@@ -376,6 +388,7 @@ export function BookingDetails({
             workspace={w}
             beforeShoot={now < Date.parse(b.scheduledStart)}
             sentInvitation={sentInvitation}
+            inProject={inProject}
           />
         ) : null}
         {selected === 'gallery' && (w.gallery || w.isProvider) ? (
@@ -408,10 +421,12 @@ function BriefPanel({
   workspace: w,
   beforeShoot,
   sentInvitation,
+  inProject,
 }: {
   workspace: Workspace;
   beforeShoot: boolean;
   sentInvitation: boolean;
+  inProject: boolean;
 }) {
   const t = useStrings();
   const [editing, setEditing] = useState(false);
@@ -472,7 +487,7 @@ function BriefPanel({
         ) : null}
       </header>
       {latest ? (
-        <BriefContent workspace={w} brief={latest} />
+        <BriefContent workspace={w} brief={latest} inProject={inProject} />
       ) : (
         <>
           <p>{t.booking.noBrief}</p>
@@ -512,7 +527,7 @@ function BriefPanel({
                 {t.booking.version} {brief.version}
                 {brief.createdAt ? ` · ${dateTime(brief.createdAt)}` : ''}
               </summary>
-              <BriefContent workspace={w} brief={brief} />
+              <BriefContent workspace={w} brief={brief} inProject={inProject} />
             </details>
           ))}
         </details>
@@ -586,19 +601,21 @@ function BriefPanel({
 function BriefContent({
   workspace: w,
   brief,
+  inProject,
 }: {
   workspace: Workspace;
   brief: Workspace['briefs'][number];
+  inProject: boolean;
 }) {
   const t = useStrings();
   return (
     <>
       {brief.content.concept ? (
-        <p className="project-description">{brief.content.concept}</p>
+        <p className="project-description brief-concept">{brief.content.concept}</p>
       ) : null}
       {brief.content.requirements && (
         <>
-          <BriefRequirements booking={w.booking} brief={brief} />
+          <BriefRequirements booking={w.booking} brief={brief} inProject={inProject} />
           <BriefReferences
             workspace={w}
             paths={brief.content.requirements.referencePaths}
@@ -625,9 +642,11 @@ function BriefContent({
 function BriefRequirements({
   booking,
   brief,
+  inProject,
 }: {
   booking: Booking;
   brief: Workspace['briefs'][number];
+  inProject: boolean;
 }) {
   const t = useStrings();
   const scope = brief.content.requirements!;
@@ -635,18 +654,22 @@ function BriefRequirements({
     date && Date.parse(date) !== Date.parse(current)
       ? dateTime(date, undefined, SHOOT_TIME_ZONE)
       : undefined;
+  const start = changedDate(scope.scheduledStart, booking.scheduledStart);
+  const end = changedDate(scope.scheduledEnd, booking.scheduledEnd);
+  const people = ['event', 'yearbook', 'wedding', 'family'].includes(scope.genre)
+    ? scope.people
+    : undefined;
+  if (inProject)
+    return <ProjectAgreementFacts scope={scope} start={start} end={end} people={people} />;
   const facts = [
     [t.workspaceUi.genre, t.genreLabels[scope.genre]],
     [t.workspaceUi.location, scope.location],
-    [t.booking.start, changedDate(scope.scheduledStart, booking.scheduledStart)],
-    [t.booking.end, changedDate(scope.scheduledEnd, booking.scheduledEnd)],
+    [t.booking.start, start],
+    [t.booking.end, end],
     [t.workspaceUi.photos, scope.photoCount],
     [t.workspaceUi.retouched, scope.retouchedCount],
     [t.workspaceUi.revisions, scope.revisionLimit],
-    [
-      t.workspaceUi.shootSize,
-      ['event', 'yearbook', 'wedding', 'family'].includes(scope.genre) ? scope.people : undefined,
-    ],
+    [t.workspaceUi.shootSize, people],
     [t.workspaceUi.crew, scope.crew],
   ];
   return (
@@ -721,7 +744,8 @@ function DeliveryPanel({ workspace: w, now }: { workspace: Workspace; now: numbe
   const editingDelivery = w.isProvider && w.booking.status === 'proofing';
   const hasDrivePicks = w.driveSources?.some((source) => source.selectedNames.length);
   const filesByPhoto = new Map(w.deliveries.map((file) => [file.originalImageId, file]));
-  const photoFormats = 'image/jpeg,image/png,.dng,.cr2,.cr3,.nef,.arw,.raf,.orf,.rw2,.raw';
+  const photoFormats =
+    'image/jpeg,image/png,image/webp,.dng,.cr2,.cr3,.nef,.arw,.raf,.orf,.rw2,.raw';
   const review = useTask(async () =>
     canResubmit
       ? patch(`/v1/bookings/${w.booking.id}/review`, { rating, comment })
@@ -743,7 +767,7 @@ function DeliveryPanel({ workspace: w, now }: { workspace: Workspace; now: numbe
           <p role="status">
             {targets?.length
               ? t.workspaceUi.retouchDeliveryHint
-              : proofingStage(w.proofing, w.gallery) === 'awaitingSelectionApproval'
+              : workspaceProofingStage(w) === 'awaitingSelectionApproval'
                 ? t.workspaceUi.stageFilesHint
                 : t.workspaceUi.deliverFilesHint}
           </p>

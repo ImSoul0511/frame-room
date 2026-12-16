@@ -15,7 +15,9 @@ import { useTask } from '../../lib/hooks';
 import { useStrings } from '../../lib/i18n';
 import { FittedImage } from '../../components/FittedImage';
 import { ExpandPhoto, PhotoViewer } from '../../components/PhotoViewer';
-import { Action, Area, Feedback, FilePicker, Provenance } from '../../components/ui';
+import { Action, Area, Feedback, Field, FilePicker, Provenance } from '../../components/ui';
+import { env } from '../../lib/env';
+import { downloadDriveEdit } from './drive-previews';
 import { retouchPhotos } from './retouch';
 import { PhotoGroups, previewGroups, PreviewThumbnail } from './PhotoGroups';
 import { PhotoComparison } from './PhotoComparison';
@@ -25,7 +27,8 @@ import './proofing-groups.css';
 type DraftPin = { x: number; y: number; note: string };
 type PhotoDraft = { general: string; pins: DraftPin[] };
 type ReplacementUpload = {
-  file: File;
+  file?: File;
+  link?: string;
   submissionId: string;
   storagePath?: string;
 };
@@ -1028,9 +1031,19 @@ function ReplacementPhotoPicker({
 }) {
   const t = useStrings();
   const client = useQueryClient();
+  const [link, setLink] = useState('');
+  const driveKey = env.VITE_GOOGLE_DRIVE_API_KEY;
   const replace = useTask(async (photo: ReplacementUpload) => {
     onBusyChange(originalImageId, true);
-    photo.storagePath ??= (await upload(photo.file, 'gallery-previews', bookingId)).storagePath;
+    if (!photo.file) {
+      if (!photo.link || !driveKey) throw new Error(t.workspaceUi.driveEditError);
+      photo.file = await downloadDriveEdit(photo.link, driveKey).catch(() => {
+        throw new Error(t.workspaceUi.driveEditError);
+      });
+    }
+    photo.storagePath ??= (
+      await upload(photo.file, 'gallery-previews', bookingId, round)
+    ).storagePath;
     await post(
       `/v1/bookings/${bookingId}/gallery-images`,
       { storagePath: photo.storagePath, round, originalImageId },
@@ -1039,6 +1052,7 @@ function ReplacementPhotoPicker({
     await client.invalidateQueries({
       predicate: ({ queryKey }) => queryKey[2] === `/v1/bookings/${bookingId}/workspace`,
     });
+    setLink('');
     onBusyChange(originalImageId, false);
   });
   const retry = !locked && isServiceUnavailable(replace.error) && replace.variables;
@@ -1049,6 +1063,19 @@ function ReplacementPhotoPicker({
       : undefined;
   return (
     <div className="proofing-replacement-controls">
+      {driveKey && (
+        <details>
+          <summary>{t.workspaceUi.driveEdit}</summary>
+          <Field label={t.workspaceUi.driveEditUrl} value={link} onChange={setLink} />
+          <Action
+            secondary
+            disabled={locked || replace.isPending || !link.trim()}
+            onClick={() => replace.mutate({ link, submissionId: crypto.randomUUID() })}
+          >
+            {t.workspaceUi.replacePhoto}
+          </Action>
+        </details>
+      )}
       <div className="proofing-replacement-actions">
         <FilePicker
           label={t.workspaceUi.replacePhoto}

@@ -208,8 +208,11 @@ export function createCloudCatalog(env: ApiEnv) {
             .select('id,cover_path,profiles(user_name,avatar_path)')
             .in('id', photographerIds)
         : null,
-      !type && studioIds.length
-        ? publicClient.from('studios').select('id,avatar_path,cover_path').in('id', studioIds)
+      studioIds.length
+        ? publicClient
+            .from('studios')
+            .select('id,user_name,avatar_path,cover_path')
+            .in('id', studioIds)
         : null,
     ]);
     if (photographers) {
@@ -227,6 +230,7 @@ export function createCloudCatalog(env: ApiEnv) {
       check(studios.error);
       for (const row of studios.data ?? []) {
         identities.set(row.id, {
+          userName: row.user_name,
           avatarPath: row.avatar_path ?? null,
           coverPath: row.cover_path ?? null,
         });
@@ -547,13 +551,22 @@ export function createCloudCatalog(env: ApiEnv) {
     },
     async detail(type: 'photographer' | 'studio', lookup: ProviderLookup) {
       if ('userName' in lookup) {
-        const identity = await publicClient
-          .from('photographers')
-          .select('id,profiles!inner(user_name)')
-          .eq('profiles.user_name', lookup.userName)
-          .maybeSingle();
+        const identity =
+          type === 'studio'
+            ? await publicClient
+                .from('studios')
+                .select('id')
+                .eq('user_name', lookup.userName)
+                .eq('is_hidden', false)
+                .is('deleted_at', null)
+                .maybeSingle()
+            : await publicClient
+                .from('photographers')
+                .select('id,profiles!inner(user_name)')
+                .eq('profiles.user_name', lookup.userName)
+                .maybeSingle();
         check(identity.error);
-        if (!identity.data) throw new ApiError(404, 'NOT_FOUND', 'photographer_not_found');
+        if (!identity.data) throw new ApiError(404, 'NOT_FOUND', `${type}_not_found`);
         lookup = { id: identity.data.id };
       }
       const query = publicClient.from('providers').select('*').eq('type', type);
@@ -596,10 +609,13 @@ export function createCloudCatalog(env: ApiEnv) {
       return providerDetailSchema.parse({
         provider: normalizeRow(data),
         userName:
-          z
-            .object({ profiles: z.object({ user_name: z.string().nullish() }).nullish() })
-            .nullable()
-            .parse(cover.data)?.profiles?.user_name ?? null,
+          type === 'studio'
+            ? (z.object({ user_name: z.string().nullish() }).nullable().parse(cover.data)
+                ?.user_name ?? null)
+            : (z
+                .object({ profiles: z.object({ user_name: z.string().nullish() }).nullish() })
+                .nullable()
+                .parse(cover.data)?.profiles?.user_name ?? null),
         coverPath:
           z.object({ cover_path: z.string().nullable().optional() }).nullable().parse(cover.data)
             ?.cover_path ?? null,
@@ -632,7 +648,7 @@ export function createCloudCatalog(env: ApiEnv) {
               .maybeSingle()
           : publicClient
               .from('studios')
-              .select('id,display_name:name')
+              .select('id,display_name:name,user_name')
               .eq('id', ownerId)
               .maybeSingle(),
         publicClient
@@ -661,6 +677,7 @@ export function createCloudCatalog(env: ApiEnv) {
         .object({
           id: z.string(),
           display_name: z.string(),
+          user_name: z.string().nullish(),
           profiles: z.object({ user_name: z.string().nullish() }).nullish(),
         })
         .parse(provider.data);
@@ -670,7 +687,7 @@ export function createCloudCatalog(env: ApiEnv) {
           id: identity.id,
           type: service.owner_type,
           displayName: identity.display_name,
-          userName: identity.profiles?.user_name ?? null,
+          userName: identity.profiles?.user_name ?? identity.user_name ?? null,
         },
         portfolios: (albums.data ?? []).map((album) => ({
           id: album.id,

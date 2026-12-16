@@ -196,6 +196,7 @@ test('clients select previews and providers can add a Drive folder or upload the
     'true',
   );
   await expect(page.getByText('Grouping similar photos…')).toBeVisible();
+  await expect(page.locator('.photographer-account-sidebar a[href="/projects"]')).toBeVisible();
   await expect(page.getByText(/Frame 7/)).toBeVisible();
   await page.getByRole('button', { name: 'Select photo: Frame 5' }).click();
   ready = true;

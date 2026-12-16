@@ -74,16 +74,23 @@ export function PortfolioSamples({ workspace: w }: { workspace: Workspace }) {
   const canCopy = eligible && samples?.requests.some((r) => r.status === 'approved');
   const albums = useApi<Portfolio[]>('/v1/me/portfolios', Boolean(canCopy));
   const path = '/v1/bookings/' + w.booking.id;
-  const task = useTask(async ({ id, decision }: { id: string; decision: Decision }) => {
-    const result = await post<{ portfolioId?: string }>(
-      path + '/deliveries/' + id + '/portfolio',
-      decision,
-    );
-    if (result.portfolioId) {
-      setPortfolioId(result.portfolioId);
-      await refreshPortfolio(client, result.portfolioId);
+  const task = useTask(async ({ ids, decision }: { ids: string[]; decision: Decision }) => {
+    let draft = decision.action === 'copy' ? decision.portfolioId : undefined;
+    try {
+      for (const id of ids) {
+        const result = await post<{ portfolioId?: string }>(
+          path + '/deliveries/' + id + '/portfolio',
+          decision.action === 'copy' ? { ...decision, portfolioId: draft } : decision,
+        );
+        if (result.portfolioId) {
+          draft = result.portfolioId;
+          setPortfolioId(draft);
+        }
+      }
+    } finally {
+      await client.invalidateQueries({ predicate: (q) => q.queryKey[2] === path + '/workspace' });
+      if (draft) await refreshPortfolio(client, draft);
     }
-    await client.invalidateQueries({ predicate: (q) => q.queryKey[2] === path + '/workspace' });
   });
   if (!samples || (!eligible && !w.isClient)) return null;
   const photos = w.deliveries.filter(
@@ -94,10 +101,23 @@ export function PortfolioSamples({ workspace: w }: { workspace: Workspace }) {
       (eligible || samples.requests.some((r) => r.deliveryId === f.id)),
   );
   if (!photos.length && !eligible) return null;
+  const states = new Map(samples.requests.map((r) => [r.deliveryId, r.status]));
+  const unrequested = photos.filter((f) => !states.has(f.id)).map((f) => f.id);
+  const approved = photos.filter((f) => states.get(f.id) === 'approved').map((f) => f.id);
   return (
     <section className="portfolio-samples">
       <h3>{ui.sampleTitle}</h3>
+      <Feedback error={task.error} />
       {eligible && <p className="muted">{photos.length ? ui.sampleHint : ui.sampleEligibility}</p>}
+      {eligible && unrequested.length > 1 && (
+        <Action
+          secondary
+          disabled={task.isPending}
+          onClick={() => task.mutate({ ids: unrequested, decision: { action: 'request' } })}
+        >
+          {`${ui.sampleRequestAll} (${unrequested.length})`}
+        </Action>
+      )}
       {canCopy && (
         <>
           <QueryState query={albums} />
@@ -116,11 +136,25 @@ export function PortfolioSamples({ workspace: w }: { workspace: Workspace }) {
                 </option>
               ))}
           </Select>
+          {approved.length > 1 && (
+            <Action
+              secondary
+              disabled={task.isPending}
+              onClick={() =>
+                task.mutate({
+                  ids: approved,
+                  decision: { action: 'copy', portfolioId: portfolioId || undefined },
+                })
+              }
+            >
+              {`${ui.sampleCopyAll} (${approved.length})`}
+            </Action>
+          )}
         </>
       )}
       {photos.map((file) => {
         const requests = samples.requests.filter((r) => r.deliveryId === file.id);
-        const act = (decision: Decision) => task.mutate({ id: file.id, decision });
+        const act = (decision: Decision) => task.mutate({ ids: [file.id], decision });
         return (
           <div key={file.id} className="sample-photo">
             <SamplePhoto file={file} />
@@ -172,7 +206,7 @@ export function PortfolioSamples({ workspace: w }: { workspace: Workspace }) {
                   )}
                   {eligible && status === 'approved' && (
                     <Action
-                      pending={task.isPending && task.variables?.id === file.id}
+                      pending={task.isPending && task.variables?.ids.includes(file.id)}
                       disabled={task.isPending}
                       onClick={() => act({ action: 'copy', portfolioId: portfolioId || undefined })}
                     >
@@ -186,7 +220,6 @@ export function PortfolioSamples({ workspace: w }: { workspace: Workspace }) {
                   )}
                 </div>
               ))}
-              {task.variables?.id === file.id && <Feedback error={task.error} />}
             </div>
           </div>
         );

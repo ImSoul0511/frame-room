@@ -25,7 +25,10 @@ export async function findProject(
   lock = false,
 ): Promise<CreativeProject> {
   const row = await tx.optional<CreativeProject>(
-    `select ${projection}, coalesce(private.can_read_booking(b.id),false) as can_access_booking
+    `select ${projection}, coalesce(private.can_read_booking(b.id),false) as can_access_booking,
+       case when private.can_read_booking(b.id) then b.status end as booking_status,
+       exists (select 1 from private.project_archives a
+               where a.user_id=auth.uid() and a.project_id=p.id) as archived
      from creative_projects p left join bookings b on b.project_id=p.id
      where p.id=$1 and p.deleted_at is null and private.can_read_project_details(p.id)${lock ? ' for update of p' : ''}`,
     [id],
@@ -33,14 +36,14 @@ export async function findProject(
   if (!row) throw new ApiError(404, 'NOT_FOUND', 'project_not_found');
   return row;
 }
-export async function listProjects(tx: Transaction) {
+export async function listProjects(tx: Transaction, archived = false) {
   const rows = await tx.rows<
     CreativeProject & {
       gallery?: Parameters<typeof proofingStage>[1] | null;
       serviceSnapshot?: unknown;
     }
   >(
-    `select ${projection}, b.status as booking_status,b.scheduled_start,
+    `select ${projection}, b.status as booking_status,b.scheduled_start, $1::boolean as archived,
       case when b.status='completed' then exists (
         select 1 from (
           select distinct on (e.details->>'deliveryId',ph.id) e.details->>'status' as state
@@ -56,7 +59,10 @@ export async function listProjects(tx: Transaction) {
      left join bookings b on b.project_id=p.id and private.can_read_booking(b.id)
      left join galleries g on g.booking_id=b.id and b.status='proofing'
      where p.deleted_at is null and private.can_read_project_details(p.id)
+       and exists (select 1 from private.project_archives a
+                   where a.user_id=auth.uid() and a.project_id=p.id) = $1
      order by p.updated_at desc,p.id limit 100`,
+    [archived],
   );
   return rows.map(({ gallery, serviceSnapshot, ...project }) =>
     gallery

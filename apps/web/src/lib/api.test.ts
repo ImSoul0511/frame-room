@@ -172,6 +172,17 @@ describe('localized API boundary', () => {
 describe('gallery preview uploads', () => {
   const photo = new File(['fixture'], 'preview.jpg', { type: 'image/jpeg' });
 
+  it('sends original bytes for a retouch replacement', async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValue(Response.json({ data: { storagePath: 'preview.webp' } }));
+    vi.stubGlobal('fetch', fetch);
+    await upload(photo, 'gallery-previews', 'booking', 2);
+    const [url, req] = fetch.mock.calls[0];
+    expect(String(url)).toContain('retouchRound=2');
+    expect(await req.body.get('file').text()).toBe('fixture');
+  });
+
   it('retries a temporary 503 with the same file and deadline', async () => {
     const fetch = vi
       .fn<(_url: string, _init: RequestInit) => Promise<Response>>()

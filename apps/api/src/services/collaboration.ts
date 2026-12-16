@@ -308,10 +308,41 @@ export async function submitSelection(
       'update gallery_drive_sources set selected_names=$3 where gallery_id=$1 and round=$2',
       [g.id, g.round, driveNames],
     );
-  return tx.one(
+  const submitted = await tx.one(
     `update galleries set status='selection_submitted',
       approved_round=case when $2 then round end where id=$1 returning *`,
     [g.id, Boolean(input.approve)],
+  );
+  if (input.approve) await stageApprovedRetouches(tx, b, g.round);
+  return submitted;
+}
+
+// Resolve the newest edit before joining its original. A missing file must
+// never fall back to a previous edit or make an incomplete set look ready.
+async function stageApprovedRetouches(tx: Transaction, b: ProofingBooking, round: number) {
+  if (round < 2 || !isRetouch(b)) return;
+  await tx.execute(
+    `with latest as (
+    select distinct on (s.image_id) s.image_id,i.storage_path
+    from galleries g join gallery_selections s on s.gallery_id=g.id and s.round=1
+    join gallery_images i on i.gallery_id=g.id and i.original_image_id=s.image_id and i.proof_round<=g.round
+    where g.booking_id=$1 and g.round=$2 and g.approved_round=g.round
+      and not exists (select 1 from gallery_drive_sources src where src.gallery_id=g.id
+        and (src.round=g.round or (src.round=1 and cardinality(src.selected_names)>0)))
+    order by s.image_id,i.proof_round desc
+  ), ready as (
+    select l.image_id,o.* from latest l join private.retouch_originals o
+      on o.preview_path=l.storage_path and o.booking_id=$1
+    join storage.objects f on f.bucket_id='deliveries' and f.name=o.storage_path
+  )
+  insert into deliveries(booking_id,selection_round,original_image_id,storage_path,file_name,mime_type,size_bytes)
+    select booking_id,$2,image_id,storage_path,file_name,mime_type,size_bytes from ready
+    where (select count(*) from ready)=(select count(*) from gallery_selections s
+      join galleries g on g.id=s.gallery_id where g.booking_id=$1 and s.round=1)
+      and not exists (select 1 from deliveries d where d.booking_id=$1 and d.selection_round=$2)
+    on conflict(storage_path) do update set selection_round=excluded.selection_round
+      where deliveries.booking_id=excluded.booking_id and deliveries.original_image_id=excluded.original_image_id`,
+    [b.id, round],
   );
 }
 
@@ -319,12 +350,13 @@ export async function approveProof(tx: Transaction, bookingId: string, actorId: 
   const b = await booking(tx, bookingId, true);
   requireCondition(b.clientId === actorId);
   requireCondition(b.status === 'proofing', 422, 'selection_locked');
-  const approved = await tx.one(
+  const approved = await tx.one<{ round: number }>(
     `update galleries set approved_round=round where booking_id=$1 and status='selection_submitted'
       and revision_requested_at is null and approved_round is distinct from round
       and ($2::boolean=false or round>=2) returning *`,
     [bookingId, proofingTerms(b).mode === 'print'],
   );
+  await stageApprovedRetouches(tx, b, approved.round);
   await tx.execute("select private.notify_booking_parties($1,'proofApproved',$2)", [
     bookingId,
     actorId,

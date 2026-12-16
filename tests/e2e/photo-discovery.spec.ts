@@ -126,6 +126,16 @@ for (const width of [1280, 375]) {
     await expect(page).toHaveURL(/\/portfolios\/same-album\/photos\/photo-0$/);
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(page.locator('.photo-detail-visual img')).toHaveAttribute('src', /portrait.webp/);
+    const detailImage = page.locator('.photo-detail-visual img');
+    await expect
+      .poll(() =>
+        detailImage.evaluate((img: HTMLImageElement) => {
+          if (!img.naturalHeight) return Infinity;
+          const frame = img.parentElement!.getBoundingClientRect();
+          return Math.abs(frame.width - (frame.height * img.naturalWidth) / img.naturalHeight);
+        }),
+      )
+      .toBeLessThan(1);
     await expect(page.locator('.photo-detail-copy h1')).toHaveText('Portrait 0');
     await expect(page.locator('.photo-detail-copy')).not.toContainText('Dimensions');
     await expect(page.locator('.photo-detail-album')).toContainText('Window stories');

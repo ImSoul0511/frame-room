@@ -189,6 +189,20 @@ describe('media boundary', () => {
     expect((await preview(1)).storagePath).toBe(first.storagePath);
     expect((await preview(2)).storagePath).not.toBe(first.storagePath);
   });
+  it('tracks a retouch upload before writing either preview object', async () => {
+    const input = await sharp({ create: { width: 8, height: 8, channels: 3, background: 'white' } })
+      .png()
+      .toBuffer();
+    const put = vi.spyOn(media, 'put').mockResolvedValue();
+    const stage = vi.fn().mockRejectedValue(new Error('untracked'));
+    await expect(
+      media.upload('gallery-previews', 'booking/round-2', input, 'image/png', stage),
+    ).rejects.toThrow('untracked');
+    expect(stage).toHaveBeenCalledWith(
+      expect.stringMatching(/^booking\/round-2\/[a-f0-9]{64}\.webp$/),
+    );
+    expect(put).not.toHaveBeenCalled();
+  });
   it('rejects MIME/bytes disagreement before upload', async () => {
     const input = await sharp({ create: { width: 1, height: 1, channels: 3, background: 'white' } })
       .png()

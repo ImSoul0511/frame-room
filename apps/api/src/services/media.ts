@@ -301,11 +301,12 @@ export class MediaService {
     requireCondition(data.contentType === deliveryTypes[suffix], 400, 'invalid_storage_path');
     return data;
   }
-  async put(bucket: string, path: string, input: Buffer, mime: string) {
+  async put(bucket: string, path: string, input: Buffer, mime: string, overwrite = false) {
     const storage = this.uploads ?? this.client().storage;
-    const { error } = await storage
-      .from(bucket)
-      .upload(path, input, { contentType: mime, upsert: bucket === 'gallery-previews' });
+    const { error } = await storage.from(bucket).upload(path, input, {
+      contentType: mime,
+      upsert: overwrite || bucket === 'gallery-previews',
+    });
     if (error) throw new ApiError(503, 'SERVICE_UNAVAILABLE', 'upload_failed');
   }
   async authorizeUpload(tx: Transaction, userId: string, bucket: UploadBucket, scopeId?: string) {
@@ -413,7 +414,7 @@ export class MediaService {
     }
     const { data: thumbnail } = await encodeWebp(input, 320, 88, 2097152, credit);
     requireCondition(thumbnail.length <= 2097152, 400, 'image_too_large');
-    if (bucket === 'portfolio-images') await stage?.(path);
+    if (bucket === 'portfolio-images' || bucket === 'gallery-previews') await stage?.(path);
     await this.put(bucket, path, main.data, 'image/webp');
     try {
       await this.put(bucket, thumbnailPath(path), thumbnail, 'image/webp');

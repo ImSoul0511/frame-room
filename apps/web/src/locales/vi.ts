@@ -283,6 +283,16 @@ export const vietnamese = {
     deleteDescription: 'Xóa dự án khỏi danh sách của bạn. Dữ liệu dự án vẫn được lưu lại.',
     deleteConfirm: 'Xóa dự án này? Dự án sẽ không còn xuất hiện trong danh sách của bạn.',
     deleteBooked: 'Không thể xóa dự án đã liên kết với lịch chụp.',
+    archive: 'Lưu trữ dự án',
+    archiveDescription:
+      'Dự án đã hoàn thành. Bạn có thể lưu trữ để ẩn khỏi danh sách dự án hiện tại. Lịch sử và ảnh bàn giao vẫn được giữ nguyên.',
+    restore: 'Khôi phục dự án',
+    restoreDescription:
+      'Dự án này đã được lưu trữ. Khôi phục để hiển thị lại trong danh sách dự án hiện tại của bạn.',
+    current: 'Hiện tại',
+    archived: 'Đã lưu trữ',
+    emptyArchive: 'Chưa có dự án nào được lưu trữ.',
+    archiveHint: 'Bạn có thể lưu trữ dự án đã hoàn thành trong phần Cài đặt dự án.',
     nameRequired: 'Vui lòng nhập tên dự án.',
     nameTooLong: 'Tên dự án không được vượt quá 120 ký tự.',
     ideaRequired: 'Vui lòng nhập mô tả ý tưởng.',
@@ -291,7 +301,7 @@ export const vietnamese = {
     title: 'Dự án của bạn',
     subtitle: 'Lưu ý tưởng, mời người cùng tham gia và theo dõi từng buổi chụp.',
     emptyHint: 'Chọn “Dự án mới” để ghi lại ý tưởng đầu tiên. Bạn có thể tìm người chụp sau.',
-    all: 'Tất cả dự án',
+    all: 'Dự án hiện tại',
     new: 'Dự án mới',
     name: 'Tên dự án',
     idea: 'Mô tả ý tưởng',
@@ -790,6 +800,7 @@ export const vietnamese = {
     counterparty_required: 'Quyết định cần được bên còn lại xác nhận.',
     project_already_booked: 'Dự án này đã có lịch chụp.',
     project_has_booking: 'Không thể xóa dự án đã liên kết với lịch chụp.',
+    project_not_completed: 'Bạn chỉ có thể lưu trữ dự án đã hoàn thành.',
     project_owner_required: 'Chỉ chủ dự án mới có thể thực hiện thao tác này.',
     project_member_not_found:
       'Không tìm thấy tài khoản này. Vui lòng kiểm tra tên tài khoản hoặc email.',

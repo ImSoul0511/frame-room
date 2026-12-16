@@ -640,6 +640,84 @@ describe('booking routes (105a)', () => {
 describe('booking transitions and schedule (105b)', () => {
   const RESOURCE_ID = '99999999-9999-4999-8999-999999999999';
 
+  it.each([undefined, [], [ADDON_ID]])(
+    'reserves the requested resources on team updates (%j)',
+    async (resourceIds) => {
+      const { app, tx } = createTestApp();
+      const booking = { ...SAMPLE_BOOKING, studioId: PROJECT_ID, status: 'confirmed' as const };
+      vi.mocked(access.booking).mockResolvedValue(booking);
+      tx.rows
+        .mockResolvedValueOnce([{ id: PHOTOGRAPHER_ID, isAssigned: true, isAvailable: true }])
+        .mockResolvedValueOnce([{ resourceId: RESOURCE_ID }]);
+      tx.one.mockResolvedValueOnce({ id: PROJECT_ID }).mockResolvedValueOnce(booking);
+      const response = await app.inject({
+        method: 'POST',
+        url: `/v1/bookings/${BOOKING_ID}/team`,
+        headers: { authorization: 'Bearer provider-token' },
+        payload: {
+          photographerIds: [PHOTOGRAPHER_ID],
+          resourceIds,
+          version: 1,
+          reason: 'Change room',
+        },
+      });
+      expect(response.statusCode).toBe(201);
+      expect(tx.execute).toHaveBeenCalledWith(expect.stringContaining('private.reserve_booking'), [
+        BOOKING_ID,
+        booking.scheduledStart,
+        booking.scheduledEnd,
+        PHOTOGRAPHER_ID,
+        resourceIds ?? [RESOURCE_ID],
+      ]);
+      await app.close();
+    },
+  );
+
+  it('rejects a busy photographer before changing reservations', async () => {
+    const { app, tx } = createTestApp();
+    vi.mocked(access.booking).mockResolvedValue({
+      ...SAMPLE_BOOKING,
+      studioId: PROJECT_ID,
+      status: 'confirmed',
+    });
+    tx.rows.mockResolvedValueOnce([{ id: PHOTOGRAPHER_ID, isAvailable: false }]);
+    const result = await app.inject({
+      method: 'POST',
+      url: `/v1/bookings/${BOOKING_ID}/team`,
+      headers: { authorization: 'Bearer provider-token' },
+      payload: {
+        photographerIds: [PHOTOGRAPHER_ID],
+        resourceIds: [],
+        version: 1,
+        reason: 'Change team',
+      },
+    });
+    expect(result.statusCode).toBe(409);
+    expect(tx.execute).not.toHaveBeenCalled();
+    await app.close();
+  });
+
+  it.each([1, 2])('only stages approved edits after the selection round (%i)', async (round) => {
+    const { app, tx } = createTestApp();
+    vi.mocked(access.booking).mockResolvedValue({
+      ...SAMPLE_BOOKING,
+      status: 'proofing',
+      serviceSnapshot: { proofingMode: 'select', selectionQuota: 3 },
+    });
+    tx.one.mockResolvedValueOnce({ round });
+    const result = await app.inject({
+      method: 'POST',
+      url: `/v1/bookings/${BOOKING_ID}/selections/approve`,
+      headers: { authorization: 'Bearer client-token' },
+      payload: {},
+    });
+    expect(result.statusCode).toBe(201);
+    expect(tx.execute.mock.calls.some(([sql]) => sql.includes('private.retouch_originals'))).toBe(
+      round > 1,
+    );
+    await app.close();
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
   });

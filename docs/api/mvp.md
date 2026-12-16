@@ -166,8 +166,20 @@ notifications as `{ items, hasMore }`, with `page` (default 1), `pageSize`
 (default 10, maximum 50), and `unread` (`true` or `false`). The existing
 `GET /v1/me/notifications` array response remains available for the header.
 
+Project archiving requires migration `20261215000100_project_archives.sql`.
+`GET /v1/creative-projects` returns current projects by default. Pass
+`?archived=true` to list the caller's archived projects. Filtering precedes the
+100-project limit. Project detail includes `archived` for the caller and
+`bookingStatus` when the caller can read the booking.
+Project owners and managers of studio-owned projects can send
+`PATCH /v1/creative-projects/:id/archive` with `{ "archived": true }` for a
+completed booking. Other states return `409 project_not_completed`. Send
+`{ "archived": false }` to restore. Both operations are idempotent and return
+the requested flag. They leave project access, membership, history, delivery
+files and other users' lists unchanged.
+
 Project deletion requires migration `20261125000200_soft_delete_projects.sql`.
-Only the owner may delete a project. Projects linked to a booking or with a
+The owner or a manager of the owning studio may delete a project. Projects linked to a booking or with a
 queued or running AI job are rejected with a conflict. Deletion hides the project
 and its associated content from project access; records and stored files remain.
 
@@ -218,7 +230,28 @@ feedback for authorized parties. Gallery, brief and delivery URLs are signed for
 five minutes. Message attachments use authenticated Storage reads with current
 membership and booking authorization.
 
-For original deliveries, the provider requests a signed upload ticket from
+Studios have a unique `userName` in the studio namespace. The format matches
+account usernames. Creation accepts an optional handle and generates one when
+omitted. Managers can PATCH `/v1/studios/:id` with just `userName`. Duplicate
+handles return 409 `user_name_taken`. Public clients can resolve visible studios
+via `GET /v1/studios/by-username?userName=...` or the existing UUID endpoint.
+Changing a username keeps the UUID stable and releases the previous handle.
+
+On confirmed and in-progress studio bookings, managers can send optional
+`resourceIds` to `POST /v1/bookings/:id/team` with the team, version and reason.
+Omitting the field preserves reservations. An empty list releases them.
+The server reserves the team and resources in one transaction for the booked interval.
+
+For a selected photo replacement, the provider sends the unmodified image to
+`POST /v1/uploads?bucket=gallery-previews&scopeId=<booking>&retouchRound=<round>`
+in a draft retouch round after round one. The response contains only the preview.
+Client approval prepares the latest original for each selected photo in the current
+delivery if the entire set is present and no manual delivery exists. Link-only
+selections, Drive revisions and older proofs without originals require manual
+delivery. The provider still confirms delivery. Portfolio use requires separate
+client consent per delivered photo after completion.
+
+For manual original deliveries, the provider requests a signed upload ticket from
 `POST /v1/bookings/:id/delivery-upload`, uploads a JPEG, PNG, WebP, supported RAW
 or ZIP file up to 50 MiB to private storage, and registers the file and size via
 `POST /v1/bookings/:id/deliveries`. Both routes check provider access and the

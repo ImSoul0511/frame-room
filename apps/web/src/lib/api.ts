@@ -150,7 +150,7 @@ export function post<T>(
 export function patch<T>(path: string, body: unknown) {
   return api<T>(path, { method: 'PATCH', body: JSON.stringify(body) });
 }
-export async function upload(file: File, bucket: string, scopeId?: string) {
+export async function upload(file: File, bucket: string, scopeId?: string, retouchRound?: number) {
   if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type))
     throw new RequestError(400, 'unsupported_image');
   if (file.size > uploadInputLimit(bucket)) throw new RequestError(413, 'file_too_large');
@@ -160,8 +160,10 @@ export async function upload(file: File, bucket: string, scopeId?: string) {
     bucket,
   );
   const maxSide = isGalleryPreview ? 2048 : isChatOrReference ? 1280 : undefined;
-  form.append('file', maxSide ? await prepareUploadImage(file, maxSide) : file);
-  const path = `/v1/uploads?${new URLSearchParams({ bucket, ...(scopeId ? { scopeId } : {}) })}`;
+  form.append('file', maxSide && !retouchRound ? await prepareUploadImage(file, maxSide) : file);
+  const params = new URLSearchParams({ bucket, ...(scopeId ? { scopeId } : {}) });
+  if (retouchRound) params.set('retouchRound', String(retouchRound));
+  const path = `/v1/uploads?${params}`;
   const send = (signal?: AbortSignal) =>
     api<{ storagePath: string; mimeType: string }>(path, { method: 'POST', body: form, signal });
   if (!isGalleryPreview) return send();

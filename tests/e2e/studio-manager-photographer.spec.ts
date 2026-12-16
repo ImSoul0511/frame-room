@@ -62,6 +62,7 @@ test('a sole studio manager creates a photographer profile without losing manage
   const attachedPhotos: string[] = [];
   let attachedAlbums: string[] | undefined;
   const studioPhotos: Partial<Record<'avatar' | 'cover', string>> = {};
+  let studioUsername = 'test_studio';
   const memberMutations: string[] = [];
   const member = () => ({
     userId,
@@ -97,6 +98,7 @@ test('a sole studio manager creates a photographer profile without losing manage
               {
                 id: studioId,
                 name: 'Test Studio',
+                userName: studioUsername,
                 description: 'Portraits and editorial photography',
                 city: 'Hồ Chí Minh',
                 genres: ['portrait'],
@@ -136,8 +138,13 @@ test('a sole studio manager creates a photographer profile without losing manage
       };
       studioPhotos[body.kind] = body.storagePath;
       data = body;
+    } else if (path === `/v1/studios/${studioId}` && route.request().method() === 'PATCH') {
+      expect(route.request().postDataJSON()).toEqual({ userName: 'daylight_studio' });
+      studioUsername = route.request().postDataJSON().userName;
+      data = { id: studioId, userName: studioUsername };
     } else if (path === `/v1/studios/${studioId}`) {
       data = {
+        userName: studioUsername,
         provider: {
           id: studioId,
           type: 'studio',
@@ -215,6 +222,18 @@ test('a sole studio manager creates a photographer profile without losing manage
     'Portraits and editorial photography',
   );
   await expect(page.getByRole('link', { name: 'View profile' })).toBeVisible();
+  await page.getByRole('button', { name: 'Change studio username' }).click();
+  const rename = page.getByRole('dialog');
+  await rename.getByRole('textbox').fill('bad handle');
+  await expect(rename.getByRole('button', { name: 'Save changes' })).toBeDisabled();
+  await rename.getByRole('textbox').fill('Daylight_Studio');
+  await rename.getByRole('button', { name: 'Save changes' }).click();
+  await expect(rename).toBeHidden();
+  await expect(page.locator('.studio-profile-header')).toContainText('@daylight_studio');
+  await expect(page.getByRole('link', { name: 'View profile' })).toHaveAttribute(
+    'href',
+    '/providers/studio/daylight_studio',
+  );
   const fixture = {
     name: 'studio.png',
     mimeType: 'image/png',

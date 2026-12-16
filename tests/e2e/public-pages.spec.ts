@@ -57,8 +57,8 @@ for (const [type, width] of [
     page,
   }) => {
     const id = '11111111-1111-4111-8111-111111111111';
-    const profile = type === 'photographer' ? 'mai' : id;
-    const path = type === 'photographer' ? '/v1/photographers/by-username?*' : '/v1/studios/' + id;
+    const profile = 'mai';
+    const path = `/v1/${type === 'photographer' ? 'photographers' : 'studios'}/by-username?*`;
     await page.setViewportSize({ width, height: 760 });
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.addInitScript(() => localStorage.setItem('frameroom.language', 'vi'));

@@ -20,15 +20,11 @@ export function DetailBack() {
   const parent =
     pathname.startsWith('/portfolios/') && pathname.includes('/photos/')
       ? '/portfolios/' + id + search
-      : pathname === '/profile'
-        ? '/home'
-        : pathname === '/settings'
-          ? '/profile'
-          : id && editingAlbum
-            ? '/portfolio'
-            : id && section
-              ? detailParents[section]
-              : undefined;
+      : id && editingAlbum
+        ? '/portfolio'
+        : id && section
+          ? detailParents[section]
+          : undefined;
   if (!parent) return null;
   return (
     <button

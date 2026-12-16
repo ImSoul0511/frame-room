@@ -44,6 +44,7 @@ The October migrations establish these baseline tables. Apply the complete [migr
 | ------------- | ------------------------------------------------------------------- |
 | `id`          | `id uuid primary key default public.uuid_generate_v7()`             |
 | `name`        | `name text not null check(length(name) between 1 and 80)`           |
+| `user_name`   | `text not null unique`, studio handle using the profile name format |
 | `description` | `description text not null default ''`                              |
 | `city`        | `city text not null default ''`                                     |
 | `district`    | `district text not null default ''`                                 |
@@ -217,6 +218,18 @@ The composite primary key `(project_id, user_id)` identifies this immutable join
 membership is added or deleted, without an independent business UUID or update
 timestamp. An index on `user_id` supports project access checks. The owner remains
 in `creative_projects.owner_id`; the API prevents owner membership changes.
+
+## `private.project_archives`
+
+Migration `20261215000100_project_archives.sql` records personal project visibility.
+The primary key is `(user_id, project_id)`. Only the API writes the signed-in
+user's preference. Restoring removes that row without changing the project.
+
+| Column        | SQL declaration                                                           |
+| ------------- | ------------------------------------------------------------------------- |
+| `user_id`     | `uuid not null references public.profiles(id) on delete cascade`          |
+| `project_id`  | `uuid not null references public.creative_projects(id) on delete cascade` |
+| `archived_at` | `timestamptz not null default now()`                                      |
 
 ## `public.bookings`
 
@@ -498,3 +511,22 @@ Table constraints: `primary key(gallery_id,image_id,round)`.
 | `applied_by`      | `applied_by uuid references public.profiles(id)`                                                                                     |
 | `applied_at`      | `applied_at timestamptz`                                                                                                             |
 | `created_at`      | `created_at timestamptz not null default now()`                                                                                      |
+
+## Private retouch originals
+
+`private.retouch_originals` maps a content-addressed preview path to one private
+delivery object, its booking, filename, MIME type, size and upload timestamp.
+Only the backend accesses the mapping. It grants no Storage read rights.
+Approval resolves the newest replacement per selected image before checking
+file availability. A delivery row and the existing booking visibility rules
+control access to the original.
+
+The retention migration records the edit round and the selected photo ID on
+attachment, including replacements within one round. A null round marks
+unknown historical data and excludes it from cleanup. The worker removes
+unattached retouch attempts after 24 hours, including orphan previews and
+thumbnails. It removes a superseded original only when an approved replacement
+exists and the booking has been complete for at least 168 hours, measured from
+the most recent client or automatic completion event. Historical review previews,
+the latest edits and all objects referenced by deliveries are preserved.
+Apply the retention migration before starting the updated API and worker.

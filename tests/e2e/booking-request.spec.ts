@@ -294,13 +294,13 @@ test('sent invitations can be edited and withdrawn only while pending', async ({
   await expect
     .poll(() => decisions)
     .toEqual([{ to: 'cancelled', version: 2, reason: 'Đổi kế hoạch' }]);
-  await expect(page.locator('.booking-summary .status-cancelled')).toBeVisible();
+  await expect(page.locator('.project-heading .status-cancelled')).toBeVisible();
   await page.goto('/projects');
   await expect(page.locator('.project-list-link')).toContainText(project.title);
   await expect(sent).toHaveCount(0);
   booking.status = 'confirmed';
   await page.goto(`/projects/${projectId}?invitation=withdraw`);
-  await expect(page.locator('.booking-summary .status-confirmed')).toBeVisible();
+  await expect(page.locator('.project-heading .status-confirmed')).toBeVisible();
   await expect(dialog).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Thu hồi lời mời' })).toHaveCount(0);
 });

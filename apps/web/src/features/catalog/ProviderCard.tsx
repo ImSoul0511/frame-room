@@ -44,7 +44,8 @@ export function ProviderCard({
   const coverUrl = profileImageUrl('profile-covers', coverPath);
   const profileCover = coverUrl && coverUrl !== failedCover ? coverUrl : undefined;
   const project = params.get('project');
-  const destination = `/providers/${provider.type}/${encodeURIComponent(provider.type === 'photographer' ? (provider.userName ?? detail.data?.userName ?? provider.id) : provider.id)}${project ? `?project=${encodeURIComponent(project)}` : ''}`;
+  const userName = provider.userName ?? detail.data?.userName;
+  const destination = `/providers/${provider.type}/${encodeURIComponent(userName ?? provider.id)}${project ? `?project=${encodeURIComponent(project)}` : ''}`;
   const profileLink = (
     <Link className="text-button emphasis-link" to={destination}>
       {t.discovery.viewProfile}
@@ -87,6 +88,11 @@ export function ProviderCard({
             <h2>
               <Link to={destination}>{provider.displayName}</Link>
             </h2>
+            {userName && (
+              <small className="muted" style={{ overflowWrap: 'anywhere' }}>
+                @{userName}
+              </small>
+            )}
           </div>
         </div>
         {provider.city || provider.district ? (

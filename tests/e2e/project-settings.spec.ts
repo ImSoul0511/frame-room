@@ -5,6 +5,7 @@ import { expect, test, type Page } from '@playwright/test';
 const ownerId = '11111111-1111-4111-8111-111111111111';
 const projectId = '22222222-2222-4222-8222-222222222222';
 const memberId = '33333333-3333-4333-8333-333333333333';
+const groupId = 'a4444444-4444-4444-8444-444444444444';
 const owner = { userId: ownerId, userName: 'owner', displayName: 'Minh', role: 'owner' };
 const member = { userId: memberId, userName: 'linh', displayName: 'Linh', role: 'member' };
 const projectPath = `/v1/creative-projects/${projectId}`;
@@ -52,6 +53,7 @@ async function prepare(page: Page, actorId = ownerId) {
               title: 'Bộ ảnh Đà Lạt',
               idea: 'Chụp kỷ niệm tại Đà Lạt với tông phim ấm.',
               bookingId: null,
+              groupId: actorId === memberId ? groupId : undefined,
               referencePaths: [],
               selectedArtifactIds: [],
               brief: null,
@@ -180,12 +182,28 @@ test('a search without eligible suggestions keeps member access intact', async (
 test('members can view existing project information without management controls', async ({
   page,
 }) => {
+  await page.addInitScript(() => localStorage.setItem('frameroom.theme', 'dark'));
   await prepare(page, memberId);
+  await expect(page.locator('.project-heading .status')).toHaveText('Chưa đặt lịch');
   await expect(page.locator('.project-member')).toHaveCount(2);
   await expect(page.getByRole('tab', { name: 'Cài đặt dự án', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Thêm thành viên', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Gỡ thành viên', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Xóa dự án', exact: true })).toHaveCount(0);
+
+  const chat = page.getByRole('link', { name: 'Trao đổi nhóm dự án', exact: true });
+  const notes = page.locator('.project-notes');
+  await expect(chat).toHaveAttribute('href', `/messages?conversation=${groupId}`);
+  for (const width of [1280, 375]) {
+    await page.setViewportSize({ width, height: 900 });
+    const chatBox = (await chat.boundingBox())!;
+    const notesBox = (await notes.boundingBox())!;
+    expect(notesBox.y - (chatBox.y + chatBox.height)).toBeGreaterThanOrEqual(12);
+    expect(chatBox.x + chatBox.width).toBeLessThanOrEqual(width);
+  }
+  await chat.focus();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(`/messages?conversation=${groupId}`);
 });
 
 test('booking agreement edits reuse the existing project title and concept', async ({ page }) => {

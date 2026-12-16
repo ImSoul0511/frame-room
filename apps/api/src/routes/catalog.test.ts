@@ -430,6 +430,26 @@ describe('GET /v1/photographers and GET /v1/photographers/:id', () => {
 });
 
 describe('GET /v1/studios and GET /v1/studios/:id', () => {
+  it('resolves a studio username without looking up a photographer', async () => {
+    vi.mocked(repo.findStudioByUserName).mockResolvedValue(STUDIO_PROVIDER);
+    vi.mocked(repo.findStudioProfileImages).mockResolvedValue({
+      userName: 'day_light',
+      avatarPath: null,
+      coverPath: null,
+    });
+    vi.mocked(repo.listActiveServicesByProvider).mockResolvedValue([]);
+    vi.mocked(repo.listPublishedPortfoliosByProvider).mockResolvedValue([]);
+    vi.mocked(repo.listVisibleReviewsByProvider).mockResolvedValue([]);
+    const app = await buildTestApp();
+    const res = await app.inject({
+      method: 'GET',
+      url: '/v1/studios/by-username?userName=DAY_LIGHT',
+    });
+    expect(res.statusCode).toBe(200);
+    expect(bodyData(res)).toMatchObject({ provider: { id: STUDIO_ID }, userName: 'day_light' });
+    expect(repo.findStudioByUserName).toHaveBeenCalledWith(expect.anything(), 'day_light');
+    expect(repo.findPhotographerByUserName).not.toHaveBeenCalled();
+  });
   it('lists public studios with filters and pagination (200)', async () => {
     vi.mocked(repo.listProvidersByType).mockResolvedValue([STUDIO_PROVIDER]);
     const app = await buildTestApp();
@@ -551,6 +571,27 @@ describe('POST /v1/studios', () => {
 });
 
 describe('PATCH /v1/studios/:id', () => {
+  it.each([
+    [true, ' Day_Light ', 200],
+    [false, 'day_light', 403],
+    [true, 'bad name', 400],
+  ] as const)('checks studio username changes (%s, %s)', async (manager, userName, status) => {
+    vi.mocked(repo.isStudioManager).mockResolvedValue(manager);
+    vi.mocked(repo.updateStudio).mockResolvedValue({ ...STUDIO, userName: 'day_light' });
+    const app = await buildTestApp();
+    const res = await app.inject({
+      method: 'PATCH',
+      url: `/v1/studios/${STUDIO_ID}`,
+      headers: AUTH,
+      payload: { userName },
+    });
+    expect(res.statusCode).toBe(status);
+    if (status === 200)
+      expect(repo.updateStudio).toHaveBeenCalledWith(expect.anything(), STUDIO_ID, {
+        userName: 'day_light',
+      });
+    else expect(repo.updateStudio).not.toHaveBeenCalled();
+  });
   it('rejects photo changes from a studio member without manager permission', async () => {
     vi.mocked(repo.isStudioManager).mockResolvedValue(false);
     const app = await buildTestApp();

@@ -179,7 +179,7 @@ export function BookingControls({
   );
 }
 function AssignmentForm({
-  workspace: { booking: b, briefs },
+  workspace: { booking: b, briefs, resources: reserved },
   mode,
 }: {
   workspace: Workspace;
@@ -187,6 +187,7 @@ function AssignmentForm({
 }) {
   const t = useStrings();
   const [selected, setSelected] = useState<string[] | null>(null);
+  const [version, setVersion] = useState(b.version);
   const [reason, setReason] = useState('');
   const [open, setOpen] = useState(false);
   const attendance = mode === 'attendance';
@@ -195,7 +196,7 @@ function AssignmentForm({
   const [resourceIds, setResourceIds] = useState<string[]>([]);
   const resources = useApi<
     { id: string; name: string; type: 'room' | 'equipment'; isAvailable: boolean }[]
-  >(`/v1/bookings/${b.id}/available-resources`, open && mode === 'confirm');
+  >(`/v1/bookings/${b.id}/available-resources`, open && !attendance);
   const availability = attendance ? '?attendance=true' : mode === 'confirm' ? '?confirm=true' : '';
   const candidates = useApi<
     {
@@ -212,11 +213,11 @@ function AssignmentForm({
   const task = useTask(
     async () => {
       const path = `/v1/bookings/${b.id}`;
-      const team = { photographerIds: ids, version: b.version };
+      const team = { photographerIds: ids, version };
       if (mode === 'confirm')
         await post(`${path}/accept`, { ...team, resourceIds, briefId: briefs[0].id });
       else if (attendance) await post(`${path}/attendance`, { photographerIds: ids });
-      else await post(`${path}/team`, { ...team, reason });
+      else await post(`${path}/team`, { ...team, resourceIds, reason });
       await queryClient.invalidateQueries({
         predicate: ({ queryKey }) =>
           queryKey[2] === `${path}/workspace` ||
@@ -229,7 +230,7 @@ function AssignmentForm({
     {
       onError: () => {
         void candidates.refetch();
-        if (mode === 'confirm') void resources.refetch();
+        if (!attendance) void resources.refetch();
       },
     },
   );
@@ -245,7 +246,9 @@ function AssignmentForm({
         secondary={mode !== 'confirm'}
         onClick={() => {
           setSelected(null);
-          setResourceIds([]);
+          setVersion(b.version);
+          task.reset();
+          setResourceIds(reassign ? (reserved ?? []).map((r) => r.resourceId) : []);
           setReason('');
           setOpen(true);
         }}
@@ -266,8 +269,21 @@ function AssignmentForm({
               />
             ) : null}
             <QueryState query={candidates} empty={candidates.data?.length === 0} />
-            <fieldset>
+            <fieldset className="booking-assignment">
               <legend>{t.photographer}</legend>
+              {candidates.isSuccess &&
+                ids
+                  .filter((id) => !candidates.data.some((p) => p.id === id))
+                  .map((id) => (
+                    <label className="checkbox-row" key={id}>
+                      <input
+                        type="checkbox"
+                        checked
+                        onChange={() => setSelected(ids.filter((person) => person !== id))}
+                      />
+                      {t.booking.photographerBusy}
+                    </label>
+                  ))}
               {candidates.data?.map((candidate) => (
                 <label className="checkbox-row" key={candidate.id}>
                   <input
@@ -294,9 +310,25 @@ function AssignmentForm({
                 </label>
               ))}
             </fieldset>
-            {mode === 'confirm' && (
-              <fieldset>
+            {!attendance && (
+              <fieldset className="booking-assignment">
                 <legend>{t.studio.resources}</legend>
+                {resources.isSuccess &&
+                  resourceIds
+                    .filter((id) => !resources.data.some((r) => r.id === id))
+                    .map((id) => (
+                      <label className="checkbox-row" key={id}>
+                        <input
+                          type="checkbox"
+                          checked
+                          onChange={() =>
+                            setResourceIds(resourceIds.filter((resource) => resource !== id))
+                          }
+                        />
+                        {reserved?.find((r) => r.resourceId === id)?.name} ·{' '}
+                        {t.booking.photographerBusy}
+                      </label>
+                    ))}
                 <QueryState query={resources} />
                 {resources.data?.length === 0 && <small>{t.workspaceUi.noResources}</small>}
                 {resources.data?.map((resource) => (
@@ -329,9 +361,16 @@ function AssignmentForm({
               disabled={
                 !ids.length ||
                 ids.length > 20 ||
+                !candidates.isSuccess ||
+                candidates.isFetching ||
+                ids.some(
+                  (id) =>
+                    !candidates.data.some((p) => p.id === id && (attendance || p.isAvailable)),
+                ) ||
                 resourceIds.length > 20 ||
-                (mode === 'confirm' &&
+                (!attendance &&
                   (!resources.isSuccess ||
+                    resources.isFetching ||
                     resourceIds.some(
                       (id) => !resources.data.some((r) => r.id === id && r.isAvailable),
                     ))) ||

@@ -30,12 +30,6 @@
   max-width: none;
 }
 
-.photographer-workspace:has(.project-content-photos) {
-  display: block;
-}
-.photographer-workspace:has(.project-content-photos) > .photographer-account-sidebar {
-  display: none;
-}
 .booking-gallery-heading .proofing-count {
   margin: 0 0 0 auto;
   color: var(--fr-ink);
@@ -671,4 +665,26 @@
     flex-wrap: wrap;
     font-size: 0.875rem;
   }
+}
+.booking-assignment {
+  min-width: 0;
+  padding: 0.4rem 0.9rem;
+  border: 1px solid var(--fr-line);
+  border-radius: var(--fr-radius-control);
+}
+.booking-assignment legend {
+  padding-inline: 0.35rem;
+  font-weight: 600;
+}
+.booking-assignment .checkbox-row {
+  min-height: 44px;
+  overflow-wrap: anywhere;
+  flex-wrap: wrap;
+}
+.booking-assignment .checkbox-row + .checkbox-row {
+  border-top: 1px solid var(--fr-line);
+}
+.booking-assignment .checkbox-row small {
+  color: var(--fr-muted);
+  margin-inline-start: auto;
 }

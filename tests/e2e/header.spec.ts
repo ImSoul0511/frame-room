@@ -487,6 +487,7 @@ test('avatar opens profile, keeps settings inside it and signs out', async ({ pa
   await page.setViewportSize({ width: 1280, height: 900 });
   await avatar.click();
   await expect(page).toHaveURL(/\/profile$/);
+  await expect(page.locator('.detail-back')).toHaveCount(0);
   await expect(page.locator('.public-profile .profile-cover')).toBeVisible();
   await expect(page.locator('.public-profile h1')).toHaveText('Menu Check');
   const checkCoverDropdown = async (hasCover: boolean) => {
@@ -573,6 +574,7 @@ test('avatar opens profile, keeps settings inside it and signs out', async ({ pa
   await expect(page.getByRole('textbox', { name: /^Tên hiển thị/ })).toHaveCount(0);
   await profileTabs.getByRole('link', { name: 'Cài đặt', exact: true }).click();
   await expect(page).toHaveURL(/\/settings$/);
+  await expect(page.locator('.detail-back')).toHaveCount(0);
   await expect(page.getByRole('textbox', { name: /^Tên hiển thị/ })).toBeVisible();
   await expect(page.getByRole('textbox', { name: /^Tên người dùng/ })).toBeVisible();
   const name = page.getByRole('textbox', { name: /^Tên hiển thị/ });
@@ -747,8 +749,7 @@ test('avatar opens profile, keeps settings inside it and signs out', async ({ pa
   const sidebarBounds = await page.locator('.photographer-account-sidebar').boundingBox();
   expect(contentBounds!.x).toBeGreaterThanOrEqual(sidebarBounds!.x + sidebarBounds!.width);
   const headerBounds = await page.locator('.site-header-shell').boundingBox();
-  const backBounds = await page.locator('.detail-back').boundingBox();
-  expect(sidebarBounds!.y).toBeGreaterThanOrEqual(backBounds!.y + backBounds!.height);
+  expect(sidebarBounds!.y).toBeGreaterThanOrEqual(headerBounds!.y + headerBounds!.height);
   await page.locator('.photographer-account-content').evaluate((content) => {
     (content as HTMLElement).style.minHeight = '2200px';
   });

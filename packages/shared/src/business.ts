@@ -98,6 +98,7 @@ export const providerSchema = z.object({
   reviewCount: z.number(),
 });
 export const studioInputSchema = z.object({
+  userName: profileInputSchema.shape.userName.optional(),
   name: z.string().trim().min(1).max(80),
   description,
   city: z.string().trim().max(100).default(''),
@@ -332,6 +333,7 @@ const proofingStageSchema = z.enum([
   'preparingDelivery',
 ]);
 
+export const projectArchiveSchema = z.object({ archived: z.boolean() }).strict();
 export const projectSchema = projectInputSchema.extend({
   selectedArtifactIds: z.array(idSchema),
   id: idSchema,
@@ -341,6 +343,7 @@ export const projectSchema = projectInputSchema.extend({
   serviceStudioName: z.string().nullish(),
   bookingRole: z.enum(['client', 'photographer', 'manager']).nullish(),
   bookingStatus: bookingStatusSchema.nullish(),
+  archived: z.boolean().optional(),
   sampleAction: z.boolean().optional(),
   proofingStage: proofingStageSchema.optional(),
   scheduledStart: z.string().nullish(),

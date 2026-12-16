@@ -1,4 +1,9 @@
-import { driveFolderId, galleryDriveUrlSchema, uploadInputLimit } from '@frameroom/shared';
+import {
+  driveFolderId,
+  driveShareUrlSchema,
+  galleryDriveUrlSchema,
+  uploadInputLimit,
+} from '@frameroom/shared';
 import { z } from 'zod';
 
 const formats = ['image/jpeg', 'image/png', 'image/webp'] as const;
@@ -68,4 +73,19 @@ export async function downloadDrivePreview(photo: DriveFile, key: string) {
   const blob = await response.blob();
   if (blob.size > limit || !blob.size) throw new Error('Invalid Drive file');
   return new File([blob], photo.name, { type: photo.mimeType });
+}
+export async function downloadDriveEdit(link: string, key: string) {
+  const source = new URL(driveShareUrlSchema.parse(link));
+  if (!source.pathname.startsWith('/file/')) throw new Error('Expected a single Drive file');
+  const id = driveFolderId(source.href);
+  const resourceKey = source.searchParams.get('resourcekey');
+  const url = new URL(endpoint + '/' + id);
+  url.searchParams.set('fields', 'id,name,mimeType,size,resourceKey');
+  const response = await driveRequest(url, key, id, resourceKey);
+  const photo = pageSchema.shape.files.element.parse(await response.json());
+  if (photo.id !== id) throw new Error('Unexpected Drive file');
+  return downloadDrivePreview(
+    { ...photo, resourceKey: photo.resourceKey ?? resourceKey ?? undefined },
+    key,
+  );
 }

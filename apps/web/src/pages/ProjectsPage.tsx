@@ -1,11 +1,12 @@
 import type { Studio } from '../lib/types';
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { projectInputSchema, type CreativeProject } from '@frameroom/shared';
 import { dateTime, post } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { bookingStatusLabel } from '../features/booking/booking-status';
 import { projectRole, sortProjects, needsAction } from '../features/projects/project-list';
+import { ProjectArchiveAction } from '../features/projects/ProjectArchiveAction';
 import { SHOOT_TIME_ZONE } from '../features/booking/booking-schedule';
 import { useApi, useTask } from '../lib/hooks';
 import { useLanguage, useStrings } from '../lib/i18n';
@@ -28,7 +29,13 @@ import '../features/projects/projects-list.css';
 export function ProjectsPage() {
   const t = useStrings();
   const { language } = useLanguage();
-  const projects = useApi<CreativeProject[]>('/v1/creative-projects', true, 30000);
+  const [params, setParams] = useSearchParams();
+  const archived = params.get('archived') === 'true';
+  const projects = useApi<CreativeProject[]>(
+    archived ? '/v1/creative-projects?archived=true' : '/v1/creative-projects',
+    true,
+    30000,
+  );
   const { session } = useAuth();
   const [order, setOrder] = useState('updated');
   const sorted = sortProjects(projects.data ?? [], order, language, projects.dataUpdatedAt);
@@ -69,14 +76,28 @@ export function ProjectsPage() {
           </Action>
         }
       />
+      <div className="tabs" role="group" aria-label={t.project.title}>
+        <button type="button" aria-pressed={!archived} onClick={() => setParams({})}>
+          {t.project.current}
+        </button>
+        <button
+          type="button"
+          aria-pressed={archived}
+          onClick={() => setParams({ archived: 'true' })}
+        >
+          {t.project.archived}
+        </button>
+      </div>
       <QueryState query={projects} />
       {projects.isSuccess && projects.data.length === 0 && (
         <section className="projects-empty">
-          <h2>{t.project.empty}</h2>
-          <p>{t.project.emptyHint}</p>
-          <Link className="button-link" to="/inspiration">
-            {t.design.browsePhotos}
-          </Link>
+          <h2>{archived ? t.project.emptyArchive : t.project.empty}</h2>
+          <p>{archived ? t.project.archiveHint : t.project.emptyHint}</p>
+          {!archived && (
+            <Link className="button-link" to="/inspiration">
+              {t.design.browsePhotos}
+            </Link>
+          )}
         </section>
       )}
       {invitations?.length ? (
@@ -114,7 +135,7 @@ export function ProjectsPage() {
         <section className="projects-list">
           <div className="projects-toolbar">
             <h2>
-              {t.project.all} <span>({projects.data?.length})</span>
+              {archived ? t.project.archived : t.project.all} <span>({projects.data?.length})</span>
             </h2>
             <Select label={t.discovery.sort} value={order} onChange={setOrder}>
               <option value="updated">{t.workspaceUi.recentFirst}</option>
@@ -197,6 +218,7 @@ export function ProjectsPage() {
                       <span aria-hidden="true">→</span>
                     </div>
                   </Link>
+                  {archived && <ProjectArchiveAction id={p.id} archived />}
                 </li>
               );
             })}

@@ -15,6 +15,91 @@ const details = {
   title: 'Chân dung',
 };
 
+test('a completed project can be archived, opened with its delivery and restored', async ({
+  page,
+}) => {
+  await mockSession(page, user);
+  let archived = false;
+  let status = 'delivered';
+  const writes: boolean[] = [];
+  await page.route('**/v1/**', (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const path = url.pathname;
+    const item = { ...details, bookingStatus: status, archived, updatedAt: '2026-12-01T00:00:00Z' };
+    let data: unknown = [];
+    if (path === '/v1/me') data = { id: user, displayName: 'Mai', roles: ['client'] };
+    if (path === '/v1/creative-projects')
+      data = (url.searchParams.get('archived') === 'true') === archived ? [item] : [];
+    if (path === '/v1/creative-projects/' + project) data = item;
+    if (path === '/v1/creative-projects/' + project + '/archive') {
+      expect(request.method()).toBe('PATCH');
+      expect(request.postDataJSON()).toEqual({ archived: !archived });
+      archived = !archived;
+      writes.push(archived);
+      data = { archived };
+    }
+    if (path === '/v1/bookings/' + booking + '/workspace')
+      data = {
+        booking: {
+          id: booking,
+          projectId: project,
+          status,
+          serviceName: details.title,
+          scheduledStart: '2026-06-01T00:00:00Z',
+          scheduledEnd: '2026-06-01T01:00:00Z',
+          totalPrice: 500000,
+        },
+        project: item,
+        isClient: true,
+        isProvider: false,
+        briefs: [],
+        gallery: null,
+        proofing: { quota: 2 },
+        images: [],
+        selections: [],
+        photoFeedback: [],
+        deliveries: [
+          { id: 'photo', fileName: 'Frame.jpg', url: '/src/assets/genres/portrait.webp' },
+        ],
+        review: { rating: 5, comment: 'Đẹp' },
+      };
+    return route.fulfill({ json: { data } });
+  });
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const card = page.locator('.project-list-link');
+  await page.goto('/projects/' + project + '?tab=settings');
+  await expect(button('Xóa dự án')).toBeDisabled();
+  await expect(button('Lưu trữ dự án')).toHaveCount(0);
+  status = 'completed';
+  await page.reload();
+  await expect(button('Lưu trữ dự án')).toBeEnabled();
+  await expect(button('Xóa dự án')).toHaveCount(0);
+  await button('Lưu trữ dự án').click();
+  await expect(page).toHaveURL('/projects?archived=true');
+  await expect(card).toContainText(details.title);
+  await button('Hiện tại').click();
+  await expect(page.getByText('Chưa có dự án nào.')).toBeVisible();
+  await expect(card).toHaveCount(0);
+  await button('Đã lưu trữ').click();
+  await page.reload();
+  await card.click();
+  await page.getByRole('tab', { name: 'Ảnh & retouch' }).click();
+  await expect(page.getByText('Frame.jpg')).toBeVisible();
+  await page.getByRole('tab', { name: 'Cài đặt dự án' }).click();
+  await expect(button('Khôi phục dự án')).toBeVisible();
+  await page.setViewportSize({ width: 375, height: 800 });
+  await page.goto('/projects?archived=true');
+  await expect(button('Khôi phục dự án')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+  await button('Khôi phục dự án').click();
+  await expect(page).toHaveURL('/projects');
+  await expect(card).toContainText(details.title);
+  await button('Đã lưu trữ').click();
+  await expect(page.getByText('Chưa có dự án nào được lưu trữ.')).toBeVisible();
+  expect(writes).toEqual([true, false]);
+});
+
 test('role-specific stages, sorting, portfolio consent and star ratings', async ({ page }) => {
   await mockSession(page, user);
   let rating = 0;

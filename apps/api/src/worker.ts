@@ -9,7 +9,11 @@ import { AiService, projectPrompt } from './services/ai.js';
 import { project } from './services/access.js';
 import { requireCondition } from './lib/errors.js';
 import { createLogger } from './lib/logger.js';
-import { expireSearchReferences, expirePendingPortfolioUploads } from './services/maintenance.js';
+import {
+  expireSearchReferences,
+  expirePendingPortfolioUploads,
+  expireRetouchOriginals,
+} from './services/maintenance.js';
 import { claimForWork, type WorkerJob as Job } from './repositories/ai-jobs.js';
 
 const env = loadEnv();
@@ -165,6 +169,11 @@ while (!stopping) {
     if (Date.now() >= nextCleanup) {
       await expireSearchReferences(db, media);
       await expirePendingPortfolioUploads(db, media);
+      try {
+        await expireRetouchOriginals(db, media);
+      } catch {
+        log.warn('Retouch cleanup incomplete; retrying on the next maintenance cycle');
+      }
       nextCleanup = Date.now() + 60000;
     }
     const message = await db.run(null, (tx) =>

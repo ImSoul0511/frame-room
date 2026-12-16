@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import type { ProviderDetail } from '../lib/types';
 import { useApi, useTask } from '../lib/hooks';
@@ -22,24 +22,44 @@ export function ProviderPage() {
   const auth = useAuth();
   const { type, id: identifier = '' } = useParams();
   const validType = type === 'studio' || type === 'photographer';
-  const isUserName = type === 'photographer' && !/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(identifier);
+  const isUserName = /^[a-z0-9][a-z0-9_]{2,29}$/i.test(identifier);
+  const plural = type === 'studio' ? 'studios' : 'photographers';
+  const { hash } = useLocation();
   const detail = useApi<ProviderDetail>(
     isUserName
-      ? `/v1/photographers/by-username?userName=${encodeURIComponent(identifier)}`
-      : `/v1/${type === 'studio' ? 'studios' : 'photographers'}/${encodeURIComponent(identifier)}`,
+      ? `/v1/${plural}/by-username?userName=${encodeURIComponent(identifier)}`
+      : `/v1/${plural}/${encodeURIComponent(identifier)}`,
     validType,
   );
   const id = detail.data?.provider.id ?? '';
   const [params] = useSearchParams();
   const navigate = useNavigate();
-  const publicIdentifier =
-    type === 'photographer' ? (detail.data?.userName ?? identifier) : identifier;
+  const publicIdentifier = detail.data?.userName ?? identifier;
   const providerPath = `/providers/${type}/${encodeURIComponent(publicIdentifier)}`;
   useEffect(() => {
     if (detail.data && identifier !== publicIdentifier) {
-      navigate(`${providerPath}${params.size ? `?${params}` : ''}`, { replace: true });
+      client.setQueryData(
+        [
+          'api',
+          auth.session?.user.id ?? 'public',
+          `/v1/${plural}/by-username?userName=${encodeURIComponent(publicIdentifier)}`,
+        ],
+        detail.data,
+      );
+      navigate(`${providerPath}${params.size ? `?${params}` : ''}${hash}`, { replace: true });
     }
-  }, [detail.data, identifier, publicIdentifier, providerPath, params, navigate]);
+  }, [
+    detail.data,
+    identifier,
+    publicIdentifier,
+    providerPath,
+    params,
+    navigate,
+    hash,
+    client,
+    auth.session?.user.id,
+    plural,
+  ]);
   const resumeStart = params.get('askStart');
   const resumeEnd = params.get('askEnd');
   const resumeGenre = genreSchema.safeParse(params.get('askGenre')).data;
@@ -173,12 +193,12 @@ export function ProviderPage() {
         onContact={() => ask()}
         onBook={book}
         availability={
-          own ? undefined : (
+          own && type !== 'studio' ? undefined : (
             <Availability
               type={type}
               id={id}
               studioGenres={detail.data.provider.genres}
-              onAsk={ask}
+              onAsk={own ? undefined : ask}
             />
           )
         }

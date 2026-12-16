@@ -43,8 +43,7 @@ export function ProviderLookup({
       }}
       onSelect={(provider) => {
         const project = params.get('project');
-        const id =
-          provider.type === 'photographer' ? (provider.userName ?? provider.id) : provider.id;
+        const id = provider.userName ?? provider.id;
         navigate(
           `/providers/${provider.type}/${encodeURIComponent(id)}${project ? `?project=${encodeURIComponent(project)}` : ''}`,
         );

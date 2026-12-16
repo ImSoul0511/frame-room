@@ -221,24 +221,17 @@ export const catalogModule: ApiModule = {
               : { id: params.id },
           ),
       });
+      defineRoute(app, deps, {
+        method: 'GET',
+        url: `/v1/${plural}/by-username`,
+        summary: `Public ${type} detail by unique username.`,
+        access: 'public',
+        query: z.object({ userName: studioInputSchema.shape.userName.unwrap() }),
+        response: providerDetailSchema,
+        errors: [404],
+        handler: ({ query }) => providerDetail(type, { userName: query.userName }),
+      });
     }
-
-    defineRoute(app, deps, {
-      method: 'GET',
-      url: '/v1/photographers/by-username',
-      summary: 'Public photographer detail by unique username.',
-      access: 'public',
-      query: z.object({
-        userName: z
-          .string()
-          .trim()
-          .toLowerCase()
-          .regex(/^[a-z0-9][a-z0-9_]{2,29}$/),
-      }),
-      response: providerDetailSchema,
-      errors: [404],
-      handler: ({ query }) => providerDetail('photographer', { userName: query.userName }),
-    });
 
     defineRoute(app, deps, {
       method: 'GET',
@@ -283,7 +276,7 @@ export const catalogModule: ApiModule = {
         contactEmail: z.string().trim().email().max(254),
       }),
       response: studioSchema,
-      errors: [403],
+      errors: [403, 409],
       handler: ({ actor, body, transaction }) =>
         transaction(async (tx) =>
           validateResponse(studioSchema, await catalog.createStudio(tx, actor.id, body)),
@@ -296,9 +289,11 @@ export const catalogModule: ApiModule = {
       summary: 'Update studio details (current manager only).',
       access: 'verified',
       params: idParamsSchema,
-      body: studioInputSchema,
+      body: studioInputSchema.or(
+        z.object({ userName: studioInputSchema.shape.userName.unwrap() }).strict(),
+      ),
       response: studioSchema,
-      errors: [403],
+      errors: [403, 409],
       handler: ({ actor, params, body, transaction }) =>
         transaction(async (tx) =>
           validateResponse(studioSchema, await catalog.updateStudio(tx, actor.id, params.id, body)),

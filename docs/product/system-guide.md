@@ -49,6 +49,11 @@ Clients and collaborators can plan shoots inside **Projects** (`/projects` and `
 - Use AI-assisted features (when configured by the platform) for concept generation, planning, image editing suggestions, and culling suggestions to help pick the best proofs.
 - Any business change proposed by the project AI assistant requires explicit user confirmation and goes through normal authorization and state checks.
 
+After a shoot is complete, open **Project settings** and choose **Archive project**.
+The project moves from **Current** to **Archived** in your own project list.
+Open it there to view its history or download delivered photos. Choose **Restore project**
+on its card to return it to **Current**. Other participants keep their own view.
+
 ## Messaging and quotes
 
 FrameRoom provides real-time messaging through the floating quick-chat launcher and the full `/messages` inbox:

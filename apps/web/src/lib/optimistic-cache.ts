@@ -19,6 +19,8 @@ function queryPath(query: Query, userId: string) {
   if (key[0] === 'profile') return '/v1/me';
   if (key[0] === 'conversation')
     return `/v1/${key[2] === 'room' ? 'shoot-rooms' : 'conversations'}/${key[3]}/messages`;
+  // A new project belongs only in the current list, never in the archive.
+  if (key[0] === 'api' && key[2] === '/v1/creative-projects?archived=true') return key[2];
   if (key[0] === 'api' && typeof key[2] === 'string' && key[2].startsWith('/'))
     return key[2].split('?')[0];
   return null;

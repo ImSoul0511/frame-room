@@ -5,6 +5,33 @@ import * as projects from '../repositories/projects.js';
 import { requireCondition } from '../lib/errors.js';
 import type { MediaService } from './media.js';
 
+export async function setProjectArchived(
+  tx: Transaction,
+  userId: string,
+  id: string,
+  archived: boolean,
+) {
+  const current = await projects.findProject(tx, id, true);
+  requireCondition(
+    current.ownerId === userId || current.canManageProject,
+    403,
+    'project_owner_required',
+  );
+  if (archived) {
+    requireCondition(current.bookingStatus === 'completed', 409, 'project_not_completed');
+    await tx.execute(
+      'insert into private.project_archives(user_id,project_id) values($1,$2) on conflict do nothing',
+      [userId, id],
+    );
+  } else {
+    await tx.execute('delete from private.project_archives where user_id=$1 and project_id=$2', [
+      userId,
+      id,
+    ]);
+  }
+  return { archived };
+}
+
 export async function deleteProject(tx: Transaction, userId: string, id: string) {
   const current = await projects.findProject(tx, id, true);
   requireCondition(

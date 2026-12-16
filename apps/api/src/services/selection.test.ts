@@ -7,6 +7,7 @@ function gallery(proofingMode: 'print' | 'select' | 'album', round = 1) {
     .fn()
     .mockResolvedValueOnce({ allowed: true })
     .mockResolvedValueOnce({
+      id: 'booking',
       clientId: 'client',
       status: 'proofing',
       serviceSnapshot: { proofingMode, selectionQuota: 10 },
@@ -71,7 +72,11 @@ describe('photo selection quota', () => {
       'gallery',
       true,
     ]);
-    expect(execute).not.toHaveBeenCalled();
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(execute).toHaveBeenCalledWith(expect.stringContaining('insert into deliveries'), [
+      'booking',
+      2,
+    ]);
   });
   it('preserves the selected originals when a client submits retouch feedback', async () => {
     const { tx, execute } = gallery('select', 2);

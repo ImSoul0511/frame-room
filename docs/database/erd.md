@@ -38,6 +38,7 @@ erDiagram
   studios {
     uuid id
     text name
+    text user_name
     text description
     text city
     text district

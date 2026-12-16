@@ -5,9 +5,12 @@ import { api } from '../lib/api';
 import { useApi, useTask } from '../lib/hooks';
 import { useStrings } from '../lib/i18n';
 import { useAuth } from '../lib/auth';
-import { Action, Feedback, Modal, PageHeading, QueryState } from '../components/ui';
+import { Action, Feedback, Modal, QueryState } from '../components/ui';
 import { projectRole } from '../features/projects/project-list';
 import { ProjectMembers } from '../features/projects/ProjectMembers';
+import { ProjectArchiveAction } from '../features/projects/ProjectArchiveAction';
+import { ProjectHeader } from '../features/projects/ProjectHeader';
+import { useBookingWorkspace } from '../features/booking/use-booking-workspace';
 import { projectMessagesUrl } from '../features/messaging/inbox-data';
 import { BookingDetails } from './BookingsPage';
 import '../features/projects/project-workspace.css';
@@ -24,27 +27,27 @@ export function ProjectPage() {
     await api(`/v1/creative-projects/${id}`, { method: 'DELETE' });
     navigate('/projects');
   });
-  if (!project.data) return <QueryState query={project} />;
   const p = project.data;
-  const isOwner = p.canManageProject ?? p.ownerId === session?.user.id;
-  const canAccessBooking = Boolean(p.bookingId && (p.canAccessBooking ?? isOwner));
+  const isOwner = p ? (p.canManageProject ?? p.ownerId === session?.user.id) : false;
+  const bookingId = p && (p.canAccessBooking ?? isOwner) ? (p.bookingId ?? undefined) : undefined;
   const tabs = (['details', 'photos', 'settings'] as const).filter(
-    (key) => key === 'details' || (key === 'settings' ? isOwner : canAccessBooking),
+    (key) => key === 'details' || (key === 'settings' ? isOwner : Boolean(bookingId)),
   );
   const selected = tabs.find((key) => key === params.get('tab')) ?? 'details';
-  if (params.get('tab') === 'messages' && canAccessBooking)
+  const workspace = useBookingWorkspace(
+    params.get('tab') === 'messages' ? undefined : bookingId,
+    selected !== 'photos',
+    selected === 'settings' ? 30_000 : undefined,
+  );
+  if (!p) return <QueryState query={project} />;
+  if (params.get('tab') === 'messages' && bookingId)
     return <Navigate replace to={projectMessagesUrl(id)} />;
   return (
     <div className="project-workspace">
-      <PageHeading
-        title={p.title}
-        subtitle={[
-          t.workspaceUi.yourRole.replace('{role}', projectRole(t, p, session?.user.id)),
-          p.studioName,
-          p.serviceStudioName && `${t.workspaceUi.fulfilledBy} · ${p.serviceStudioName}`,
-        ]
-          .filter(Boolean)
-          .join('  /  ')}
+      <ProjectHeader
+        project={p}
+        workspace={workspace.data}
+        role={projectRole(t, p, session?.user.id)}
         action={
           isOwner && !p.bookingId && !p.studioId ? (
             <Link className="button-link dark" to={`/explore?project=${id}`}>
@@ -54,7 +57,7 @@ export function ProjectPage() {
         }
       />
       {p.groupId && (
-        <Link className="button-link" to={`/messages?conversation=${p.groupId}`}>
+        <Link className="button-link project-group-link" to={`/messages?conversation=${p.groupId}`}>
           {t.workspaceUi.projectGroup}
         </Link>
       )}
@@ -82,17 +85,17 @@ export function ProjectPage() {
       >
         {selected === 'details' ? (
           <>
-            <div className="project-content-main">
-              {p.idea ? (
-                <section className="panel project-notes">
-                  <h2>{t.workspaceUi.notes}</h2>
-                  <p className="project-description">{p.idea}</p>
-                </section>
-              ) : null}
-              {canAccessBooking && p.bookingId ? (
-                <BookingDetails key={p.bookingId} id={p.bookingId} inProject />
-              ) : null}
-            </div>
+            {bookingId || p.idea ? (
+              <div className="project-content-main">
+                {bookingId ? <BookingDetails key={bookingId} id={bookingId} inProject /> : null}
+                {p.idea ? (
+                  <section className="panel project-notes">
+                    <h2>{t.workspaceUi.notes}</h2>
+                    <p className="project-description">{p.idea}</p>
+                  </section>
+                ) : null}
+              </div>
+            ) : null}
             <ProjectMembers key={`${id}-details`} projectId={id} canManage={isOwner} compact />
           </>
         ) : null}
@@ -102,21 +105,31 @@ export function ProjectPage() {
         {selected === 'settings' ? (
           <>
             <ProjectMembers key={`${id}-settings`} projectId={id} canManage />
-            <section className="panel">
-              <h2>{t.project.deleteProject}</h2>
-              <p className="muted">
-                {p.bookingId ? t.project.deleteBooked : t.project.deleteDescription}
-              </p>
-              <Action
-                disabled={Boolean(p.bookingId)}
-                onClick={() => {
-                  remove.reset();
-                  setDeleteOpen(true);
-                }}
-              >
-                {t.project.deleteProject}
-              </Action>
-            </section>
+            {p.archived || p.bookingStatus === 'completed' ? (
+              <section className="panel">
+                <h2>{p.archived ? t.project.restore : t.project.archive}</h2>
+                <p className="muted">
+                  {p.archived ? t.project.restoreDescription : t.project.archiveDescription}
+                </p>
+                <ProjectArchiveAction id={id} archived={Boolean(p.archived)} />
+              </section>
+            ) : (
+              <section className="panel">
+                <h2>{t.project.deleteProject}</h2>
+                <p className="muted">
+                  {p.bookingId ? t.project.deleteBooked : t.project.deleteDescription}
+                </p>
+                <Action
+                  disabled={Boolean(p.bookingId)}
+                  onClick={() => {
+                    remove.reset();
+                    setDeleteOpen(true);
+                  }}
+                >
+                  {t.project.deleteProject}
+                </Action>
+              </section>
+            )}
           </>
         ) : null}
       </div>
