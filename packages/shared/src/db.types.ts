@@ -939,33 +939,39 @@ export type Database = {
         Row: {
           booking_id: string
           created_at: string
+          drive_url: string | null
           file_name: string
           id: string
-          mime_type: string
+          mime_type: string | null
+          original_image_id: string | null
           selection_round: number | null
           size_bytes: number | null
-          storage_path: string
+          storage_path: string | null
         }
         ComputedFields: never
         Insert: {
           booking_id: string
           created_at?: string
+          drive_url?: string | null
           file_name: string
           id?: string
-          mime_type: string
+          mime_type?: string | null
+          original_image_id?: string | null
           selection_round?: number | null
           size_bytes?: number | null
-          storage_path: string
+          storage_path?: string | null
         }
         Update: {
           booking_id?: string
           created_at?: string
+          drive_url?: string | null
           file_name?: string
           id?: string
-          mime_type?: string
+          mime_type?: string | null
+          original_image_id?: string | null
           selection_round?: number | null
           size_bytes?: number | null
-          storage_path?: string
+          storage_path?: string | null
         }
         Relationships: [
           {
@@ -973,6 +979,13 @@ export type Database = {
             columns: ["booking_id"]
             isOneToOne: false
             referencedRelation: "bookings"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "deliveries_original_image_id_fkey"
+            columns: ["original_image_id"]
+            isOneToOne: false
+            referencedRelation: "gallery_images"
             referencedColumns: ["id"]
           },
         ]
@@ -1062,6 +1075,7 @@ export type Database = {
           gallery_id: string
           height: number
           id: string
+          original_image_id: string | null
           proof_round: number
           provenance: Database["public"]["Enums"]["provenance"]
           similarity_group_key: string | null
@@ -1076,6 +1090,7 @@ export type Database = {
           gallery_id: string
           height: number
           id?: string
+          original_image_id?: string | null
           proof_round?: number
           provenance?: Database["public"]["Enums"]["provenance"]
           similarity_group_key?: string | null
@@ -1089,6 +1104,7 @@ export type Database = {
           gallery_id?: string
           height?: number
           id?: string
+          original_image_id?: string | null
           proof_round?: number
           provenance?: Database["public"]["Enums"]["provenance"]
           similarity_group_key?: string | null
@@ -1102,6 +1118,13 @@ export type Database = {
             columns: ["gallery_id"]
             isOneToOne: false
             referencedRelation: "galleries"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "gallery_images_original_image_id_fkey"
+            columns: ["original_image_id"]
+            isOneToOne: false
+            referencedRelation: "gallery_images"
             referencedColumns: ["id"]
           },
         ]
@@ -2322,6 +2345,7 @@ export type Database = {
           locality_id: string | null
           name: string
           updated_at: string
+          user_name: string
         }
         ComputedFields: never
         Insert: {
@@ -2342,6 +2366,7 @@ export type Database = {
           locality_id?: string | null
           name: string
           updated_at?: string
+          user_name?: string
         }
         Update: {
           address?: string
@@ -2361,6 +2386,7 @@ export type Database = {
           locality_id?: string | null
           name?: string
           updated_at?: string
+          user_name?: string
         }
         Relationships: [
           {
