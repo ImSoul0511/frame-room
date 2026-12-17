@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { createUIMessageStreamResponse, toUIMessageStream } from 'ai';
 import { v7 as uuidv7 } from 'uuid';
 import * as schemas from '@frameroom/shared';
+import { studioProfessionalSql } from '../repositories/catalog.js';
 import type { Transaction } from '../repositories/database.js';
 import { authenticateVerified } from '../lib/auth.js';
 import { ApiError, requireCondition } from '../lib/errors.js';
@@ -63,6 +64,15 @@ export const businessModule: ApiModule = {
 };
 
 const empty = z.object({});
+const studioQuery = z.object({ studioId: schemas.idSchema.optional() });
+const bookingListQuery = studioQuery.extend({
+  studioStatus: z.enum(['pending', 'upcoming']).optional(),
+});
+const threadQuery = studioQuery.extend({
+  project: schemas.idSchema.optional(),
+  room: schemas.idSchema.optional(),
+});
+const workspaceQuery = studioQuery.extend({ view: z.string().optional() });
 function scheduleRange(query: Record<string, string>) {
   const { from, to } = z
     .object({ from: z.string().datetime(), to: z.string().datetime() })
@@ -82,7 +92,7 @@ function registerBusiness(app: FastifyInstance, deps: ApiDependencies) {
     url: string,
     schema: T,
     handle: (ctx: Context, tx: Transaction, input: z.infer<T>) => Promise<unknown>,
-    options: { status?: number } = {},
+    options: { status?: number; query?: z.ZodTypeAny } = {},
   ) {
     const status = options.status ?? (method === 'POST' ? 201 : 200);
     openApi.add({
@@ -92,6 +102,7 @@ function registerBusiness(app: FastifyInstance, deps: ApiDependencies) {
       isPublic: false,
       status,
       successStatuses: [],
+      query: options.query,
       body: method === 'GET' || method === 'DELETE' ? undefined : schema,
       params: z.object(
         Object.fromEntries([...url.matchAll(/:([a-zA-Z]+)/g)].map((m) => [m[1], schemas.idSchema])),
@@ -117,7 +128,11 @@ function registerBusiness(app: FastifyInstance, deps: ApiDependencies) {
           language: schemas.requestLanguage(request.headers['accept-language']),
         };
         const input = schema.parse(request.body ?? {});
-        const data = await db.run(actor.id, (tx) => handle(context, tx, input));
+        const data = await db.run(
+          actor.id,
+          (tx) => handle(context, tx, input),
+          url.startsWith('/v1/admin/') ? 'administration' : 'business',
+        );
         return reply.code(status).send(status === 204 ? undefined : { data });
       },
     });
@@ -130,7 +145,7 @@ function registerBusiness(app: FastifyInstance, deps: ApiDependencies) {
         [c.params.id],
       ),
       upcoming: await tx.rows(
-        'select * from bookings where studio_id=$1 and scheduled_end>now() order by scheduled_start limit 20',
+        'select * from bookings where studio_id=$1 and client_id<>auth.uid() and scheduled_end>now() order by scheduled_start limit 20',
         [c.params.id],
       ),
       resources: await tx.rows(
@@ -153,7 +168,7 @@ function registerBusiness(app: FastifyInstance, deps: ApiDependencies) {
         `select b.id, b.service_name, b.status, b.scheduled_start, b.scheduled_end,
                 p.display_name as client_name
          from bookings b join profiles p on p.id=b.client_id
-         where b.studio_id=$1 and b.scheduled_end>$2 and b.scheduled_start<$3
+         where b.studio_id=$1 and b.client_id<>auth.uid() and b.scheduled_end>$2 and b.scheduled_start<$3
            and b.status in ('confirmed','in_progress','proofing','delivered','completed')
            and ($4::boolean or private.provider_side(b.id))
          order by b.scheduled_start,b.id`,
@@ -243,25 +258,43 @@ function registerBusiness(app: FastifyInstance, deps: ApiDependencies) {
   );
 
   route('GET', '/v1/me/portfolio-bookings', empty, (c, tx) => listSampleBookings(tx, c.userId));
-  route('GET', '/v1/bookings', empty, async (_c, tx) => {
-    const rows = await tx.rows<
-      schemas.Booking & {
-        serviceSnapshot?: unknown;
-        gallery: Parameters<typeof schemas.proofingStage>[1] | null;
+  route(
+    'GET',
+    '/v1/bookings',
+    empty,
+    async (c, tx) => {
+      const { studioId, studioStatus: filter } = bookingListQuery.parse(c.query);
+      if (filter) {
+        requireCondition(studioId, 400, 'invalid_request');
+        if (filter === 'pending') await manager(tx, studioId);
       }
-    >(
-      `select b.*, s.name as studio_name, p.display_name as client_name,
+      const rows = await tx.rows<
+        schemas.Booking & {
+          serviceSnapshot?: unknown;
+          gallery: Parameters<typeof schemas.proofingStage>[1] | null;
+        }
+      >(
+        `select b.*, s.name as studio_name, p.display_name as client_name,
        case when g.id is not null then json_build_object('status',g.status,'round',g.round,
          'approvedRound',g.approved_round,'revisionRequestedAt',g.revision_requested_at) end as gallery
        from bookings b left join studios s on s.id=b.studio_id
        left join galleries g on g.booking_id=b.id and b.status='proofing'
        join profiles p on p.id=b.client_id
-       where private.can_read_booking(b.id) order by b.scheduled_start desc limit 100`,
-    );
-    return rows.map(({ gallery, ...b }) =>
-      gallery ? { ...b, proofingStage: schemas.proofingStage(room.proofingTerms(b), gallery) } : b,
-    );
-  });
+       where private.can_read_booking(b.id)
+         and ($1::uuid is null or (b.studio_id=$1 and b.client_id<>$2))
+         and (not $3::boolean or b.status='pending')
+         ${filter === 'upcoming' ? "and b.status='confirmed' and b.scheduled_end>now()" : ''}
+       order by b.scheduled_start ${filter ? 'asc' : 'desc'}, b.id limit 100`,
+        [studioId ?? null, c.userId, filter === 'pending'],
+      );
+      return rows.map(({ gallery, ...b }) =>
+        gallery
+          ? { ...b, proofingStage: schemas.proofingStage(room.proofingTerms(b), gallery) }
+          : b,
+      );
+    },
+    { query: bookingListQuery },
+  );
   route('POST', '/v1/bookings', schemas.bookingInputSchema, (c, tx, i) =>
     bookings.createBooking(tx, c.userId, i),
   );
@@ -329,22 +362,23 @@ function registerBusiness(app: FastifyInstance, deps: ApiDependencies) {
   route('PATCH', '/v1/bookings/:id/cancellation', schemas.cancellationResponseSchema, (c, tx, i) =>
     bookings.decideCancellation(tx, c.params.id, c.userId, i.accept),
   );
+  const visibleNotifications = `recipient_id=$1 and (event not in ('newInvitation','invitationUpdated') or ${studioProfessionalSql('$1')})`;
   route('GET', '/v1/me/notifications', empty, (c, tx) =>
     tx.rows(
-      'select * from notifications where recipient_id=$1 order by created_at desc,id desc limit 100',
+      `select * from notifications where ${visibleNotifications} order by created_at desc,id desc limit 100`,
       [c.userId],
     ),
   );
   route('GET', '/v1/me/notifications/summary', empty, (c, tx) =>
     tx.one(
       `select
-        (select count(*)::int from notifications where recipient_id=$1 and read_at is null)
+        (select count(*)::int from notifications where ${visibleNotifications} and read_at is null)
           as unread_count,
         coalesce((
           select jsonb_agg(recent order by recent.created_at desc, recent.id desc)
           from (
             select id, booking_id, studio_id, event, due_at, created_at, read_at
-            from notifications where recipient_id=$1
+            from notifications where ${visibleNotifications}
             order by created_at desc, id desc limit 5
           ) recent
         ), '[]'::jsonb) as items`,
@@ -386,7 +420,7 @@ function registerBusiness(app: FastifyInstance, deps: ApiDependencies) {
           createdAt: string;
           readAt: string | null;
         }>(
-          'select id,booking_id,studio_id,event,due_at,created_at,read_at from notifications where recipient_id=$1 and ($2::boolean = false or read_at is null) order by created_at desc,id desc limit $3 offset $4',
+          `select id,booking_id,studio_id,event,due_at,created_at,read_at from notifications where ${visibleNotifications} and ($2::boolean = false or read_at is null) order by created_at desc,id desc limit $3 offset $4`,
           [
             actor.id,
             query.unread === 'true',
@@ -423,8 +457,12 @@ function registerBusiness(app: FastifyInstance, deps: ApiDependencies) {
       c.query.id ? schemas.idSchema.parse(c.query.id) : null,
     ),
   );
-  route('GET', '/v1/team-conversations', empty, (_c, tx) =>
-    conversations.listTeamConversations(tx),
+  route(
+    'GET',
+    '/v1/team-conversations',
+    empty,
+    (c, tx) => conversations.listTeamConversations(tx, studioQuery.parse(c.query).studioId),
+    { query: studioQuery },
   );
   route('POST', '/v1/studios/:id/team-conversation', empty, (c, tx) =>
     conversations.findStudioTeam(tx, c.params.id),
@@ -435,11 +473,19 @@ function registerBusiness(app: FastifyInstance, deps: ApiDependencies) {
   route('POST', '/v1/conversations/:id/quotes', schemas.quoteInputSchema, (c, tx, i) =>
     conversations.sendQuote(tx, c.params.id, c.userId, i),
   );
-  route('GET', '/v1/project-conversations', empty, (c, tx) =>
-    conversations.listProjectThreads(tx, {
-      projectId: c.query.project ? schemas.idSchema.parse(c.query.project) : null,
-      roomId: c.query.room ? schemas.idSchema.parse(c.query.room) : null,
-    }),
+  route(
+    'GET',
+    '/v1/project-conversations',
+    empty,
+    (c, tx) => {
+      const { studioId, project, room } = threadQuery.parse(c.query);
+      return conversations.listProjectThreads(tx, {
+        studioId,
+        projectId: project ?? null,
+        roomId: room ?? null,
+      });
+    },
+    { query: threadQuery },
   );
   route('POST', '/v1/conversations', schemas.conversationInputSchema, (c, tx, i) =>
     conversations.contact(tx, {
@@ -518,22 +564,36 @@ function registerBusiness(app: FastifyInstance, deps: ApiDependencies) {
     );
     return { status: job?.status ?? null };
   });
-  route('GET', '/v1/bookings/:id/workspace', empty, async (c, tx) => {
-    const result = await bookings.workspace(tx, c.params.id, c.userId, c.query.view === 'brief');
-    const images = result.images as { storagePath: string }[];
-    const urls = await media.galleryUrls(images.map((image) => image.storagePath));
-    result.images = images.map((image) => ({ ...image, ...urls.get(image.storagePath) }));
-    result.deliveries = await Promise.all(
-      result.deliveries.map(async (i) => {
-        const file = i as { storagePath: string; fileName: string; driveUrl?: string | null };
-        return {
-          ...(i as object),
-          url: file.driveUrl ?? (await media.url('deliveries', file.storagePath, file.fileName)),
-        };
-      }),
-    );
-    return result;
-  });
+  route(
+    'GET',
+    '/v1/bookings/:id/workspace',
+    empty,
+    async (c, tx) => {
+      const { studioId, view } = workspaceQuery.parse(c.query);
+      const result = await bookings.workspace(tx, c.params.id, c.userId, view === 'brief');
+      if (studioId) {
+        requireCondition(
+          result.booking.studioId === studioId && result.isProvider && !result.isClient,
+          404,
+          'not_found',
+        );
+      }
+      const images = result.images as { storagePath: string }[];
+      const urls = await media.galleryUrls(images.map((image) => image.storagePath));
+      result.images = images.map((image) => ({ ...image, ...urls.get(image.storagePath) }));
+      result.deliveries = await Promise.all(
+        result.deliveries.map(async (i) => {
+          const file = i as { storagePath: string; fileName: string; driveUrl?: string | null };
+          return {
+            ...(i as object),
+            url: file.driveUrl ?? (await media.url('deliveries', file.storagePath, file.fileName)),
+          };
+        }),
+      );
+      return result;
+    },
+    { query: workspaceQuery },
+  );
   route('POST', '/v1/bookings/:id/brief-versions', schemas.briefContentSchema, async (c, tx, i) => {
     const paths = i.requirements?.referencePaths ?? [];
     if (paths.length) await booking(tx, c.params.id);

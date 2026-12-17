@@ -22,6 +22,7 @@ import { retouchPhotos } from './retouch';
 import { PhotoGroups, previewGroups, PreviewThumbnail } from './PhotoGroups';
 import { PhotoComparison } from './PhotoComparison';
 import { PreviewSources } from './PreviewSources';
+import { matchesWorkspace, useWorkspacePath } from './use-booking-workspace';
 import './proofing-groups.css';
 
 type DraftPin = { x: number; y: number; note: string };
@@ -58,6 +59,7 @@ export function GalleryPanel({
 }) {
   const { session } = useAuth();
   const draftKey = `proof:${session?.user.id}:${w.booking.id}:${w.gallery?.round ?? 1}`;
+  const workspacePath = useWorkspacePath(w.booking.id);
   const client = useQueryClient();
   // The optimistic status change remounts the editor before the server responds.
   const choose = useTask(async (payload: z.input<typeof selectionInputSchema>) => {
@@ -65,7 +67,7 @@ export function GalleryPanel({
     writeDraft(draftKey, undefined, 'localStorage');
     writeTabDraft(draftKey, undefined);
     await client.invalidateQueries({
-      queryKey: ['api', session?.user.id, `/v1/bookings/${w.booking.id}/workspace`],
+      queryKey: ['api', session?.user.id, workspacePath],
     });
   });
   return (
@@ -145,13 +147,13 @@ function GalleryEditor({
   const remove = useTask(async (id: string) => {
     await api(`/v1/bookings/${b.id}/gallery-images/${id}`, { method: 'DELETE' });
     await client.invalidateQueries({
-      predicate: ({ queryKey }) => queryKey[2] === `/v1/bookings/${b.id}/workspace`,
+      predicate: ({ queryKey }) => matchesWorkspace(queryKey[2], b.id),
     });
   });
   const retryGroups = useTask(async () => {
     await post(`/v1/bookings/${b.id}/gallery-groups/retry`);
     await client.invalidateQueries({
-      predicate: ({ queryKey }) => queryKey[2] === `/v1/bookings/${b.id}/workspace`,
+      predicate: ({ queryKey }) => matchesWorkspace(queryKey[2], b.id),
     });
   });
   const approve = useTask(async () => post(`/v1/bookings/${b.id}/selections/approve`));
@@ -179,7 +181,7 @@ function GalleryEditor({
   const publish = useTask(async () => {
     await post(`/v1/bookings/${b.id}/gallery/publish`, { round });
     await client.invalidateQueries({
-      predicate: ({ queryKey }) => queryKey[2] === `/v1/bookings/${b.id}/workspace`,
+      predicate: ({ queryKey }) => matchesWorkspace(queryKey[2], b.id),
     });
   });
   const retouch = retouchPhotos(w);
@@ -1050,7 +1052,7 @@ function ReplacementPhotoPicker({
       photo.submissionId,
     );
     await client.invalidateQueries({
-      predicate: ({ queryKey }) => queryKey[2] === `/v1/bookings/${bookingId}/workspace`,
+      predicate: ({ queryKey }) => matchesWorkspace(queryKey[2], bookingId),
     });
     setLink('');
     onBusyChange(originalImageId, false);
@@ -1066,7 +1068,7 @@ function ReplacementPhotoPicker({
       {driveKey && (
         <details>
           <summary>{t.workspaceUi.driveEdit}</summary>
-          <Field label={t.workspaceUi.driveEditUrl} value={link} onChange={setLink} />
+          <Field label={t.workspaceUi.driveEditUrl} value={link} onChange={setLink} required />
           <Action
             secondary
             disabled={locked || replace.isPending || !link.trim()}
@@ -1235,6 +1237,7 @@ function ProofingPhoto({
                   <Area
                     label={`${firstPinNumber + pins.length + index}. ${t.workspaceUi.pinNote}`}
                     value={pin.note}
+                    required
                     onChange={(note) =>
                       onDraftChange({
                         ...draft,

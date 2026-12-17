@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import { useStrings } from '../../lib/i18n';
 import { dateTime } from '../../lib/api';
 import { InlineImage } from '../../components/InlineImage';
@@ -21,6 +21,7 @@ export function MessageBubble({
   avatarPath?: string | null;
 }) {
   const t = useStrings();
+  const { studioId } = useParams();
   const bookingInvitation = message.type === 'system' && message.text === 'booking_requested';
   const serviceLink =
     message.type === 'text'
@@ -63,10 +64,16 @@ export function MessageBubble({
               </p>
             ) : null}
             {serviceLink && !pendingStatus ? (
-              <Link to={serviceLink[1]}>{t.messaging.viewService}</Link>
+              <Link
+                target={studioId ? '_blank' : undefined}
+                rel="noopener noreferrer"
+                to={serviceLink[1]}
+              >
+                {t.messaging.viewService}
+              </Link>
             ) : null}
             {message.bookingId ? (
-              <Link to={`/bookings/${message.bookingId}`}>
+              <Link to={`${studioId ? '/studio/' + studioId : ''}/bookings/${message.bookingId}`}>
                 {bookingInvitation ? t.messaging.viewBooking : t.booking.title}
               </Link>
             ) : null}

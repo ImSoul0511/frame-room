@@ -15,7 +15,7 @@ test('the header hides on scroll down and returns on scroll up', async ({ page }
   }
 });
 
-test('public navigation, footer and photographer signup use the same destinations on mobile', async ({
+test('public navigation, footer and account signup use the same destinations on mobile', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 375, height: 812 });
@@ -31,22 +31,12 @@ test('public navigation, footer and photographer signup use the same destination
   await page.getByRole('contentinfo').getByRole('link', { name: 'Help centre' }).click();
   await expect(page.getByRole('heading', { name: 'Help centre' })).toBeVisible();
   await page.locator('.masthead').getByRole('link', { name: 'Create account' }).click();
-  const roles = page.getByRole('group', { name: 'How would you like to join?' });
-  await expect(roles.getByRole('radio', { name: 'Client' })).toBeChecked();
-  await roles.getByRole('radio', { name: 'Photographer', exact: true }).check();
-  await expect(roles.getByRole('radio', { name: 'Photographer' })).toBeChecked();
+  await expect(page.locator('input[autocomplete="username"]')).toBeVisible();
+  await expect(page.getByRole('radio')).toHaveCount(0);
   await expect
     .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
     .toBeLessThanOrEqual(375);
-  const choices = page.getByRole('checkbox');
-  await choices.nth(1).check();
-  await choices.nth(2).check();
-  await expect(page.locator('.genre-choices input:checked')).toHaveCount(3);
-  await choices.nth(3).check();
-  await choices.nth(4).check();
-  await expect(choices.nth(5)).toBeDisabled();
-  await choices.nth(4).uncheck();
-  await expect(choices.nth(5)).toBeEnabled();
+  await expect(page.locator('.genre-choices')).toHaveCount(0);
 });
 
 test('language names stay complete and search focus shows only the caret', async ({ page }) => {
@@ -59,7 +49,7 @@ test('language names stay complete and search focus shows only the caret', async
   expect(popupBounds!.y).toBeGreaterThanOrEqual(controlBounds!.y + controlBounds!.height - 1);
   await page.keyboard.press('Escape');
   const input = page.getByRole('combobox', {
-    name: 'Search photographers by name, contact email or style',
+    name: 'Search photographers and studios by name, username, contact email or style',
   });
   await input.click();
   await expect(input).toBeFocused();
@@ -94,6 +84,37 @@ test('language names stay complete and search focus shows only the caret', async
     ).toBe(true);
   }
 });
+
+for (const [selector, term, start] of [
+  ['#user-search', '@mai_photo', '/explore?mode=style&tag=soft&sort=newest'],
+  ['#discovery-sidebar-query', '@mai_photo', '/explore?mode=style&tags=soft,warm'],
+  ['#user-search', 'mai_photo', '/home'],
+]) {
+  test(`username search via ${selector} from ${start}`, async ({ page }) => {
+    const provider = {
+      id: '11111111-1111-4111-8111-111111111111',
+      type: 'photographer',
+      displayName: 'Mai Studio',
+      userName: 'mai_photo',
+      genres: [],
+      styles: [],
+    };
+    await page.route('**/v1/**', (route) => {
+      const url = new URL(route.request().url());
+      const match =
+        ['/v1/photographers', '/v1/explore'].includes(url.pathname) &&
+        url.searchParams.get('q') === provider.userName;
+      return route.fulfill({ json: { data: match ? [provider] : [] } });
+    });
+    await page.goto(start);
+    const search = page.locator(selector);
+    await search.fill(term);
+    await expect(page.getByRole('option', { name: /@mai_photo/ })).toBeVisible();
+    await search.press('Enter');
+    await expect(page).toHaveURL(/\/explore\?q=mai_photo$/);
+    await expect(page.locator('.directory-card').getByText('@mai_photo')).toBeVisible();
+  });
+}
 
 test('header email search opens provider results from the style tab', async ({ page }) => {
   await page.route('**/v1/**', (route) => route.fulfill({ json: { data: [] } }));
@@ -263,7 +284,12 @@ test('notification links open the relevant booking tab and mark just that notice
     if (path.startsWith('/v1/bookings')) return route.fulfill({ status: 404, json: {} });
     const data =
       path === '/v1/me'
-        ? { id: userId, userName: 'menu_check', displayName: 'Menu Check', roles: ['client'] }
+        ? {
+            id: userId,
+            userName: 'menu_check',
+            displayName: 'Menu Check',
+            roles: ['client', 'photographer'],
+          }
         : path.endsWith('/summary')
           ? { items, unreadCount: items.filter((item) => !item.readAt).length }
           : path.endsWith('/pages')

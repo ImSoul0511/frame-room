@@ -1,5 +1,6 @@
 import type { Booking, BriefContent, CreativeProject, Provider, Service } from '@frameroom/shared';
 export interface Studio {
+  avatarPath?: string | null;
   id: string;
   userName?: string;
   name: string;
@@ -100,6 +101,7 @@ export interface Member {
   userId: string;
   displayName: string;
   userName: string;
+  avatarPath?: string | null;
   photographerId: string | null;
   role: 'manager' | 'photographer';
 }

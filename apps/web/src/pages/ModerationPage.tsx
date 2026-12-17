@@ -124,7 +124,7 @@ function ReportPanel({ id }: { id: string }) {
       </ul>
       {canManage && report.status === 'open' ? (
         <Form onSubmit={() => undefined}>
-          <Area label={t.workspaceUi.decisionReason} value={reason} onChange={setReason} />
+          <Area label={t.workspaceUi.decisionReason} value={reason} onChange={setReason} required />
           <div className="row wrap">
             <Action
               disabled={!reason.trim() || !target}
@@ -187,7 +187,7 @@ function ReviewPanel({ review }: { review: Review }) {
       </ul>
       {canManage && (
         <>
-          <Area label={t.workspaceUi.decisionReason} value={reason} onChange={setReason} />
+          <Area label={t.workspaceUi.decisionReason} value={reason} onChange={setReason} required />
           <div className="row wrap">
             <Action
               disabled={!reason.trim()}

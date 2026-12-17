@@ -19,6 +19,16 @@ are in `packages/shared/src/business.ts` and `locale.ts`.
 - Scheduling and actions carry the expected booking/project version. Conflict
   responses never silently overwrite the other participant's changes.
 
+## Account and workspace boundaries
+
+- Public signup and profile completion use only client onboarding. POST and PATCH `/v1/me` reject role fields. GET `/v1/me` returns the effective admin role alone for dedicated accounts. Both admin roles are excluded from authenticated business endpoints. Admin writes and account management require `system_admin`. POST `/v1/photographers/me` requires existing studio management authority.
+- Verified GET `/v1/me/username-availability?userName=...` checks personal names. Manager GET `/v1/studios/:id/username-availability?userName=...` checks the separate studio namespace. Both return `{ available: boolean }` inside the usual envelope. Only a successful save claims a name. Studio PATCH accepts the supported profile fields or a username change.
+- Optional `studioId` scopes GET `/v1/creative-projects`, its detail, `/v1/bookings/:id/workspace`, `/v1/team-conversations` and `/v1/project-conversations`. Project results may include `serviceStudioId` for the booking provider. A client's own booking does not confer studio access. The server checks workspace access before signing files.
+- GET `/v1/bookings?studioId=...&studioStatus=upcoming` returns permitted confirmed work still in progress or ahead, nearest first. The pending filter requires management of that studio. Both filters require a studio ID and apply before pagination. Completed booking value represents agreements, without payment tracking.
+- Manager GET `/v1/studios/:id/invitations` returns sent invitation ID, display name, username, avatar path, role, status and creation time. Team entries include nullable `avatarPath`. Managers retain the existing revoke operation.
+- GET `/v1/me/portfolio-bookings` includes `clientUserName`, `clientAvatarPath`, eligible `photoCount` and `requests` with delivery ID, latest status, requested and updated times for the participating photographer. Preview URLs come only from the authorized workspace. Approval, decline and copy remain separate per delivery.
+- DELETE `/v1/services/:id` deactivates and timestamps the package. New requests use active offerings under a shared lock. Pending and historical bookings retain their original snapshots and selected add-ons.
+
 ## Routes and boundaries
 
 | Group         | Implemented interface                                                                      |
@@ -229,6 +239,21 @@ The workspace includes pending cancellation, gallery quota, revision limit and
 feedback for authorized parties. Gallery, brief and delivery URLs are signed for
 five minutes. Message attachments use authenticated Storage reads with current
 membership and booking authorization.
+
+Studio creation and photographer profiles accept an omitted or null `contactEmail`.
+When supplied, the email must be valid and at most 254 characters long.
+
+In a studio workspace, GET /v1/bookings?studioId={id} filters readable bookings
+by studio before the 100-row limit and excludes the caller's own client bookings.
+Adding studioStatus=pending requires manager access to that studio and lists
+requests awaiting confirmation. Only managers can create studio packages, assign
+the team, confirm bookings or edit studio profile images.
+
+Only active photographers and current studio managers can create studios or receive
+studio invitations. The photographer role requires a photographer profile. Booking-only
+customers are excluded from member searches, invitation notifications and pending
+invitation lists. They cannot accept or decline prior invitations. A manager can still
+revoke a pending invitation. Public studio discovery and booking remain available.
 
 Studios have a unique `userName` in the studio namespace. The format matches
 account usernames. Creation accepts an optional handle and generates one when

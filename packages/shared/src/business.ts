@@ -341,6 +341,7 @@ export const projectSchema = projectInputSchema.extend({
   studioId: idSchema.nullish(),
   studioName: z.string().nullish(),
   serviceStudioName: z.string().nullish(),
+  serviceStudioId: idSchema.nullish(),
   bookingRole: z.enum(['client', 'photographer', 'manager']).nullish(),
   bookingStatus: bookingStatusSchema.nullish(),
   archived: z.boolean().optional(),

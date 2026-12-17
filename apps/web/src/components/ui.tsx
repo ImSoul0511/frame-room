@@ -143,6 +143,8 @@ export function Area({
 }
 export function Select({
   label,
+  searchPlaceholder,
+  emptySearchText,
   hideLabel = false,
   disabled = false,
   value,
@@ -152,6 +154,8 @@ export function Select({
   error,
 }: {
   label: string;
+  searchPlaceholder?: string;
+  emptySearchText?: string;
   hideLabel?: boolean;
   disabled?: boolean;
   value: string;
@@ -187,6 +191,9 @@ export function Select({
     <div className={`fr-selector-field${required ? ' fr-required-field' : ''}`}>
       <Selector
         ref={trigger}
+        hasSearch={Boolean(searchPlaceholder)}
+        searchPlaceholder={searchPlaceholder}
+        emptySearchText={emptySearchText}
         label={label}
         isLabelHidden={hideLabel}
         isDisabled={disabled}
@@ -326,7 +333,7 @@ export function GenreSelect({
 }) {
   const t = useStrings();
   return (
-    <Select label={t.portfolio.genre} value={value} onChange={onChange}>
+    <Select label={t.portfolio.genre} value={value} onChange={onChange} required={!allowAll}>
       {allowAll ? <option value="">{t.all}</option> : null}
       {genres.map((g) => (
         <option key={g} value={g}>
@@ -390,6 +397,7 @@ export function QueryState({
 }
 export function FilePicker({
   label,
+  required = false,
   icon,
   onFile,
   onFiles,
@@ -398,6 +406,7 @@ export function FilePicker({
   accept = 'image/jpeg,image/png,image/webp',
 }: {
   label: string;
+  required?: boolean;
   icon?: ReactNode;
   disabled?: boolean;
   multiple?: boolean;
@@ -415,6 +424,12 @@ export function FilePicker({
       <label htmlFor={id} title={icon ? label : undefined}>
         {icon}
         {icon ? <span className="sr-only">{label}</span> : label}
+        {required && (
+          <span className="required-marker" aria-hidden="true">
+            {' '}
+            *
+          </span>
+        )}
       </label>
       <input
         id={id}

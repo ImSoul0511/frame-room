@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import { UserAvatar } from '../../components/UserAvatar';
 import { RequestError } from '../../lib/api';
 import { useApi } from '../../lib/hooks';
@@ -13,6 +13,7 @@ export function ProjectProviderIdentity({
   name: string;
   type: 'photographer' | 'studio';
 }) {
+  const { studioId } = useParams();
   const plural = type === 'studio' ? 'studios' : 'photographers';
   const detail = useApi<ProviderDetail>(`/v1/${plural}/${id}`, true, undefined, 60_000);
   const userName = detail.data?.userName;
@@ -31,7 +32,12 @@ export function ProjectProviderIdentity({
     return <span className="project-identity">{identity}</span>;
   }
   return (
-    <Link className="project-identity" to={`/providers/${type}/${encodeURIComponent(identifier)}`}>
+    <Link
+      target={studioId ? '_blank' : undefined}
+      rel="noopener noreferrer"
+      className="project-identity"
+      to={`/providers/${type}/${encodeURIComponent(identifier)}`}
+    >
       {identity}
     </Link>
   );

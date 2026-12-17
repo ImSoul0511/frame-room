@@ -180,6 +180,7 @@ export const studioSchema = studioInputSchema.extend({
 });
 
 export const myStudioSchema = studioSchema.extend({
+  avatarPath: z.string().nullish(),
   role: studioMemberRoleSchema,
 });
 
@@ -190,6 +191,7 @@ export const studioTeamMemberSchema = z.object({
   joinedAt: z.string(),
   displayName: z.string(),
   userName: z.string(),
+  avatarPath: z.string().nullish(),
   photographerId: idSchema.nullable(),
 });
 

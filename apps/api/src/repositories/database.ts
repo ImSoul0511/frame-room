@@ -1,6 +1,8 @@
 import pg from 'pg';
 
-import { ApiError } from '../lib/errors.js';
+import { ApiError, requireCondition } from '../lib/errors.js';
+
+type AccountScope = 'business' | 'identity' | 'administration';
 
 function camelCase(key: string) {
   return key.replace(/_([a-z])/g, (_match, letter: string) => letter.toUpperCase());
@@ -32,7 +34,11 @@ export interface Database {
    * Runs the action in a transaction. The actor id is set as a transaction-local claim, so
    * it is discarded automatically when the pooled connection is released.
    */
-  run<T>(userId: string | null, action: (tx: Transaction) => Promise<T>): Promise<T>;
+  run<T>(
+    userId: string | null,
+    action: (tx: Transaction) => Promise<T>,
+    scope?: AccountScope,
+  ): Promise<T>;
   close(): Promise<void>;
 }
 
@@ -73,7 +79,11 @@ export class PgDatabase implements Database {
     return this.pool !== undefined;
   }
 
-  async run<T>(userId: string | null, action: (tx: Transaction) => Promise<T>): Promise<T> {
+  async run<T>(
+    userId: string | null,
+    action: (tx: Transaction) => Promise<T>,
+    scope: AccountScope = 'business',
+  ): Promise<T> {
     if (!this.pool) throw new ApiError(503, 'SERVICE_UNAVAILABLE', 'database_not_configured');
     const client = await this.pool.connect();
     try {
@@ -81,7 +91,16 @@ export class PgDatabase implements Database {
       await client.query("select set_config('request.jwt.claims', $1, true)", [
         JSON.stringify({ sub: userId, role: userId ? 'authenticated' : 'anon' }),
       ]);
-      const result = await action(new PgTransaction(client));
+      // The server connection bypasses RLS. Check the verified actor in the same
+      // transaction, including uploads and assistant calls outside the route helper.
+      const tx = new PgTransaction(client);
+      if (userId && scope !== 'identity') {
+        const admin = await tx.optional<{ role: string }>(
+          'select role from public.user_roles where user_id = auth.uid()',
+        );
+        requireCondition(scope === 'administration' ? Boolean(admin) : !admin);
+      }
+      const result = await action(tx);
       await client.query('commit');
       return result;
     } catch (error) {

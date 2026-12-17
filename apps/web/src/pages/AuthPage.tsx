@@ -1,58 +1,36 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import {
-  profileInputSchema,
-  photographerInputSchema,
-  type OwnPhotographer,
-} from '@frameroom/shared';
-import { supabase, post, api, isUnauthorized, RequestError } from '../lib/api';
+import { profileInputSchema, type Profile } from '@frameroom/shared';
+import { supabase, post, isUnauthorized, RequestError } from '../lib/api';
 import { useAuth } from '../lib/auth';
-import { useTask } from '../lib/hooks';
-import { Action, Area, Field, Feedback, Form } from '../components/ui';
-import { GenreChoices } from '../features/catalog/GenreChoices';
+import { useApi, useTask } from '../lib/hooks';
+import { Action, Field, Feedback, Form } from '../components/ui';
 import { Botanical } from '../components/Botanical';
 import { useStrings } from '../lib/i18n';
-import { accountDestination, safeReturnPath, authErrorReason } from '../lib/auth-navigation';
+import { signedInDestination, safeReturnPath, authErrorReason } from '../lib/auth-navigation';
 
-function RoleChoices({
-  value,
-  onChange,
-  disabled,
-  details = false,
-}: {
-  value: string;
-  onChange: (role: 'client' | 'photographer') => void;
-  disabled: boolean;
-  details?: boolean;
-}) {
+function useProfileValidation(displayName: string, userName: string) {
   const t = useStrings();
-  return (
-    <fieldset className="registration-role" disabled={disabled}>
-      <legend>{t.role}</legend>
-      <div className={details ? 'role-options' : 'role-options compact-roles'}>
-        {(['client', 'photographer'] as const).map((role) => (
-          <label key={role} className={value === role ? 'role-option selected' : 'role-option'}>
-            <input
-              type="radio"
-              name="registration-role"
-              value={role}
-              checked={value === role}
-              onChange={() => onChange(role)}
-            />
-            <strong>{t[role]}</strong>
-            {details && (
-              <span>
-                {role === 'client'
-                  ? t.discovery.clientDescription
-                  : t.discovery.photographerDescription}
-              </span>
-            )}
-          </label>
-        ))}
-      </div>
-    </fieldset>
-  );
+  const [attempted, setAttempted] = useState(false);
+  const parsed = profileInputSchema.safeParse({ displayName, userName });
+  const invalid = (field: 'displayName' | 'userName') =>
+    parsed.error?.issues.some((issue) => issue.path[0] === field);
+
+  return {
+    data: parsed.data,
+    displayNameError:
+      attempted && invalid('displayName') ? t.profileUi.displayNameInvalid : undefined,
+    usernameError: attempted && invalid('userName') ? t.profileUi.usernameInvalid : undefined,
+    reset: () => setAttempted(false),
+    validate(section: HTMLElement | null) {
+      setAttempted(true);
+      if (parsed.success) return true;
+      const field = invalid('displayName') ? 'name' : 'username';
+      section?.querySelector<HTMLInputElement>(`input[autocomplete="${field}"]`)?.focus();
+      return false;
+    },
+  };
 }
 
 export function AuthPage({
@@ -72,14 +50,14 @@ export function AuthPage({
   const [confirmation, setConfirmation] = useState('');
   const [name, setName] = useState('');
   const [username, setUsername] = useState('');
-  const [role, setRole] = useState('client');
-  const [genres, setGenres] = useState<OwnPhotographer['genres']>(['portrait']);
+  const profile = useProfileValidation(name, username);
+  const section = useRef<HTMLElement>(null);
   const [notice, setNotice] = useState<'' | 'checkEmail' | 'emailSent'>('');
   const auth = useAuth();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const requested = params.get('next');
-  const next = safeReturnPath(requested, accountDestination(auth.profile?.roles ?? []));
+  const next = signedInDestination(requested, auth.profile?.roles ?? []);
   const returnQuery = requested ? '?next=' + encodeURIComponent(safeReturnPath(requested)) : '';
   const onboarding = '/onboarding' + returnQuery;
   const redirectTo = location.origin + '/auth/callback' + returnQuery;
@@ -109,9 +87,7 @@ export function AuthPage({
         navigate(next, { replace: true });
       }
     } else if (mode === 'signup') {
-      const profile = profileInputSchema.safeParse({ displayName: name, userName: username });
-      if (!profile.success) throw new RequestError(400, 'invalid_input');
-      if (role === 'photographer' && !genres.length) throw new RequestError(400, 'invalid_input');
+      if (!profile.data) return;
       const { data, error } = await supabase.auth.signUp({
         email: email.trim(),
         password,
@@ -120,8 +96,6 @@ export function AuthPage({
           data: {
             display_name: profile.data.displayName,
             user_name: profile.data.userName,
-            registration_role: role,
-            ...(role === 'photographer' ? { registration_genres: genres } : {}),
           },
         },
       });
@@ -157,6 +131,7 @@ export function AuthPage({
     setNotice('emailSent');
   });
   const changeMode = (value: string) => {
+    profile.reset();
     setParams({
       ...(requested ? { next: safeReturnPath(requested) } : {}),
       mode: value,
@@ -222,7 +197,7 @@ export function AuthPage({
         <Botanical className="auth-flower" />
         <Link to="/explore">{t.nav.explore}</Link>
       </section>
-      <section className="auth-form">
+      <section className="auth-form" ref={section}>
         <div>
           <p className="eyebrow">FRAMEROOM</p>
           <h2>{title}</h2>
@@ -273,7 +248,10 @@ export function AuthPage({
           <>
             <Form
               onSubmit={() => {
-                if (!task.isPending) task.mutate();
+                if (task.isPending) return;
+                if (mode === 'signup' && !recovery && !profile.validate(section.current))
+                  return task.reset();
+                task.mutate();
               }}
             >
               {mode === 'signup' && !recovery ? (
@@ -283,6 +261,7 @@ export function AuthPage({
                     value={name}
                     onChange={setName}
                     autoComplete="name"
+                    error={profile.displayNameError}
                     required
                   />
                   <Field
@@ -290,11 +269,10 @@ export function AuthPage({
                     value={username}
                     onChange={setUsername}
                     autoComplete="username"
-                    description={t.discovery.usernameHint}
+                    description={profile.usernameError ? undefined : t.profileUi.usernameHint}
+                    error={profile.usernameError}
                     required
                   />
-                  <RoleChoices value={role} onChange={setRole} disabled={task.isPending} />
-                  {role === 'photographer' && <GenreChoices value={genres} onChange={setGenres} />}
                 </>
               ) : null}
               {!recovery ? (
@@ -325,11 +303,7 @@ export function AuthPage({
               <Action
                 type="submit"
                 pending={task.isPending}
-                disabled={
-                  !supabase ||
-                  (recovery && !auth.session) ||
-                  (mode === 'signup' && role === 'photographer' && !genres.length)
-                }
+                disabled={!supabase || (recovery && !auth.session)}
               >
                 {recovery
                   ? t.updatePassword
@@ -395,15 +369,21 @@ export function OnboardingPage() {
         replace
       />
     );
+  if (auth.profile)
+    return <Navigate to={signedInDestination(params.get('next'), auth.profile.roles)} replace />;
+  if (!auth.onboardingRequired)
+    return (
+      <section className="narrow-page">
+        <Feedback error={auth.profileError} />
+        <Action onClick={auth.retryProfile}>{t.retry}</Action>
+      </section>
+    );
   return <OnboardingForm key={auth.session.user.id} />;
 }
 
 function OnboardingForm() {
   const t = useStrings();
   const auth = useAuth();
-  const [params] = useSearchParams();
-  const next = params.get('next');
-  const navigate = useNavigate();
   const client = useQueryClient();
   const metadata = auth.session?.user.user_metadata;
   const [name, setName] = useState(
@@ -412,31 +392,41 @@ function OnboardingForm() {
   const [username, setUsername] = useState(
     auth.profile?.userName ?? String(metadata?.user_name ?? ''),
   );
-  const [role, setRole] = useState(
-    metadata?.registration_role === 'photographer' ? 'photographer' : 'client',
+  const profile = useProfileValidation(name, username);
+  const section = useRef<HTMLElement>(null);
+  const task = useTask(
+    async () => {
+      if (!profile.data) return;
+      const saved = await post<Profile>('/v1/me', profile.data);
+      client.setQueryData(['profile', saved.id], saved);
+    },
+    {
+      onError: (error) => {
+        if (error instanceof RequestError && error.reason === 'user_name_taken')
+          section.current
+            ?.querySelector<HTMLInputElement>('input[autocomplete="username"]')
+            ?.focus();
+      },
+    },
   );
-  const [genres, setGenres] = useState<OwnPhotographer['genres']>(() => {
-    const saved = photographerInputSchema.shape.genres.safeParse(metadata?.registration_genres);
-    return saved.success ? [...new Set(saved.data)] : ['portrait'];
-  });
-  const [bio, setBio] = useState('');
-  const task = useTask(async () => {
-    const parsed = profileInputSchema.safeParse({ displayName: name, userName: username });
-    if (!parsed.success) throw new RequestError(400, 'invalid_input');
-    const photographer =
-      role === 'photographer'
-        ? photographerInputSchema.parse({ displayName: name, bio, genres })
-        : null;
-    await post('/v1/me', parsed.data);
-    if (photographer) {
-      const existing = await api('/v1/photographers/me');
-      if (!existing) await post('/v1/photographers/me', photographer);
-    }
-    await client.invalidateQueries({ queryKey: ['profile'] });
-    navigate(safeReturnPath(next, accountDestination([...(auth.profile?.roles ?? []), role])), {
-      replace: true,
-    });
-  });
+  const candidate = profileInputSchema.shape.userName.safeParse(username).data;
+  const [checked, setChecked] = useState<string>();
+  useEffect(() => {
+    const timer = window.setTimeout(() => setChecked(candidate), 350);
+    return () => window.clearTimeout(timer);
+  }, [candidate]);
+  const checking = Boolean(candidate && candidate === checked);
+  const availability = useApi<{ available: boolean }>(
+    '/v1/me/username-availability?userName=' + (checked ?? ''),
+    checking,
+  );
+  const result =
+    checking && !availability.isFetching && !availability.isError
+      ? availability.data?.available
+      : undefined;
+  const taken =
+    (task.error instanceof RequestError && task.error.reason === 'user_name_taken') ||
+    result === false;
   if (auth.loading)
     return (
       <p className="loading" role="status">
@@ -445,46 +435,44 @@ function OnboardingForm() {
     );
   if (!auth.session) return <Navigate to="/auth" replace />;
   return (
-    <section className="onboarding-page narrow-page">
+    <section className="onboarding-page narrow-page" ref={section}>
       <p className="eyebrow">FRAMEROOM</p>
       <h1>{t.onboarding}</h1>
-      <p className="auth-description">{t.discovery.onboardingDescription}</p>
+      <p className="auth-description">{t.adminAuth.profileHint}</p>
       <Form
         onSubmit={() => {
-          if (!task.isPending) task.mutate();
+          if (task.isPending || taken) return;
+          if (!profile.validate(section.current)) return task.reset();
+          task.mutate();
         }}
       >
-        <RoleChoices
-          value={role}
-          onChange={setRole}
-          details
-          disabled={
-            metadata?.registration_role === 'client' ||
-            metadata?.registration_role === 'photographer' ||
-            task.isPending
-          }
+        <Field
+          label={t.displayName}
+          value={name}
+          onChange={setName}
+          autoComplete="name"
+          error={profile.displayNameError}
+          required
         />
-        <Field label={t.displayName} value={name} onChange={setName} autoComplete="name" required />
         <Field
           label={t.userName}
           value={username}
-          onChange={setUsername}
+          onChange={(value) => {
+            setUsername(value);
+            if (taken) task.reset();
+          }}
           autoComplete="username"
-          description={t.discovery.usernameHint}
+          description={profile.usernameError || taken ? undefined : t.profileUi.usernameHint}
+          error={taken ? t.errors.user_name_taken : profile.usernameError}
           required
         />
-        {role === 'photographer' ? (
-          <>
-            <GenreChoices value={genres} onChange={setGenres} />
-            <Area label={t.bio} value={bio} onChange={setBio} />
-          </>
-        ) : null}
-        <Feedback error={task.error} />
-        <Action
-          type="submit"
-          pending={task.isPending}
-          disabled={role === 'photographer' && !genres.length}
-        >
+        <div role="status">
+          {!taken && candidate && (!checking || availability.isFetching) ? t.pending : null}
+          {!taken && result && t.adminAuth.available}
+          {checking && availability.isError && <Feedback error={availability.error} />}
+        </div>
+        <Feedback error={taken ? null : task.error} />
+        <Action type="submit" disabled={taken} pending={task.isPending}>
           {t.continue}
         </Action>
       </Form>

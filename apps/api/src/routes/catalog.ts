@@ -273,7 +273,6 @@ export const catalogModule: ApiModule = {
       body: studioInputSchema.extend({
         city: z.string().trim().min(1).max(100),
         address: z.string().trim().min(1).max(200),
-        contactEmail: z.string().trim().email().max(254),
       }),
       response: studioSchema,
       errors: [403, 409],
@@ -297,6 +296,21 @@ export const catalogModule: ApiModule = {
       handler: ({ actor, params, body, transaction }) =>
         transaction(async (tx) =>
           validateResponse(studioSchema, await catalog.updateStudio(tx, actor.id, params.id, body)),
+        ),
+    });
+
+    defineRoute(app, deps, {
+      method: 'GET',
+      url: '/v1/studios/:id/username-availability',
+      summary:
+        'Check the studio username namespace without reserving a handle (current manager only).',
+      access: 'verified',
+      params: idParamsSchema,
+      query: z.object({ userName: studioInputSchema.shape.userName.unwrap() }),
+      response: z.object({ available: z.boolean() }),
+      handler: ({ actor, params, query, transaction }) =>
+        transaction((tx) =>
+          catalog.studioHandleAvailability(tx, actor.id, params.id, query.userName),
         ),
     });
 
@@ -340,7 +354,12 @@ export const catalogModule: ApiModule = {
         transaction((tx) => catalog.getStudioTeam(tx, actor.id, params.id)),
     });
     const invitationCandidates = z.array(
-      z.object({ id: idSchema, displayName: z.string(), userName: z.string() }),
+      z.object({
+        id: idSchema,
+        displayName: z.string(),
+        userName: z.string(),
+        avatarPath: z.string().nullish(),
+      }),
     );
     defineRoute(app, deps, {
       method: 'GET',
@@ -410,8 +429,10 @@ export const catalogModule: ApiModule = {
           await catalog.requireStudioManager(tx, params.id, actor.id);
           return tx.rows(
             `select b.id,b.service_name,b.scheduled_start from bookings b
-           join photographers p on p.id=b.assigned_photographer_id
-           where b.studio_id=$1 and p.user_id=$2 and b.status not in ('rejected','cancelled','completed')
+           join photographers p on p.user_id=$2
+           where b.studio_id=$1 and b.status not in ('rejected','cancelled','completed')
+             and (p.id=b.assigned_photographer_id or exists (
+               select 1 from booking_team t where t.booking_id=b.id and t.photographer_id=p.id))
            order by b.scheduled_start,b.id`,
             [params.id, params.userId],
           );
@@ -724,6 +745,25 @@ export const catalogModule: ApiModule = {
       response: z.array(myInvitationSchema),
       handler: ({ actor, transaction }) =>
         transaction((tx) => catalog.listMyInvitations(tx, actor.id)),
+    });
+
+    defineRoute(app, deps, {
+      method: 'GET',
+      url: '/v1/studios/:id/invitations',
+      summary: 'List invitations sent by this studio (current manager only).',
+      access: 'verified',
+      params: idParamsSchema,
+      response: z.array(
+        studioInvitationSchema
+          .pick({ id: true, role: true, status: true, createdAt: true })
+          .extend({
+            displayName: z.string(),
+            userName: z.string(),
+            avatarPath: z.string().nullable(),
+          }),
+      ),
+      handler: ({ actor, params, transaction }) =>
+        transaction((tx) => catalog.getStudioInvitations(tx, actor.id, params.id)),
     });
 
     defineRoute(app, deps, {

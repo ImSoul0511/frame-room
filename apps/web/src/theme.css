@@ -201,7 +201,6 @@
     .account-portrait,
     .account-overview .profile-main,
     .account-quick-links a,
-    .role-option,
     .calendar-panel,
     .people-search-card,
     .auth-story,
@@ -227,14 +226,13 @@
   border-color: var(--fr-line);
 }
 
-:root[data-theme='dark'] :is(.user-avatar, .studio-monogram, .role-option.selected) {
+:root[data-theme='dark'] :is(.user-avatar, .studio-monogram) {
   background: var(--fr-lavender);
   color: var(--fr-ink);
   border-color: var(--fr-accent);
 }
 
-:root[data-theme='dark']
-  :is(.role-option span, .settings-avatar-card-username, .portfolio-summary > span:last-child) {
+:root[data-theme='dark'] :is(.settings-avatar-card-username, .portfolio-summary > span:last-child) {
   color: var(--fr-muted);
 }
 

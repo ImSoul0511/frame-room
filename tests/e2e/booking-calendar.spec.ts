@@ -335,7 +335,7 @@ test('the studio overview shows its own monthly calendar and creates blocks in V
   ]);
   await expect(calendar.getByRole('link', { name: /Chụp qua nửa đêm/ })).toHaveAttribute(
     'href',
-    '/bookings/overnight',
+    `/studio/${studioId}/bookings/overnight`,
   );
 
   await calendar.getByRole('button', { name: 'Block time' }).click();
@@ -364,6 +364,22 @@ test('a studio photographer sees studio information and their assignments in pla
   page,
 }) => {
   await prepare(page, undefined, 'en', 'photographer');
+  const calendar = page.locator('.calendar-panel');
+  await expect(calendar.getByText('Your assigned shoots')).toBeVisible();
+  await expect(calendar.locator('.is-occupied')).toHaveCount(2);
+  await calendar.locator('.calendar-day').nth(6).click();
+  await expect(calendar.getByRole('link', { name: /Chụp qua nửa đêm/ })).toHaveAttribute(
+    'href',
+    `/studio/${studioId}/bookings/overnight`,
+  );
+  await expect(calendar.getByRole('button', { name: 'Block time' })).toHaveCount(0);
+  await expect(calendar.getByRole('link', { name: 'Propose a different shoot time' })).toHaveCount(
+    0,
+  );
+  await expect(page.locator('.stats-grid')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Leave studio' })).toHaveCount(0);
+  await page.locator('.studio-rail').getByRole('button', { name: 'Settings' }).click();
+  await expect(page.getByLabel(/^Studio name/)).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Studio information' })).toBeVisible();
   await expect(page.getByText('Portrait studio', { exact: true })).toBeVisible();
   await expect(page.getByText('18 Studio Lane, Hanoi')).toBeVisible();
@@ -371,24 +387,12 @@ test('a studio photographer sees studio information and their assignments in pla
     'href',
     'mailto:studio@example.test',
   );
-  await expect(page.getByRole('link', { name: 'View profile', exact: true })).toHaveAttribute(
+  await expect(page.getByRole('link', { name: /Preview public profile/ })).toHaveAttribute(
     'href',
     `/providers/studio/${studioId}`,
-  );
-  const calendar = page.locator('.calendar-panel');
-  await expect(calendar.getByText('Your assigned shoots')).toBeVisible();
-  await expect(calendar.locator('.is-occupied')).toHaveCount(2);
-  await calendar.locator('.calendar-day').nth(6).click();
-  await expect(calendar.getByRole('link', { name: /Chụp qua nửa đêm/ })).toHaveAttribute(
-    'href',
-    '/bookings/overnight',
-  );
-  await expect(calendar.getByRole('button', { name: 'Block time' })).toHaveCount(0);
-  await expect(calendar.getByRole('link', { name: 'Propose a different shoot time' })).toHaveCount(
-    0,
   );
   await page.getByRole('button', { name: 'Leave studio' }).click();
   await expect(page.getByRole('dialog', { name: 'Leave studio' })).toBeVisible();
   await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
-  await expect(calendar).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Leave studio' })).toBeVisible();
 });

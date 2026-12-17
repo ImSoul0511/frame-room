@@ -91,7 +91,11 @@ describe('GET /v1/me/notifications/summary', () => {
     });
     expect(response.json().data).toEqual(summary);
     expect(one).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('limit 5'), [actor]);
-    expect(one.mock.calls[0][0]).toContain('recipient_id=$1 and read_at is null');
+    const sql = one.mock.calls[0][0] as string;
+    expect(sql).toMatch(/recipient_id=\$1[\s\S]*?and read_at is null/);
+    expect(sql.match(/event not in \('newInvitation','invitationUpdated'\)/g)).toHaveLength(2);
+    expect(sql).toContain("sm.role='manager'");
+    expect(sql).toContain('ph.user_id=$1');
   });
 });
 

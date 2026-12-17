@@ -6,13 +6,17 @@ export function projectUpdate(m: Mutation): CacheUpdate | null {
   if (project)
     return (query, data, result) => {
       const id = project[1];
-      if (!id && query === '/v1/creative-projects')
+      const list = query.split('?')[0] === '/v1/creative-projects';
+      const current =
+        query === '/v1/creative-projects' ||
+        (m.body.studioId && query === `/v1/creative-projects?studioId=${m.body.studioId}`);
+      if (!id && current)
         return upsert(
           data,
           created(
             m,
             {
-              ownerId: m.userId,
+              ownerId: m.body.studioId ? null : m.userId,
               bookingId: null,
               brief: null,
               selectedArtifactIds: [],
@@ -24,8 +28,7 @@ export function projectUpdate(m: Mutation): CacheUpdate | null {
           m.id,
         );
       const changes = { ...m.body, ...entity(result) };
-      if (query === '/v1/creative-projects' && id)
-        return replaceItem(data, id, changes, m.method === 'DELETE');
+      if (list && id) return replaceItem(data, id, changes, m.method === 'DELETE');
       if (query === `/v1/creative-projects/${id}` && m.method !== 'DELETE')
         return { ...entity(data), ...changes };
       if (entity(entity(data).project).id === id && id && m.method !== 'DELETE')

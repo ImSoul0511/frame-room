@@ -1,5 +1,6 @@
-import { lazy } from 'react';
+import { lazy, Suspense } from 'react';
 import { adminRoles } from '@frameroom/shared';
+import { hasAdminAccess, signedInDestination, studioRoles } from './lib/auth-navigation';
 import { AdminLayout } from './components/AdminLayout';
 import './optimistic.css';
 import { QueryClientProvider } from '@tanstack/react-query';
@@ -11,7 +12,7 @@ import vietnameseCatalog from '@astryxdesign/core/locales/vi-VN.generated.js';
 import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useLanguage, useStrings } from './lib/i18n';
 import { useTheme } from './lib/theme-store';
-import { AuthProvider, RequireAuth } from './lib/auth';
+import { AuthProvider, RequireAuth, useAuth } from './lib/auth';
 import { AppLayout } from './components/AppLayout';
 import { ProfileLayout } from './components/ProfileLayout';
 
@@ -115,6 +116,29 @@ const AdminAccountsPage = lazy(() =>
 const BookingCompletionsPage = lazy(() =>
   import('./pages/BookingCompletionsPage').then((m) => ({ default: m.BookingCompletionsPage })),
 );
+function UserWorkspace() {
+  const { loading, profileLoading, profile, profileError } = useAuth();
+  const { pathname, search } = useLocation();
+  const t = useStrings();
+  const params = new URLSearchParams(search);
+  if (loading || profileLoading)
+    return (
+      <p className="loading" role="status">
+        {t.pending}
+      </p>
+    );
+  if (!profile || !hasAdminAccess(profile.roles)) return <AppLayout />;
+  const path = pathname.toLowerCase().replace(/\/+$/, '');
+  if (path === '/reset-password' || (path === '/auth' && params.has('reauth') && profileError))
+    return (
+      <Suspense fallback={<p role="status">{t.pending}</p>}>
+        <AuthPage recovery={path === '/reset-password'} />
+      </Suspense>
+    );
+  const next = path === '/auth' || path === '/auth/callback' ? params.get('next') : null;
+  return <Navigate replace to={signedInDestination(next, profile.roles)} />;
+}
+
 export function App() {
   const t = useStrings();
   const { language } = useLanguage();
@@ -129,7 +153,26 @@ export function App() {
           <BrowserRouter>
             <AuthProvider>
               <Routes>
-                <Route element={<AppLayout />}>
+                <Route
+                  path="/admin"
+                  element={
+                    <RequireAuth roles={adminRoles}>
+                      <AdminLayout />
+                    </RequireAuth>
+                  }
+                >
+                  <Route index element={<ModerationPage />} />
+                  <Route path="booking-completions" element={<BookingCompletionsPage />} />
+                  <Route
+                    path="accounts"
+                    element={
+                      <RequireAuth roles={['system_admin']}>
+                        <AdminAccountsPage />
+                      </RequireAuth>
+                    }
+                  />
+                </Route>
+                <Route element={<UserWorkspace />}>
                   <Route path="/" element={<RedirectWithQuery to="/home" />} />
                   <Route path="/home" element={<ExplorePage />} />
                   <Route path="/explore" element={<ExploreRoute />} />
@@ -228,7 +271,19 @@ export function App() {
                       }
                     />
                     <Route path="/studio" element={<StudioPage />} />
-                    <Route path="/studio/:id" element={<StudioDetailPage />} />
+                    <Route
+                      path="/studio/:studioId"
+                      element={
+                        <RequireAuth roles={studioRoles}>
+                          <StudioDetailPage />
+                        </RequireAuth>
+                      }
+                    >
+                      <Route path="projects/:id" element={<ProjectPage />} />
+                      <Route path="bookings/:id" element={<BookingPage />} />
+                      <Route path="portfolio/new" element={<PortfolioCreatePage />} />
+                      <Route path="portfolio/:id" element={<PortfolioDetailPage />} />
+                    </Route>
                     <Route
                       path="/portfolio"
                       element={
@@ -253,25 +308,6 @@ export function App() {
                         </RequireAuth>
                       }
                     />
-                    <Route
-                      path="/admin"
-                      element={
-                        <RequireAuth roles={adminRoles}>
-                          <AdminLayout />
-                        </RequireAuth>
-                      }
-                    >
-                      <Route index element={<ModerationPage />} />
-                      <Route path="booking-completions" element={<BookingCompletionsPage />} />
-                      <Route
-                        path="accounts"
-                        element={
-                          <RequireAuth roles={['system_admin']}>
-                            <AdminAccountsPage />
-                          </RequireAuth>
-                        }
-                      />
-                    </Route>
                   </Route>
                   <Route path="/bookings/live" element={<Navigate to="/bookings" replace />} />
                   <Route path="/health" element={<HomePage />} />

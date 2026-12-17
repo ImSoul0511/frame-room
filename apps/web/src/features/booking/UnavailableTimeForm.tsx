@@ -79,6 +79,7 @@ export function UnavailableTimeForm({
             <QueryState query={studios} />
             <Select
               label={t.nav.studio}
+              required={!personal}
               value={studioId}
               onChange={(id) => {
                 setStudio(id);

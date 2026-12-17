@@ -7,7 +7,7 @@ import { useAuth } from '../lib/auth';
 import { post } from '../lib/api';
 import { Feedback, QueryState } from '../components/ui';
 import { ProviderProfile } from '../features/profiles/ProviderProfile';
-import { StudioProfilePhoto } from '../features/profiles/StudioProfilePhoto';
+import { PersonalServices } from '../features/catalog/PersonalServices';
 import { useLanguage, useStrings } from '../lib/i18n';
 import { openDirectChat } from '../features/messaging/inbox-data';
 import { Availability, type AvailableSlot } from '../features/booking/Availability';
@@ -176,11 +176,6 @@ export function ProviderPage() {
   };
   if (!validType) return <p>{t.notFound}</p>;
   if (!detail.data) return <QueryState query={detail} />;
-  const studioName = detail.data.provider.displayName;
-  const studioPhoto = (kind: 'avatar' | 'cover', storagePath?: string | null) =>
-    type === 'studio' && own ? (
-      <StudioProfilePhoto studioId={id} name={studioName} kind={kind} storagePath={storagePath} />
-    ) : undefined;
   return (
     <>
       <Feedback error={contactTask.error} />
@@ -188,8 +183,7 @@ export function ProviderPage() {
         key={id}
         detail={detail.data}
         canRequest={!own}
-        avatar={studioPhoto('avatar', detail.data.avatarPath)}
-        coverAction={studioPhoto('cover', detail.data.coverPath)}
+        serviceManager={own && type === 'photographer' ? <PersonalServices /> : undefined}
         onContact={() => ask()}
         onBook={book}
         availability={
@@ -198,6 +192,7 @@ export function ProviderPage() {
               type={type}
               id={id}
               studioGenres={detail.data.provider.genres}
+              pending={contactTask.isPending}
               onAsk={own ? undefined : ask}
             />
           )

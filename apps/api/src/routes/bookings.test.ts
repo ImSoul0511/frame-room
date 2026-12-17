@@ -162,6 +162,42 @@ describe('booking routes (105a)', () => {
     await app.close();
   });
 
+  it('filters upcoming provider work before the limit with nearest shoots first', async () => {
+    const { app, tx } = createTestApp();
+    const headers = { authorization: 'Bearer provider-token' };
+    const url = '/v1/bookings?studioStatus=upcoming';
+    expect((await app.inject({ url, headers })).statusCode).toBe(400);
+    tx.rows.mockResolvedValueOnce([]);
+    expect(
+      (await app.inject({ url: url + '&studioId=cccccccc-cccc-4ccc-8ccc-cccccccccccc', headers }))
+        .statusCode,
+    ).toBe(200);
+    const sql = tx.rows.mock.calls[0][0];
+    expect(sql).toContain('private.can_read_booking');
+    expect(sql).toContain("b.status='confirmed' and b.scheduled_end>now()");
+    expect(sql).toContain('order by b.scheduled_start asc');
+    await app.close();
+  });
+
+  it('checks the manager of the requested studio before listing pending bookings', async () => {
+    const { app, tx } = createTestApp();
+    const studioId = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+    const url = `/v1/bookings?studioId=${studioId}&studioStatus=pending`;
+    const headers = { authorization: 'Bearer provider-token' };
+    vi.mocked(access.manager).mockRejectedValueOnce(new ApiError(403, 'FORBIDDEN', 'forbidden'));
+    expect((await app.inject({ url, headers })).statusCode).toBe(403);
+    expect(tx.rows).not.toHaveBeenCalled();
+    tx.rows.mockResolvedValueOnce([]);
+    expect((await app.inject({ url, headers })).statusCode).toBe(200);
+    expect(access.manager).toHaveBeenCalledWith(tx, studioId);
+    expect(tx.rows).toHaveBeenCalledWith(expect.stringContaining('b.studio_id=$1'), [
+      studioId,
+      USERS['provider-token'].id,
+      true,
+    ]);
+    await app.close();
+  });
+
   it('includes client display names without narrowing the authorized booking list', async () => {
     const { app, tx } = createTestApp();
     const listed = { ...SAMPLE_BOOKING, clientName: 'Schedule Client' };
@@ -1124,6 +1160,37 @@ describe('booking workspace (105d)', () => {
       agreedBriefVersion: 1,
     } as unknown as Booking);
   });
+
+  it.each([
+    ['client-token', PROJECT_ID, 404],
+    ['provider-token', SERVICE_ID, 404],
+    ['provider-token', PROJECT_ID, 200],
+  ] as const)(
+    'checks scoped studio access for %s requesting %s',
+    async (token, requested, expected) => {
+      const { app, tx } = createTestApp();
+      vi.mocked(access.booking).mockResolvedValue({
+        ...SAMPLE_BOOKING,
+        status: 'proofing',
+        studioId: PROJECT_ID,
+        photographerId: null,
+      });
+      tx.one
+        .mockResolvedValueOnce(SAMPLE_PROJECT)
+        .mockResolvedValueOnce({ value: token === 'provider-token' })
+        .mockResolvedValueOnce({ value: false })
+        .mockResolvedValueOnce({ name: 'Studio' });
+      tx.optional.mockResolvedValue(null);
+      tx.rows.mockResolvedValue([]);
+      const response = await app.inject({
+        url: `/v1/bookings/${BOOKING_ID}/workspace?studioId=${requested}`,
+        headers: { authorization: 'Bearer ' + token },
+      });
+      expect(response.statusCode).toBe(expected);
+      if (expected !== 200) expect(response.json().data).toBeUndefined();
+      await app.close();
+    },
+  );
 
   it('returns the full workspace with signed delivery URLs for providers', async () => {
     const { app, tx } = createTestApp();

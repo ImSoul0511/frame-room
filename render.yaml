@@ -3,7 +3,7 @@ services:
     name: frame-room
     runtime: node
     plan: free
-    branch: deploy
+    branch: main
     autoDeployTrigger: commit
     buildCommand: >-
       HUSKY=0 npx --yes pnpm@9.15.0 install --frozen-lockfile --prod=false
@@ -14,7 +14,7 @@ services:
       - key: HOST
         value: 0.0.0.0
       - key: WEB_ORIGIN
-        sync: false
+        value: https://frame-room-1.onrender.com
       - key: DATABASE_URL
         sync: false
       - key: SUPABASE_URL
@@ -22,4 +22,28 @@ services:
       - key: SUPABASE_ANON_KEY
         sync: false
       - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+
+  # Adopt the existing Dashboard static site to preserve its onrender.com URL.
+  - type: web
+    name: frame-room-1
+    runtime: static
+    branch: main
+    autoDeployTrigger: commit
+    buildCommand: >-
+      HUSKY=0 npx --yes pnpm@9.15.0 install --frozen-lockfile --prod=false
+      && npx --yes pnpm@9.15.0 run build:web:hosted
+    staticPublishPath: ./apps/web/dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: SKIP_INSTALL_DEPS
+        value: 'true'
+      - key: VITE_API_URL
+        value: https://frame-room-lf2g.onrender.com
+      - key: VITE_SUPABASE_URL
+        sync: false
+      - key: VITE_SUPABASE_ANON_KEY
         sync: false

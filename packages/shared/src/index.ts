@@ -35,7 +35,7 @@ export type AdminAccount = {
 };
 export const roleSchema = z.enum(['client', 'photographer', 'studio_manager', ...adminRoles]);
 export type Role = z.infer<typeof roleSchema>;
-export const registrationRoleSchema = z.enum(['client', 'photographer']);
+export const registrationRoleSchema = z.literal('client');
 export type RegistrationRole = z.infer<typeof registrationRoleSchema>;
 export const healthResponseSchema = z.object({ ok: z.literal(true), service: z.string() });
 export type HealthResponse = z.infer<typeof healthResponseSchema>;

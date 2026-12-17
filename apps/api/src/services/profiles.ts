@@ -1,7 +1,7 @@
 import type { Profile, photographerInputSchema, profileInputSchema } from '@frameroom/shared';
 import type { z } from 'zod';
 
-import { ApiError } from '../lib/errors.js';
+import { ApiError, requireCondition } from '../lib/errors.js';
 import type { Transaction } from '../repositories/database.js';
 import * as profiles from '../repositories/profiles.js';
 import type { OwnPhotographer } from '../schemas/own-photographer.js';
@@ -67,7 +67,8 @@ export async function createOwnPhotographer(
   userId: string,
   input: PhotographerInput,
 ): Promise<OwnPhotographer> {
-  await getOwnProfile(tx, userId);
+  const account = await getOwnProfile(tx, userId);
+  requireCondition(account.roles.includes('studio_manager'));
   // A second row for the same user violates the unique user_id and maps to 409.
   return profiles.insertPhotographer(tx, userId, input);
 }

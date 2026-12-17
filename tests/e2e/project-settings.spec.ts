@@ -69,8 +69,33 @@ async function prepare(page: Page, actorId = ownerId) {
   return requests;
 }
 
+test('client keeps personal navigation without studio tools or a profile switch', async ({
+  page,
+}) => {
+  const requests = await prepare(page);
+  await expect(page.locator('.avatar-trigger')).toBeVisible();
+  await expect(
+    page.locator('.switch-trigger, a[href="/studio"], a[href="/portfolio"]'),
+  ).toHaveCount(0);
+  await expect(page.locator('.photographer-account-nav a[href="/bookings"]')).toBeVisible();
+  await page.goto('/studio');
+  await expect(page).toHaveURL('/profile');
+  await page.goto('/studio#studio-invitations');
+  await expect(page).toHaveURL('/profile');
+  expect(requests).not.toContain('GET /v1/me/invitations');
+  await page.goto('/studio/' + projectId);
+  await expect(page.locator('main [role="alert"]')).toBeVisible();
+  await expect(page.locator('.studio-rail, .switch-trigger')).toHaveCount(0);
+  expect(requests).not.toContain('GET /v1/me/studios');
+});
+
 test('studio initials and the two-line footer stay readable in dark mode', async ({ page }) => {
   await prepare(page);
+  await page.route('**/v1/me', (route) =>
+    route.fulfill({
+      json: { data: { id: ownerId, displayName: 'Minh', roles: ['client', 'studio_manager'] } },
+    }),
+  );
   await page.addInitScript(() => localStorage.setItem('frameroom.theme', 'dark'));
   await page.route('**/v1/me/studios', (route) =>
     route.fulfill({
@@ -115,7 +140,7 @@ test('existing projects show details and manage members without the creative for
   await expect(page.getByRole('button', { name: 'Gỡ thành viên', exact: true })).toHaveCount(0);
 
   const account = page.getByRole('combobox', {
-    name: 'Tên, tên tài khoản hoặc email',
+    name: 'Tên, tên tài khoản hoặc email *',
     exact: true,
   });
   await account.fill('@Li');
@@ -153,7 +178,7 @@ test('project owners can add a member by email', async ({ page }) => {
   await prepare(page);
   await page.getByRole('tab', { name: 'Cài đặt dự án', exact: true }).click();
   const account = page.getByRole('combobox', {
-    name: 'Tên, tên tài khoản hoặc email',
+    name: 'Tên, tên tài khoản hoặc email *',
     exact: true,
   });
   await account.fill(' Linh@Example.Test ');
@@ -171,7 +196,10 @@ test('project owners can add a member by email', async ({ page }) => {
 test('a search without eligible suggestions keeps member access intact', async ({ page }) => {
   await prepare(page);
   await page.getByRole('tab', { name: 'Cài đặt dự án', exact: true }).click();
-  const input = page.getByRole('combobox', { name: 'Tên, tên tài khoản hoặc email', exact: true });
+  const input = page.getByRole('combobox', {
+    name: 'Tên, tên tài khoản hoặc email *',
+    exact: true,
+  });
   await input.fill('missing');
   await expect(page.getByText('Không tìm thấy tài khoản có thể thêm.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Thêm thành viên', exact: true })).toBeDisabled();
@@ -204,6 +232,81 @@ test('members can view existing project information without management controls'
   await chat.focus();
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(`/messages?conversation=${groupId}`);
+});
+
+test('studio project links keep group chat, booking, archive and restore in the active studio', async ({
+  page,
+}) => {
+  await mockSession(page, ownerId);
+  const studioId = '55555555-5555-4555-8555-555555555555';
+  const base = '/studio/' + studioId;
+  const bookingId = '66666666-6666-4666-8666-666666666666';
+  let archived = false;
+  await page.route('**/v1/**', (route) => {
+    const req = route.request();
+    const path = new URL(req.url()).pathname;
+    let data: unknown = [];
+    if (path === '/v1/me')
+      data = { id: ownerId, displayName: 'Minh', roles: ['client', 'studio_manager'] };
+    if (path === '/v1/me/studios') data = [{ id: studioId, name: 'Amber', role: 'manager' }];
+    if (path === projectPath)
+      data = {
+        id: projectId,
+        studioId,
+        ownerId,
+        groupId,
+        title: 'Portrait',
+        bookingStatus: 'completed',
+        archived,
+        referencePaths: [],
+        selectedArtifactIds: [],
+      };
+    if (path === projectPath + '/archive') {
+      archived = req.postDataJSON().archived;
+      data = { archived };
+    }
+    if (path === '/v1/team-conversations')
+      data = [
+        {
+          id: groupId,
+          kind: 'project_group',
+          projectStudioId: studioId,
+          projectId,
+          title: 'Portrait group',
+          providerName: 'Portrait group',
+        },
+      ];
+    if (path.endsWith('/messages'))
+      data = {
+        items: [
+          {
+            id: 'notice',
+            type: 'system',
+            text: 'booking_requested',
+            bookingId,
+            createdAt: '2026-11-12T01:00:00Z',
+          },
+        ],
+        before: null,
+      };
+    return route.fulfill({ json: { data } });
+  });
+  const project = base + '/projects/' + projectId;
+  await page.goto(project);
+  await page.locator('.project-group-link').click();
+  await expect(page).toHaveURL(base + '?tab=messages&conversation=' + groupId);
+  await expect(page.locator('.messenger-thread-heading')).toContainText('Portrait group');
+  await expect(page.locator('.studio-body a[href$="/bookings/' + bookingId + '"]')).toHaveAttribute(
+    'href',
+    base + '/bookings/' + bookingId,
+  );
+  for (const expected of [true, false]) {
+    await page.goto(project + '?tab=settings');
+    await page.locator('[role=tabpanel] section.panel').last().getByRole('button').last().click();
+    await expect(page).toHaveURL(base + '?tab=projects' + (expected ? '&archived=true' : ''));
+    expect(archived).toBe(expected);
+    await expect(page.locator('.studio-identity')).toContainText('Amber');
+  }
 });
 
 test('booking agreement edits reuse the existing project title and concept', async ({ page }) => {

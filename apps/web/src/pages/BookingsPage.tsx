@@ -52,35 +52,58 @@ import { ProjectOverview } from '../features/projects/ProjectOverview';
 import { ProjectAgreementFacts } from '../features/projects/ProjectAgreementFacts';
 import '../features/booking/booking-detail.css';
 
-export function BookingsPage() {
+export function BookingsPage({
+  studio,
+  requests = false,
+}: {
+  studio?: import('../lib/types').Studio;
+  requests?: boolean;
+}) {
   const t = useStrings();
   const { session } = useAuth();
-  const list = useApi<Booking[]>('/v1/bookings', true, 30000);
+  const path = studio
+    ? `/v1/bookings?studioId=${studio.id}${requests ? '&studioStatus=pending' : ''}`
+    : '/v1/bookings';
+  const list = useApi<Booking[]>(path, true, 30000);
   const [status, setStatus] = useState('');
-  const records = list.data ?? [];
-  const bookings = status
-    ? records.filter((b) => b.status === status).sort(compareShootTimes)
-    : listedBookings(records);
+  const prefix = studio ? `/studio/${studio.id}` : '';
+  const records = (list.data ?? []).filter(
+    (item) => !studio || (item.studioId === studio.id && item.clientId !== session?.user.id),
+  );
+  const bookings = requests
+    ? records.filter((b) => b.status === 'pending').sort(compareShootTimes)
+    : status
+      ? records.filter((b) => b.status === status).sort(compareShootTimes)
+      : listedBookings(records);
   return (
     <>
-      <PageHeading title={t.workspaceUi.bookings} subtitle={t.design.calendarDescription} />
-      {list.isSuccess ? <BookingCalendar bookings={bookings} /> : null}
-      <div className="booking-status-filter">
-        <Select label={t.site.bookingStatus} value={status} onChange={setStatus}>
-          <option value="">{t.site.activeBookings}</option>
-          {bookingStatusSchema.options.map((value) => (
-            <option value={value} key={value}>
-              {t.statuses[value]}
-            </option>
-          ))}
-        </Select>
-      </div>
-      <QueryState query={list} empty={bookings.length === 0} emptyMessage={t.booking.empty} />
+      <PageHeading
+        title={requests ? t.studio.requests : t.workspaceUi.bookings}
+        subtitle={requests ? undefined : t.design.calendarDescription}
+      />
+      {!studio && list.isSuccess ? <BookingCalendar bookings={bookings} /> : null}
+      {!requests && (
+        <div className="booking-status-filter">
+          <Select label={t.site.bookingStatus} value={status} onChange={setStatus}>
+            <option value="">{t.site.activeBookings}</option>
+            {bookingStatusSchema.options.map((value) => (
+              <option value={value} key={value}>
+                {t.statuses[value]}
+              </option>
+            ))}
+          </Select>
+        </div>
+      )}
+      <QueryState
+        query={list}
+        empty={bookings.length === 0}
+        emptyMessage={requests ? t.studio.noRequests : t.booking.empty}
+      />
       <ol className="booking-list">
         {bookings.map((b) => (
           <li key={b.id} className="booking-list-item">
             <Link
-              to={`/bookings/${b.id}`}
+              to={`${prefix}/bookings/${b.id}`}
               className="booking-card"
               aria-disabled={isOptimisticId(b.id)}
               tabIndex={isOptimisticId(b.id) ? -1 : undefined}
@@ -102,7 +125,7 @@ export function BookingsPage() {
             !isOptimisticId(b.id) ? (
               <Link
                 className="text-button booking-change-time"
-                to={`/bookings/${b.id}?change-time=1`}
+                to={`${prefix}/bookings/${b.id}?change-time=1`}
               >
                 {t.workspaceUi.proposeShootTime}
               </Link>
@@ -140,6 +163,7 @@ export function BookingDetails({
     setParams(next);
   };
   const briefOnly = !photosOnly && tab === 'brief';
+  const { studioId } = useParams();
   const data = useBookingWorkspace(id, briefOnly, 30_000);
   const grouping =
     !briefOnly && ['pending', 'running'].includes(data.data?.gallery?.groupingStatus ?? '');
@@ -161,9 +185,11 @@ export function BookingDetails({
   }, [grouping, job.data, job.dataUpdatedAt, data.dataUpdatedAt, refresh]);
   const [uploadingPreviews, setUploadingPreviews] = useState(false);
   const now = useBookingClock(data.data?.booking.scheduledStart, data.data?.booking.scheduledEnd);
-  if (!data.data) return <QueryState query={data} />;
+  if (!data.data || data.isError) return <QueryState query={data} />;
   const w = data.data;
   const b = w.booking;
+  if (studioId && (b.studioId !== studioId || w.isClient || !w.isProvider))
+    return <p role="alert">{t.errors.not_found}</p>;
   const canProof = ['in_progress', 'proofing', 'delivered', 'completed'].includes(b.status);
   const stage = workspaceProofingStage(w);
   const statusLabel = bookingStatusLabel(t, { status: b.status, proofingStage: stage }, w.isClient);
@@ -268,8 +294,16 @@ export function BookingDetails({
     <div className="booking-detail">
       {!inProject ? (
         <nav className="row wrap booking-project-links" aria-label={t.booking.project}>
-          <Link to={`/projects/${b.projectId}`}>{w.project.title}</Link>
-          {w.room ? <Link to={projectMessagesUrl(b.projectId)}>{t.project.messages}</Link> : null}
+          <Link
+            to={
+              studioId ? `/studio/${studioId}/projects/${b.projectId}` : `/projects/${b.projectId}`
+            }
+          >
+            {w.project.title}
+          </Link>
+          {w.room ? (
+            <Link to={projectMessagesUrl(b.projectId, studioId)}>{t.project.messages}</Link>
+          ) : null}
         </nav>
       ) : null}
       <section className="panel booking-summary">
@@ -586,7 +620,7 @@ function BriefPanel({
       {editable && requesting && latest ? (
         <Modal title={t.booking.requestBriefRevision} onClose={() => setRequesting(false)}>
           <Form onSubmit={() => request.mutate(latest.id)}>
-            <Area label={t.booking.reason} value={reason} onChange={setReason} />
+            <Area label={t.booking.reason} value={reason} onChange={setReason} required />
             <Feedback error={request.error} />
             <Action type="submit" disabled={!reason.trim()} pending={request.isPending}>
               {t.booking.send}
@@ -869,12 +903,19 @@ function DeliveryPanel({ workspace: w, now }: { workspace: Workspace; now: numbe
         <Form onSubmit={() => review.mutate()}>
           <h2>{t.booking.review}</h2>
           <fieldset className="review-star-picker">
-            <legend>{t.booking.rating}</legend>
+            <legend>
+              {t.booking.rating}
+              <span className="required-marker" aria-hidden="true">
+                {' '}
+                *
+              </span>
+            </legend>
             {[1, 2, 3, 4, 5].map((stars) => (
               <label key={stars} data-filled={stars <= rating}>
                 <input
                   type="radio"
                   name="rating"
+                  required
                   value={stars}
                   checked={rating === stars}
                   aria-label={t.workspaceUi.starCount.replace('{count}', String(stars))}

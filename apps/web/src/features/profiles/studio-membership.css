@@ -1,0 +1,102 @@
+.studio-team {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.studio-team h2 {
+  font-size: 1.13rem;
+  margin-block: 1.2rem;
+}
+.studio-team-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(12rem, 1fr);
+  gap: 1rem;
+  align-items: end;
+  padding-block: 1rem;
+}
+.studio-team-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) minmax(0, 0.72fr) 44px;
+  align-items: center;
+  gap: 1rem;
+  padding-block: 0.9rem;
+  border-top: 1px solid var(--fr-line);
+}
+.studio-team-row .status {
+  margin-inline-start: 0.5rem;
+}
+.studio-team-row small,
+.studio-team-role {
+  color: var(--fr-muted);
+  font-size: 0.84rem;
+}
+.studio-team-row small {
+  display: block;
+  margin-top: 0.25rem;
+}
+.studio-overflow {
+  position: relative;
+}
+.studio-overflow summary {
+  cursor: pointer;
+  list-style: none;
+  min-height: 44px;
+  display: grid;
+  place-items: center;
+  border-radius: 0.5rem;
+}
+.studio-overflow summary::-webkit-details-marker {
+  display: none;
+}
+.studio-overflow > div {
+  position: absolute;
+  inset-inline-end: 0;
+  top: 100%;
+  width: max-content;
+  max-width: min(17rem, 70vw);
+  display: grid;
+  padding: 0.3rem;
+  border-radius: 0.7rem;
+  border: 1px solid var(--fr-line);
+  background: var(--fr-paper);
+  box-shadow: 0 0.5rem 1rem #14142616;
+  z-index: 3;
+}
+.studio-overflow button {
+  text-align: start;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  border: 0;
+  border-radius: 0.5rem;
+  padding: 0.5rem 0.7rem;
+  min-height: 44px;
+  font: inherit;
+  font-size: 0.9rem;
+}
+.studio-overflow button:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+.studio-overflow summary:hover,
+.studio-overflow[open] summary,
+.studio-overflow button:enabled:hover {
+  background: var(--fr-surface);
+}
+.modal:has(.studio-invite-fields) {
+  min-height: min(27rem, 85dvh);
+}
+@media (max-width: 700px) {
+  .studio-team-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .studio-team-row {
+    grid-template-columns: auto minmax(0, 1fr) 44px;
+    gap: 0.4rem 0.65rem;
+  }
+  .studio-team-role {
+    grid-column: 2/4;
+  }
+  .studio-overflow {
+    grid-area: 1/3;
+  }
+}

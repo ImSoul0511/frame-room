@@ -53,7 +53,7 @@ export function StudioProfileHeader({ studio }: { studio: Studio }) {
           )}
           <div className="profile-name">
             <p className="eyebrow">{studio.city || t.eyebrow}</p>
-            <h1>{studio.name}</h1>
+            <h2>{studio.name}</h2>
             {studio.userName && (
               <p className="muted" style={{ overflowWrap: 'anywhere' }}>
                 @{studio.userName}
@@ -68,8 +68,13 @@ export function StudioProfileHeader({ studio }: { studio: Studio }) {
             </div>
             {studio.description ? <p className="studio-profile-bio">{studio.description}</p> : null}
           </div>
-          <Link className="button-link" to={`/providers/studio/${studio.userName ?? studio.id}`}>
-            {t.discovery.viewProfile}
+          <Link
+            target="_blank"
+            rel="noopener noreferrer"
+            className="button-link"
+            to={`/providers/studio/${studio.userName ?? studio.id}`}
+          >
+            {t.studio.preview} ↗
           </Link>
         </header>
       </div>

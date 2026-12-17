@@ -3,7 +3,17 @@ import { proofingStage, type CreativeProject } from '@frameroom/shared';
 import type { Transaction } from './database.js';
 import { ApiError } from '../lib/errors.js';
 
+// A project may be owned by the studio, or owned by a client hiring that studio.
+// An explicit project invite alone does not grant access to a studio workspace.
+const studioScope = `($2::uuid is null or (
+  exists (select 1 from studio_members m join studios s on s.id=m.studio_id
+          where m.studio_id=$2 and m.user_id=auth.uid() and s.deleted_at is null)
+  and (p.studio_id=$2 or (p.studio_id is null and b.studio_id=$2
+       and b.client_id<>auth.uid() and private.provider_side(b.id)))
+))`;
+
 const projection = `p.*, b.id as booking_id,
+  case when private.can_read_booking(b.id) then b.studio_id end as service_studio_id,
   case when b.client_id=auth.uid() then 'client'
     when private.provider_side(b.id) then
       case when b.studio_id is not null and private.is_manager(b.studio_id)
@@ -23,6 +33,7 @@ export async function findProject(
   tx: Transaction,
   id: string,
   lock = false,
+  studioId?: string,
 ): Promise<CreativeProject> {
   const row = await tx.optional<CreativeProject>(
     `select ${projection}, coalesce(private.can_read_booking(b.id),false) as can_access_booking,
@@ -30,13 +41,14 @@ export async function findProject(
        exists (select 1 from private.project_archives a
                where a.user_id=auth.uid() and a.project_id=p.id) as archived
      from creative_projects p left join bookings b on b.project_id=p.id
-     where p.id=$1 and p.deleted_at is null and private.can_read_project_details(p.id)${lock ? ' for update of p' : ''}`,
-    [id],
+     where p.id=$1 and p.deleted_at is null and private.can_read_project_details(p.id)
+       and ${studioScope}${lock ? ' for update of p' : ''}`,
+    [id, studioId ?? null],
   );
   if (!row) throw new ApiError(404, 'NOT_FOUND', 'project_not_found');
   return row;
 }
-export async function listProjects(tx: Transaction, archived = false) {
+export async function listProjects(tx: Transaction, archived = false, studioId?: string) {
   const rows = await tx.rows<
     CreativeProject & {
       gallery?: Parameters<typeof proofingStage>[1] | null;
@@ -59,10 +71,11 @@ export async function listProjects(tx: Transaction, archived = false) {
      left join bookings b on b.project_id=p.id and private.can_read_booking(b.id)
      left join galleries g on g.booking_id=b.id and b.status='proofing'
      where p.deleted_at is null and private.can_read_project_details(p.id)
+       and ${studioScope}
        and exists (select 1 from private.project_archives a
                    where a.user_id=auth.uid() and a.project_id=p.id) = $1
      order by p.updated_at desc,p.id limit 100`,
-    [archived],
+    [archived, studioId ?? null],
   );
   return rows.map(({ gallery, serviceSnapshot, ...project }) =>
     gallery

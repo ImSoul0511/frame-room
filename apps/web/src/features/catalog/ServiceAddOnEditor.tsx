@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { MoneyField } from '../../components/MoneyField';
 import {
   Action,
   Area,
@@ -6,7 +7,6 @@ import {
   Field,
   Form,
   Modal,
-  NumberField,
   QueryState,
   Select,
 } from '../../components/ui';
@@ -97,8 +97,13 @@ export function AddOnEditor({ serviceId }: { serviceId: string }) {
           }}
         >
           <Form onSubmit={() => task.mutate()}>
-            <Field label={t.studio.addOnName} value={name} onChange={setName} />
-            <NumberField label={t.studio.price} value={price} onChange={setPrice} min={0} />
+            <Field label={t.studio.addOnName} value={name} onChange={setName} required />
+            <MoneyField
+              label={t.studio.price}
+              value={price}
+              onChange={(digits) => setPrice(Number(digits))}
+              required
+            />
             <Area label={t.studio.addOnDescription} value={description} onChange={setDescription} />
             <Select
               label={t.studio.addOnStatus}

@@ -31,6 +31,28 @@ function setup(
 }
 
 describe('optimistic cache journal', () => {
+  it('isolates studio lists from personal bookings, projects in other studios and archived projects', async () => {
+    const s = setup('/v1/creative-projects?studioId=A', []);
+    const keys = [
+      '/v1/creative-projects?studioId=B',
+      '/v1/creative-projects?studioId=A&archived=true',
+      '/v1/bookings?studioId=A',
+      '/v1/bookings?studioId=B&studioStatus=pending',
+    ].map((path) => ['api', 'alice', path]);
+    for (const key of keys) s.client.setQueryData(key, []);
+    const project = await s.begin(
+      '/v1/creative-projects',
+      { studioId: 'A', title: 'A only' },
+      'POST',
+    );
+    const booking = await s.begin('/v1/bookings', {}, 'POST');
+    expect(s.data()).toMatchObject([{ studioId: 'A', ownerId: null, title: 'A only' }]);
+    for (const key of keys) expect(s.client.getQueryData(key)).toEqual([]);
+    project.commit({ id: 'project-A' });
+    booking.commit({ id: 'personal-client' });
+    for (const key of keys) expect(s.client.getQueryData(key)).toEqual([]);
+  });
+
   it('updates immediately and rolls back a rejected request', async () => {
     const s = setup();
     const transaction = await s.begin('/v1/services/service', { name: 'Edited' });

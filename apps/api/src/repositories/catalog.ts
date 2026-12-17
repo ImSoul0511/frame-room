@@ -401,13 +401,29 @@ export function listInvitablePhotographers(
 ) {
   const condition = 'userId' in search ? 'p.user_id = $2' : invitationMatch(false);
   return tx.rows<{ id: string; displayName: string; userName: string }>(
-    `select p.id, p.display_name, pr.user_name from photographers p join profiles pr on pr.id = p.user_id
+    `select p.id, p.display_name, pr.user_name, pr.avatar_path from photographers p join profiles pr on pr.id = p.user_id
      where not p.is_hidden and ${condition}
+       and not exists (select 1 from user_roles ur where ur.user_id=pr.id)
        and not exists (select 1 from studio_members m where m.studio_id=$1 and m.user_id=p.user_id)
        and not exists (select 1 from studio_invitations i where i.studio_id=$1 and i.recipient_user_id=p.user_id and i.status='pending')
      order by p.display_name, p.id limit 30`,
     [studioId, 'userId' in search ? search.userId : search.term],
   );
+}
+
+export function studioProfessionalSql(user: '$1' | 'pr.id') {
+  return `(not exists (select 1 from user_roles ur where ur.user_id=${user})
+    and (exists (select 1 from photographers ph where ph.user_id=${user} and not ph.is_hidden)
+    or exists (select 1 from studio_members sm join studios st on st.id=sm.studio_id
+               where sm.user_id=${user} and sm.role='manager' and st.deleted_at is null)))`;
+}
+
+export async function isStudioProfessional(tx: Transaction, userId: string) {
+  const row = await tx.one<{ eligible: boolean }>(
+    `select ${studioProfessionalSql('$1')} as eligible`,
+    [userId],
+  );
+  return row.eligible;
 }
 
 export function listInvitableAccounts(
@@ -418,10 +434,10 @@ export function listInvitableAccounts(
 ) {
   const condition = 'userId' in search ? 'pr.id = $2' : invitationMatch(true);
   return tx.rows<{ id: string; displayName: string; userName: string }>(
-    `select pr.id, pr.display_name, pr.user_name
+    `select pr.id, pr.display_name, pr.user_name, pr.avatar_path
      from profiles pr join auth.users u on u.id=pr.id and u.email_confirmed_at is not null
      left join photographers p on p.user_id=pr.id and not p.is_hidden
-     where ${condition} and ($3 <> 'photographer' or p.id is not null)
+     where ${condition} and ($3 <> 'photographer' or p.id is not null) and ${studioProfessionalSql('pr.id')}
        and not exists (select 1 from studio_members m where m.studio_id=$1 and m.user_id=pr.id)
        and not exists (select 1 from studio_invitations i where i.studio_id=$1 and i.recipient_user_id=pr.id and i.status='pending')
      order by pr.display_name, pr.id limit 30`,
@@ -453,7 +469,7 @@ export async function listStudiosForUser(tx: Transaction, userId: string): Promi
   return tx.rows<MyStudio>(
     `select s.id, s.name, s.user_name, s.description, s.city, s.district, s.address,
             s.genres::text[] as genres, s.created_by, s.is_hidden, s.created_at, s.updated_at, s.contact_email,
-            m.role
+            to_jsonb(s)->>'avatar_path' as avatar_path, m.role
      from studios s
      join studio_members m on m.studio_id = s.id
      where m.user_id = $1 and s.deleted_at is null
@@ -502,6 +518,13 @@ export async function insertStudioMember(
   );
 }
 
+export function studioHandleAvailability(tx: Transaction, studioId: string, userName: string) {
+  return tx.one<{ available: boolean }>(
+    'select not exists(select 1 from studios where user_name=$1 and id<>$2) as available',
+    [userName, studioId],
+  );
+}
+
 /** Updates mutable details of a non-deleted studio. */
 export async function updateStudio(
   tx: Transaction,
@@ -544,7 +567,7 @@ export async function listStudioTeam(
     `select m.studio_id, m.user_id, m.role, m.joined_at,
             coalesce(pr.display_name, '') as display_name,
             coalesce(pr.user_name, '') as user_name,
-            p.id as photographer_id
+            p.id as photographer_id, pr.avatar_path
      from studio_members m
      left join profiles pr on pr.id = m.user_id
      left join photographers p on p.user_id = m.user_id
@@ -1407,6 +1430,22 @@ export async function listPendingInvitationsForUser(
   );
 }
 
+export function listStudioInvitations(tx: Transaction, studioId: string) {
+  return tx.rows<
+    Pick<StudioInvitation, 'id' | 'role' | 'status' | 'createdAt'> & {
+      displayName: string;
+      userName: string;
+      avatarPath: string | null;
+    }
+  >(
+    `select i.id, i.role, i.status, i.created_at, pr.display_name, pr.user_name, pr.avatar_path
+     from studio_invitations i join profiles pr on pr.id=i.recipient_user_id
+     where i.studio_id=$1
+     order by (i.status='pending') desc, i.created_at desc, i.id desc`,
+    [studioId],
+  );
+}
+
 export function findStudioInvitee(tx: Transaction, userId: string) {
   return tx.optional<{ userId: string; photographerId: string | null }>(
     `select pr.id as user_id, p.id as photographer_id
@@ -1503,15 +1542,19 @@ export async function respondPendingInvitation(
   );
 }
 
-/** Counts how many current managers a studio has. */
-export async function countStudioManagers(tx: Transaction, studioId: string): Promise<number> {
-  const row = await tx.one<{ count: string }>(
-    `select count(*)::text as count
-     from studio_members
-     where studio_id = $1 and role = 'manager'`,
-    [studioId],
+/** Legacy memberships of dedicated administrators cannot keep a studio operational. */
+export async function hasOtherStudioManager(
+  tx: Transaction,
+  studioId: string,
+  userId: string,
+): Promise<boolean> {
+  const row = await tx.one<{ managed: boolean }>(
+    `select exists (select 1 from studio_members m
+     where m.studio_id = $1 and m.role = 'manager' and m.user_id<>$2
+       and not exists (select 1 from user_roles ur where ur.user_id=m.user_id)) as managed`,
+    [studioId, userId],
   );
-  return Number(row.count);
+  return row.managed;
 }
 
 /** Finds a member's current role in a studio, or undefined if not a member. */
@@ -1542,7 +1585,7 @@ export async function updateStudioMemberRole(
     `select m.studio_id, m.user_id, m.role, m.joined_at,
             coalesce(pr.display_name, '') as display_name,
             coalesce(pr.user_name, '') as user_name,
-            p.id as photographer_id
+            p.id as photographer_id, pr.avatar_path
      from studio_members m
      left join profiles pr on pr.id = m.user_id
      left join photographers p on p.user_id = m.user_id
@@ -1560,10 +1603,10 @@ export async function hasActiveStudioBookingAssignments(
   const row = await tx.optional<{ id: string }>(
     `select b.id
      from bookings b
-     join booking_team t on t.booking_id = b.id
-     join photographers p on p.id = t.photographer_id
+     join photographers p on p.user_id = $2
      where b.studio_id = $1
-       and p.user_id = $2
+       and (p.id=b.assigned_photographer_id or exists (
+         select 1 from booking_team t where t.booking_id=b.id and t.photographer_id=p.id))
        and b.status not in ('completed', 'cancelled', 'rejected')
      limit 1`,
     [studioId, userId],

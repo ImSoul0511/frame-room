@@ -205,10 +205,62 @@ describe('media and project route integration', () => {
     for (const archived of [false, true]) {
       const url = '/v1/creative-projects' + (archived ? '?archived=true' : '');
       expect((await instance.inject({ url, headers })).statusCode).toBe(200);
-      expect(list).toHaveBeenLastCalledWith(expect.anything(), archived);
+      expect(list).toHaveBeenLastCalledWith(expect.anything(), archived, undefined);
     }
     const invalid = await instance.inject({ url: '/v1/creative-projects?archived=yes', headers });
     expect(invalid.statusCode).toBe(400);
+  });
+
+  it('filters studio projects and conversations before limiting results, preserving access checks', async () => {
+    const studioId = '33333333-3333-4333-8333-333333333333';
+    const rows = vi.fn().mockResolvedValue([]);
+    const optional = vi.fn().mockResolvedValue(undefined);
+    const instance = app(
+      {},
+      {
+        ...db,
+        run: async (_id, action) => action({ rows, optional } as unknown as Transaction),
+      },
+    );
+    const list = await instance.inject({
+      url: `/v1/creative-projects?archived=true&studioId=${studioId}`,
+      headers,
+    });
+    expect(list.statusCode).toBe(200);
+    expect(rows).toHaveBeenCalledWith(
+      expect.stringMatching(
+        /can_read_project_details[\s\S]*studio_members[\s\S]*b\.client_id<>auth.uid\(\)[\s\S]*limit 100/,
+      ),
+      [true, studioId],
+    );
+    const missing = await instance.inject({
+      url: `/v1/creative-projects/${projectId}?studioId=${studioId}`,
+      headers,
+    });
+    expect(missing.statusCode).toBe(404);
+    expect(optional).toHaveBeenCalledWith(expect.stringContaining('private.provider_side(b.id)'), [
+      projectId,
+      studioId,
+    ]);
+    for (const path of ['team-conversations', 'project-conversations']) {
+      const response = await instance.inject({ url: `/v1/${path}?studioId=${studioId}`, headers });
+      expect(response.statusCode).toBe(200);
+      expect(rows).toHaveBeenLastCalledWith(
+        expect.stringContaining('private.can_read_'),
+        expect.arrayContaining([studioId]),
+      );
+    }
+    expect(rows).toHaveBeenLastCalledWith(
+      expect.stringMatching(
+        /b\.studio_id=\$3[\s\S]*private\.provider_side\(b\.id\)[\s\S]*limit 100/,
+      ),
+      [null, null, studioId],
+    );
+    for (const path of ['creative-projects', 'team-conversations', 'project-conversations']) {
+      expect(
+        (await instance.inject({ url: `/v1/${path}?studioId=invalid`, headers })).statusCode,
+      ).toBe(400);
+    }
   });
 
   it('archives and restores only the verified owner’s list entry', async () => {

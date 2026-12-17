@@ -283,6 +283,12 @@ for (const width of [1280, 375]) {
                 availablePhotographers: 1,
               },
               {
+                start: '2030-12-08T02:00:00Z',
+                end: '2030-12-08T04:00:00Z',
+                available: true,
+                availablePhotographers: 1,
+              },
+              {
                 start: '2030-12-07T04:00:00Z',
                 end: '2030-12-07T06:00:00Z',
                 available: false,
@@ -297,10 +303,17 @@ for (const width of [1280, 375]) {
     const free = page.locator('.availability-slot[data-available=true]');
     const busy = page.locator('.availability-slot[data-available=false]');
     await expect(free).toContainText('09:00–11:00');
-    await expect(free.getByRole('button', { name: 'Ask about this time' })).toBeVisible();
+    await expect(free).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('button', { name: 'Ask about this time' })).toHaveCount(1);
+    await expect(busy).toBeDisabled();
     await expect(free.getByRole('button', { name: 'Choose this service' })).toHaveCount(0);
     await expect(busy).toContainText('11:00–13:00');
     await expect(busy).toContainText('Photographer busy');
+    const dates = page.locator('.availability-dates button');
+    await dates.nth(1).click();
+    await expect(dates.nth(1)).toHaveAttribute('aria-pressed', 'true');
+    await expect(busy).toHaveCount(0);
+    await expect(page.locator('#availability button[aria-pressed=true]')).toHaveCount(2);
     if (width === 1280) {
       await page.route(`**/v1/studios/${providerId}`, (route) =>
         route.fulfill({
@@ -350,7 +363,7 @@ for (const width of [1280, 375]) {
       await page.getByRole('combobox', { name: 'Genre', exact: true }).click();
       await page.getByRole('option', { name: 'Wedding', exact: true }).click();
       await expect(studioSlot).toContainText('1 photographer free');
-      await studioSlot.getByRole('button', { name: 'Ask about this time' }).click();
+      await page.getByRole('button', { name: 'Ask about this time' }).click();
       await expect(page).toHaveURL(/\/auth\?/);
       expect(new URL(page.url()).searchParams.get('next')).toContain('askGenre=wedding');
     }

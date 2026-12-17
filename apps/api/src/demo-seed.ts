@@ -93,7 +93,7 @@ try {
       id = created.data.user.id;
     }
     accounts.set(person.email, id);
-    await db.run(id, async (tx) => {
+    await db.run(null, async (tx) => {
       await tx.execute(
         'insert into profiles(id,user_name,display_name) values($1,$2,$3) on conflict(id) do nothing',
         [id, person.username, person.name],

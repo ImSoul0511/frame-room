@@ -116,6 +116,19 @@ test('role-specific stages, sorting, portfolio consent and star ratings', async 
           id: booking,
           serviceName: 'Chân dung',
           clientName: 'Mai',
+          clientUserName: 'mai',
+          clientAvatarPath: null,
+          photoCount: 1,
+          requests: status
+            ? [
+                {
+                  deliveryId: 'photo',
+                  status,
+                  requestedAt: '2026-06-10T00:00:00Z',
+                  updatedAt: '2026-06-10T00:00:00Z',
+                },
+              ]
+            : [],
           scheduledStart: '2026-06-01T00:00:00Z',
         },
       ];
@@ -179,10 +192,23 @@ test('role-specific stages, sorting, portfolio consent and star ratings', async 
   });
   await page.setViewportSize({ width: 375, height: 780 });
   await page.goto('/portfolio');
-  await page.getByRole('button', { name: 'Xin phép dùng ảnh khách' }).click();
-  await page.getByRole('link', { name: /Chân dung · Mai/ }).click();
+  await page.getByRole('button', { name: 'Quyền dùng ảnh làm portfolio' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Tạo yêu cầu' }).click();
+  await expect(dialog.getByText('Chưa gửi yêu cầu')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Chọn ảnh' }).click();
+  const review = dialog.getByRole('button', { name: 'Xem lại yêu cầu' });
+  await expect(review).toBeDisabled();
+  await dialog.getByRole('checkbox', { name: 'Frame.jpg' }).check();
+  await review.click();
+  await expect(dialog.getByRole('img', { name: 'Frame.jpg' })).toBeVisible();
+  expect(status).toBe('');
+  await dialog.getByRole('button', { name: 'Gửi yêu cầu' }).click();
+  await expect(dialog.getByText('Đang chờ', { exact: true })).toBeVisible();
+  expect(status).toBe('pending');
+  await dialog.getByRole('link', { name: 'Mở ảnh bàn giao' }).click();
   await expect(page).toHaveURL('/bookings/' + booking + '?tab=delivery');
-  await page.getByRole('button', { name: 'Xin phép dùng làm portfolio' }).click();
+  await expect(page.getByRole('button', { name: 'Xin phép dùng làm portfolio' })).toHaveCount(0);
   await expect(page.getByText('Đang chờ khách đồng ý')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Sao chép vào bản nháp' })).toHaveCount(0);
   provider = false;

@@ -82,7 +82,7 @@ export function ReportButton({
       {open ? (
         <Modal title={t.admin.report} onClose={() => setOpen(false)}>
           <Form onSubmit={() => task.mutate()}>
-            <Select label={t.admin.reason} value={reason} onChange={setReason}>
+            <Select label={t.admin.reason} value={reason} onChange={setReason} required>
               {['inappropriate', 'copyright', 'spam', 'other'].map((r) => (
                 <option key={r} value={r}>
                   {t.reportReasons[r as keyof typeof t.reportReasons]}

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import type { Transaction } from '../repositories/database.js';
-import { changeSample } from './portfolio-samples.js';
+import { changeSample, listSampleBookings, portfolioSamples } from './portfolio-samples.js';
+import type { Booking } from '@frameroom/shared';
 
 function fixture(last?: string, attended = true) {
   const tx = {
@@ -37,6 +38,55 @@ function fixture(last?: string, attended = true) {
   return { act, tx, services };
 }
 describe('portfolio permissions', () => {
+  it('scopes history and photo counts to participating photographers and eligible files', async () => {
+    const { tx } = fixture();
+    await listSampleBookings(tx as unknown as Transaction, 'provider');
+    const [sql, args] = tx.rows.mock.calls[0];
+    expect(args).toEqual(['provider']);
+    for (const condition of [
+      "b.status='completed'",
+      'private.can_read_booking(b.id)',
+      'private.provider_side(b.id)',
+      'booking_attendance',
+      "e.details->>'photographerId'=p.id::text",
+      "e.event='portfolio_sample'",
+      'e.created_at desc,e.id desc',
+      'd.drive_url is null',
+      "d.mime_type in ('image/jpeg','image/png','image/webp')",
+      'd.selection_round=',
+    ])
+      expect(sql).toContain(condition);
+    expect(sql).not.toContain('storage_path');
+  });
+  it('withholds per-photo details from former assignees and non-participating managers', async () => {
+    const { tx } = fixture(undefined, false);
+    const db = tx as unknown as Transaction;
+    const booking = { id: 'b', clientId: 'client', photographerId: null } as Booking;
+    await expect(portfolioSamples(db, booking, 'former', false)).resolves.toBeNull();
+    await expect(portfolioSamples(db, booking, 'manager', true)).resolves.toBeNull();
+    expect(tx.rows).not.toHaveBeenCalled();
+    await expect(portfolioSamples(db, booking, 'client', false)).resolves.toEqual({ requests: [] });
+    expect(tx.rows).toHaveBeenCalledWith(expect.any(String), ['b', null, true]);
+  });
+  it.each(['pending', 'approved', 'declined', 'copied'])(
+    'blocks repeated requests after %s',
+    async (state) => {
+      const { act, tx } = fixture(state);
+      await expect(act('provider', { action: 'request' })).rejects.toMatchObject({
+        status: 409,
+        reason: 'stale_version',
+      });
+      expect(tx.execute).not.toHaveBeenCalled();
+    },
+  );
+  it('blocks self-requests and nonparticipants before any write', async () => {
+    await expect(fixture().act('client', { action: 'request' })).rejects.toMatchObject({
+      status: 403,
+    });
+    const { act, tx } = fixture(undefined, false);
+    await expect(act('manager', { action: 'request' })).rejects.toMatchObject({ status: 403 });
+    expect(tx.execute).not.toHaveBeenCalled();
+  });
   it('records the requesting photographer and the delivered image', async () => {
     const { act, tx } = fixture();
     await expect(act('provider', { action: 'request' })).resolves.toEqual({ status: 'pending' });

@@ -3,7 +3,6 @@ import { buildApp } from '../app.js';
 import { envSchema } from '../config/env.js';
 
 const USER = '11111111-1111-4111-8111-111111111111';
-const FOREIGN = '22222222-2222-4222-8222-222222222222';
 const apps: ReturnType<typeof buildApp>[] = [];
 function app(verified = true) {
   const instance = buildApp(
@@ -55,8 +54,63 @@ describe('Cloud account route boundary', () => {
       url: '/v1/me',
       headers: { authorization: 'Bearer test' },
     });
-    expect(response.json().data.roles).toEqual(['client', 'admin_viewer']);
+    expect(response.json().data.roles).toEqual(['admin_viewer']);
   });
+  it.each(['system_admin', 'admin_viewer'])(
+    'rejects %s from ordinary Cloud account operations',
+    async (role) => {
+      const fetch = vi.fn(async (url: string) => {
+        expect(new URL(url).pathname).toBe('/rest/v1/user_roles');
+        return Response.json([{ role }]);
+      });
+      vi.stubGlobal('fetch', fetch);
+      const server = app();
+      for (const input of [
+        { method: 'GET' as const, url: '/v1/photographers/me' },
+        { method: 'POST' as const, url: '/v1/uploads?bucket=avatars' },
+        {
+          method: 'PATCH' as const,
+          url: '/v1/me',
+          payload: { userName: 'demo_actor', displayName: 'Demo Actor' },
+        },
+      ]) {
+        const response = await server.inject({
+          ...input,
+          headers: { authorization: 'Bearer test' },
+        });
+        expect(response.statusCode).toBe(403);
+      }
+      expect(fetch).toHaveBeenCalledTimes(3);
+    },
+  );
+
+  it('blocks photographer creation in the Cloud account preview for clients', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) =>
+        Response.json(
+          new URL(url).pathname.endsWith('/profiles')
+            ? [
+                {
+                  id: USER,
+                  user_name: 'demo_client',
+                  display_name: 'Demo',
+                  created_at: '2026-11-19T00:00:00Z',
+                },
+              ]
+            : [],
+        ),
+      ),
+    );
+    const response = await app().inject({
+      method: 'POST',
+      url: '/v1/photographers/me',
+      headers: { authorization: 'Bearer test' },
+      payload: { displayName: 'Demo', genres: ['portrait'] },
+    });
+    expect(response.statusCode).toBe(403);
+  });
+
   it('rejects an unverified identity before accessing account tables', async () => {
     const fetch = vi.fn();
     vi.stubGlobal('fetch', fetch);
@@ -69,7 +123,7 @@ describe('Cloud account route boundary', () => {
     expect(response.statusCode).toBe(403);
     expect(fetch).not.toHaveBeenCalled();
   });
-  it('ignores supplied identity and roles and only creates the verified caller profile', async () => {
+  it('only creates the verified caller profile', async () => {
     let reads = 0;
     const writes: Record<string, unknown>[] = [];
     vi.stubGlobal(
@@ -105,10 +159,8 @@ describe('Cloud account route boundary', () => {
       url: '/v1/me',
       headers: { authorization: 'Bearer test' },
       payload: {
-        id: FOREIGN,
         userName: 'demo_client',
         displayName: 'Demo Client',
-        roles: ['system_admin'],
       },
     });
     expect(response.statusCode).toBe(201);

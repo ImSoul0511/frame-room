@@ -99,12 +99,15 @@ export const projectsModule: ApiModule = {
     defineRoute(app, deps, {
       method: 'GET',
       url: '/v1/creative-projects',
-      summary: 'List current projects, or only the caller’s archived projects.',
+      summary: 'List readable current or archived projects, optionally scoped to a studio.',
       access: 'verified',
-      query: z.object({ archived: z.enum(['true', 'false']).optional() }),
+      query: z.object({
+        archived: z.enum(['true', 'false']).optional(),
+        studioId: idSchema.optional(),
+      }),
       response: z.array(projectSchema),
       handler: ({ transaction, query }) =>
-        transaction((tx) => repo.listProjects(tx, query.archived === 'true')),
+        transaction((tx) => repo.listProjects(tx, query.archived === 'true', query.studioId)),
     });
     defineRoute(app, deps, {
       method: 'POST',
@@ -122,8 +125,10 @@ export const projectsModule: ApiModule = {
       summary: 'Read an accessible creative project.',
       access: 'verified',
       params,
+      query: z.object({ studioId: idSchema.optional() }),
       response: projectSchema,
-      handler: ({ params, transaction }) => transaction((tx) => repo.findProject(tx, params.id)),
+      handler: ({ params, transaction, query }) =>
+        transaction((tx) => repo.findProject(tx, params.id, false, query.studioId)),
     });
     defineRoute(app, deps, {
       method: 'PATCH',

@@ -1,72 +1,25 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { Action, Feedback, Modal, QueryState, Select } from '../../components/ui';
-import { dateTime, post } from '../../lib/api';
+import { Action, Feedback, QueryState, Select } from '../../components/ui';
+import { post } from '../../lib/api';
 import { useApi, useTask } from '../../lib/hooks';
 import { useStrings } from '../../lib/i18n';
 import type { Workspace, Portfolio } from '../../lib/types';
 import { refreshPortfolio } from '../catalog/photo-batch';
-import { SHOOT_TIME_ZONE } from './booking-schedule';
+import { SampleBookingPicker, SamplePhoto, sampleImages } from './SampleBookingPicker';
+import { matchesWorkspace } from './use-booking-workspace';
 
-type SampleBooking = {
-  id: string;
-  serviceName: string;
-  clientName: string;
-  scheduledStart: string;
-};
-
-export function SampleBookingPicker() {
-  const ui = useStrings().workspaceUi;
-  const [open, setOpen] = useState(false);
-  const bookings = useApi<SampleBooking[]>('/v1/me/portfolio-bookings', open);
-  return (
-    <>
-      <Action secondary onClick={() => setOpen(true)}>
-        {ui.samplePicker}
-      </Action>
-      {open && (
-        <Modal title={ui.samplePicker} onClose={() => setOpen(false)}>
-          <p>{ui.sampleEligibility}</p>
-          <QueryState
-            query={bookings}
-            empty={bookings.data?.length === 0}
-            emptyMessage={ui.sampleEmpty}
-          />
-          {bookings.data?.map((b) => (
-            <Link className="list-row" key={b.id} to={`/bookings/${b.id}?tab=delivery`}>
-              <strong>
-                {b.serviceName} · {b.clientName}
-              </strong>
-              <time dateTime={b.scheduledStart}>
-                {dateTime(b.scheduledStart, undefined, SHOOT_TIME_ZONE)}
-              </time>
-            </Link>
-          ))}
-        </Modal>
-      )}
-    </>
-  );
-}
+export { SampleBookingPicker };
 
 type Decision =
   | { action: 'approve' | 'decline'; photographerId: string }
-  | { action: 'request' }
   | { action: 'copy'; portfolioId?: string };
-
-// Completed deliveries are immutable. Keep the loaded original across signed URL renewals.
-function SamplePhoto({ file }: { file: Workspace['deliveries'][number] }) {
-  const [url, setUrl] = useState(file.url);
-  return (
-    <a href={file.url} target="_blank" rel="noreferrer">
-      <img loading="lazy" src={url} alt={file.fileName} onError={() => setUrl(file.url)} />
-    </a>
-  );
-}
 
 export function PortfolioSamples({ workspace: w }: { workspace: Workspace }) {
   const t = useStrings();
   const ui = t.workspaceUi;
+  const { studioId } = useParams();
   const client = useQueryClient();
   const [portfolioId, setPortfolioId] = useState('');
   const samples = w.portfolioSamples;
@@ -88,35 +41,29 @@ export function PortfolioSamples({ workspace: w }: { workspace: Workspace }) {
         }
       }
     } finally {
-      await client.invalidateQueries({ predicate: (q) => q.queryKey[2] === path + '/workspace' });
+      await client.invalidateQueries({
+        predicate: (q) =>
+          matchesWorkspace(q.queryKey[2], w.booking.id) ||
+          q.queryKey[2] === '/v1/me/portfolio-bookings',
+      });
       if (draft) await refreshPortfolio(client, draft);
     }
   });
   if (!samples || (!eligible && !w.isClient)) return null;
-  const photos = w.deliveries.filter(
-    (f) =>
-      !f.driveUrl &&
-      f.url &&
-      ['image/jpeg', 'image/png', 'image/webp'].includes(f.mimeType ?? '') &&
-      (eligible || samples.requests.some((r) => r.deliveryId === f.id)),
+  const photos = sampleImages(w).filter(
+    (f) => eligible || samples.requests.some((r) => r.deliveryId === f.id),
   );
   if (!photos.length && !eligible) return null;
   const states = new Map(samples.requests.map((r) => [r.deliveryId, r.status]));
-  const unrequested = photos.filter((f) => !states.has(f.id)).map((f) => f.id);
+  const canRequest = photos.some((f) => !states.has(f.id));
   const approved = photos.filter((f) => states.get(f.id) === 'approved').map((f) => f.id);
   return (
     <section className="portfolio-samples">
       <h3>{ui.sampleTitle}</h3>
       <Feedback error={task.error} />
       {eligible && <p className="muted">{photos.length ? ui.sampleHint : ui.sampleEligibility}</p>}
-      {eligible && unrequested.length > 1 && (
-        <Action
-          secondary
-          disabled={task.isPending}
-          onClick={() => task.mutate({ ids: unrequested, decision: { action: 'request' } })}
-        >
-          {`${ui.sampleRequestAll} (${unrequested.length})`}
-        </Action>
+      {eligible && (
+        <SampleBookingPicker bookingId={w.booking.id} hideTrigger={!canRequest || task.isPending} />
       )}
       {canCopy && (
         <>
@@ -160,17 +107,6 @@ export function PortfolioSamples({ workspace: w }: { workspace: Workspace }) {
             <SamplePhoto file={file} />
             <div>
               <strong>{file.fileName}</strong>
-              {eligible && !requests.length && (
-                <div>
-                  <Action
-                    secondary
-                    disabled={task.isPending}
-                    onClick={() => act({ action: 'request' })}
-                  >
-                    {ui.sampleRequest}
-                  </Action>
-                </div>
-              )}
               {requests.map(({ photographerId, displayName, status, portfolioId: target }) => (
                 <div key={photographerId}>
                   {status === 'pending' && w.isClient ? (
@@ -214,7 +150,12 @@ export function PortfolioSamples({ workspace: w }: { workspace: Workspace }) {
                     </Action>
                   )}
                   {eligible && target && (
-                    <Link className="text-button" to={'/portfolios/' + target + '?edit=1'}>
+                    <Link
+                      className="text-button"
+                      target={studioId ? '_blank' : undefined}
+                      rel="noopener noreferrer"
+                      to={'/portfolios/' + target + '?edit=1'}
+                    >
                       {t.portfolio.openDraft}
                     </Link>
                   )}

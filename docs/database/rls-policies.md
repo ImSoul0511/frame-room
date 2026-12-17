@@ -2,6 +2,14 @@
 
 Source: MVP branch `supabase/migrations/20261030000100_mvp_core.sql` and `20261030000200_mvp_workflows.sql`. All application public tables have RLS enabled. The initial migration creates SELECT policies named `<table>_read`; business writes are performed by the authorized API using server credentials, while anonymous/authenticated grants are read only. Recreate grants and function execution restrictions as carefully as policies.
 
+## Dedicated administrator restrictions
+
+[Migration 20261217000400](../../supabase/migrations/20261217000400_dedicated_admin_access.sql) adds restrictive policies alongside the existing grants. The caller can still read their own role. An administrative role blocks authenticated business reads on workflow tables, including Realtime, and direct Storage access. Published catalog access remains subject to existing policies. Viewers use the admin API for reports and cannot use old owner exceptions to see hidden catalog records. The server checks the same account boundary separately because its connection bypasses RLS.
+
+Before rollout, replay the migrations on a disposable Supabase project with Storage. Verify old participants with either admin role, normal members, an unrelated account and anonymous public reads. Exercise direct Storage operations, Realtime subscriptions, the moderation API and account revocation. Previously signed URLs can remain usable until expiry. Rollback requires a reviewed follow-up dropping only the added policies on their listed tables (`business_account_only`, `business_account_or_public_service`, `viewer_public_only`, `no_viewer_direct_read`). This reopens the previous access paths. No rows, grants or role assignments change.
+
+## Base policies
+
 | Policy family           | Confirmed read rule                                                                                                                                                                                                                                                                                         |
 | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Public identity/catalog | `profiles_read` permits profile row read; `photographers_read`, `studios_read`, `services_read`, `portfolios_read`, `images_read`, `reviews_read` restrict hidden/draft/deleted state with owner/admin exceptions; `tags_read` is public. Avoid exposing private profile fields through public projections. |

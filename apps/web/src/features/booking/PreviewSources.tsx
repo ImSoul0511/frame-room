@@ -7,6 +7,7 @@ import { useTask } from '../../lib/hooks';
 import { useStrings } from '../../lib/i18n';
 import { env } from '../../lib/env';
 import { listDrivePreviews, downloadDrivePreview } from './drive-previews';
+import { matchesWorkspace } from './use-booking-workspace';
 
 type PreviewFile = {
   name: string;
@@ -49,7 +50,7 @@ export function PreviewSources({
   const [failures, setFailures] = useState<FailedPreview[]>([]);
   const refresh = () =>
     client.invalidateQueries({
-      predicate: ({ queryKey }) => queryKey[2] === `/v1/bookings/${bookingId}/workspace`,
+      predicate: ({ queryKey }) => matchesWorkspace(queryKey[2], bookingId),
     });
   const drive = useTask(async (value: string | null) => {
     await patch(`/v1/bookings/${bookingId}/${delivery ? 'delivery-drive' : 'gallery-drive'}`, {
@@ -249,6 +250,7 @@ export function PreviewSources({
           >
             <Field
               label={foldersOnly ? t.workspaceUi.driveFolderLink : t.workspaceUi.driveLink}
+              required
               value={url}
               disabled={listing.isPending}
               onChange={(value) => {

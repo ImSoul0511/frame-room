@@ -88,10 +88,9 @@ test('mobile search keeps the draft price and shows a result in the first viewpo
   const top = await tile.evaluate((el) => el.getBoundingClientRect().top);
   expect(top).toBeLessThan(812);
   await page.locator('.mobile-filters-toggle').click();
-  await page
-    .locator('#discovery-filters')
-    .getByLabel('Giá tối đa', { exact: false })
-    .fill('550000');
+  const maxPrice = page.locator('#discovery-filters').getByLabel('Giá tối đa', { exact: false });
+  await maxPrice.fill('550000');
+  await expect(maxPrice).toHaveValue('550.000');
   const search = page.locator('#discovery-sidebar-query');
   await search.fill('Linh');
   await search.press('Enter');
@@ -233,6 +232,7 @@ test('search, genre filters, reset, and style mode use their own results', async
     return route.fulfill({ json: { data: [] } });
   });
   await page.goto('/explore?project=project-1');
+  await expect(page.locator('.discovery-sidebar .fr-required-field')).toHaveCount(0);
   const search = page.locator('.discovery-sidebar-search');
   await search.getByRole('combobox').fill('Linh');
   await search.getByRole('button').click();

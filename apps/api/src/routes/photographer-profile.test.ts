@@ -134,8 +134,23 @@ describe('GET /v1/photographers/me', () => {
 });
 
 describe('POST /v1/photographers/me', () => {
-  it('creates the photographer profile (201) when the user has a profile', async () => {
+  it('rejects client-only self-registration without attempting an insert', async () => {
     vi.mocked(repo.findProfile).mockResolvedValue(PROFILE);
+    const app = await buildTestApp();
+    const res = await app.inject({
+      method: 'POST',
+      url: '/v1/photographers/me',
+      payload: PHOTOG_INPUT,
+      headers: AUTH,
+    });
+    expect(res.statusCode).toBe(403);
+    expect(repo.insertPhotographer).not.toHaveBeenCalled();
+  });
+  it('creates the photographer profile (201) for a current studio manager', async () => {
+    vi.mocked(repo.findProfile).mockResolvedValue({
+      ...PROFILE,
+      roles: ['client', 'studio_manager'],
+    });
     vi.mocked(repo.insertPhotographer).mockResolvedValue(PHOTOG);
     const app = await buildTestApp();
     const res = await app.inject({
@@ -163,7 +178,10 @@ describe('POST /v1/photographers/me', () => {
   });
 
   it('returns 409 when a photographer profile already exists', async () => {
-    vi.mocked(repo.findProfile).mockResolvedValue(PROFILE);
+    vi.mocked(repo.findProfile).mockResolvedValue({
+      ...PROFILE,
+      roles: ['client', 'studio_manager'],
+    });
     vi.mocked(repo.insertPhotographer).mockRejectedValue(
       uniqueViolation('photographers_user_id_key'),
     );

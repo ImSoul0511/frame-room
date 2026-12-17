@@ -573,92 +573,6 @@ select {
 .onboarding-page > .auth-description {
   margin-bottom: 28px;
 }
-.registration-role {
-  margin: 0;
-  padding: 0;
-  border: 0;
-  min-width: 0;
-}
-.registration-role legend {
-  padding: 0;
-  margin-bottom: 0.4rem;
-  font-size: 0.9rem;
-  font-weight: 500;
-}
-.registration-role .role-option {
-  display: grid;
-  grid-template-columns: 1rem minmax(0, 1fr);
-  align-items: center;
-  gap: 0.4rem;
-  cursor: pointer;
-}
-.registration-role .role-option input {
-  width: 1rem;
-  height: 1rem;
-  accent-color: var(--fr-ink);
-  margin: 0;
-}
-.registration-role .role-option strong {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-.registration-role .role-option span {
-  grid-column: 1 / -1;
-}
-.registration-role .role-option:focus-within {
-  outline: 2px solid var(--fr-ink);
-  outline-offset: 2px;
-}
-.registration-role:disabled .role-option {
-  cursor: default;
-}
-.role-options.compact-roles {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.45rem;
-}
-.compact-roles .role-option {
-  min-height: 44px;
-  padding: 0.5rem;
-}
-.compact-roles .role-option.selected {
-  padding: calc(0.5rem - 1px);
-}
-.compact-roles .role-option strong {
-  font-size: 0.875rem;
-}
-@media (max-width: 369px) {
-  .role-options.compact-roles {
-    grid-template-columns: 1fr;
-  }
-}
-.role-options {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 14px;
-}
-.role-option {
-  color: var(--fr-ink);
-  padding: 19px;
-  text-align: left;
-  border: 1px solid #c8c9d5;
-  border-radius: 7px;
-  background: #fffdf9;
-}
-.role-option.selected {
-  border: 2px solid #69799e;
-  background: #ece9f3;
-  padding: 18px;
-}
-.role-option strong {
-  display: block;
-  font-size: 0.9375rem;
-  margin-bottom: 8px;
-}
-.role-option span {
-  display: block;
-  font-size: 0.8125rem;
-  color: #60677b;
-}
 .notice,
 .loading,
 .empty-state,
@@ -954,8 +868,5 @@ select {
   .page-footer {
     margin: 0 20px;
     flex-direction: column;
-  }
-  .role-options {
-    grid-template-columns: 1fr;
   }
 }

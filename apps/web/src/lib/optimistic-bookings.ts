@@ -85,6 +85,13 @@ export function bookingUpdate(m: Mutation): CacheUpdate | null {
       const updated = { ...changes, ...entity(result) };
       if (workspace) return { ...value, booking: { ...booking, ...updated } };
       if (query === `/v1/bookings/${id}`) return { ...value, ...updated };
+      if (query.startsWith('/v1/bookings?studioId=')) {
+        const leavingRequests =
+          query.includes('studioStatus=pending') &&
+          updated.status !== undefined &&
+          updated.status !== 'pending';
+        return replaceItem(data, id, updated, leavingRequests);
+      }
       if (query === '/v1/bookings' || query === '/v1/admin/booking-completions')
         return replaceItem(data, id, updated);
       if (Array.isArray(value.bookings)) {

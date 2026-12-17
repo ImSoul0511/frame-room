@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { accountDestination, safeReturnPath, authErrorReason } from './auth-navigation';
+import {
+  accountDestination,
+  signedInDestination,
+  safeReturnPath,
+  authErrorReason,
+} from './auth-navigation';
 
 describe('authentication return navigation', () => {
   it('retains an intended provider route and query after sign-in', () => {
@@ -32,11 +37,29 @@ describe('authentication return navigation', () => {
     [[], '/projects'],
     [['client'], '/projects'],
     [['client', 'photographer'], '/bookings'],
-    [['client', 'photographer', 'studio_manager'], '/studio'],
+    [['client', 'photographer', 'studio_manager'], '/bookings'],
+    [['client', 'studio_manager'], '/studio'],
     [['client', 'system_admin'], '/admin'],
     [['client', 'admin_viewer'], '/admin'],
   ] as const)('uses derived account roles %j for the default destination', (roles, destination) => {
     expect(safeReturnPath(null, accountDestination(roles))).toBe(destination);
+  });
+  it.each(['system_admin', 'admin_viewer'])('confines %s to admin destinations', (role) => {
+    const mixed = ['client', 'photographer', 'studio_manager', role];
+    for (const path of [
+      '/profile',
+      '/bookings',
+      '/studio/123',
+      '/auth',
+      '//example.test',
+      '/admin/../projects',
+    ]) {
+      expect(signedInDestination(path, mixed)).toBe('/admin');
+    }
+    expect(signedInDestination('/admin/booking-completions', [role])).toBe(
+      '/admin/booking-completions',
+    );
+    expect(signedInDestination('/projects', ['client'])).toBe('/projects');
   });
   it('keeps authentication errors generic and distinguishes confirmation and throttling', () => {
     expect(authErrorReason('invalid_credentials')).toBe('auth_invalid_credentials');

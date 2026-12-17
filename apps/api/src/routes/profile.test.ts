@@ -28,6 +28,20 @@ beforeEach(() => vi.resetAllMocks());
 afterEach(closeTestApps);
 
 describe('GET /v1/me', () => {
+  it('checks normalized username availability for verified identities only', async () => {
+    const app = await buildTestApp();
+    const url = '/v1/me/username-availability?userName=TeSt_Name';
+    expect((await app.inject({ url })).statusCode).toBe(401);
+    vi.mocked(repo.usernameAvailability).mockResolvedValue({ available: false });
+    const response = await app.inject({ url, headers: AUTH });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ data: { available: false } });
+    expect(repo.usernameAvailability).toHaveBeenCalledWith(
+      expect.anything(),
+      'user-1',
+      'test_name',
+    );
+  });
   it('returns 200 with the caller profile', async () => {
     vi.mocked(repo.findProfile).mockResolvedValue(PROFILE);
     const app = await buildTestApp();
@@ -62,6 +76,41 @@ describe('GET /v1/me', () => {
 });
 
 describe('POST /v1/me', () => {
+  it.each([
+    { id: PROFILE.id },
+    { roles: ['system_admin'] },
+    { role: 'admin_viewer' },
+    { registrationRole: 'photographer' },
+    { registration_role: 'photographer' },
+  ])('rejects extra identity or role keys %j', async (extra) => {
+    const app = await buildTestApp();
+    for (const method of ['POST', 'PATCH'] as const) {
+      const response = await app.inject({
+        method,
+        url: '/v1/me',
+        payload: { ...PROFILE_INPUT, ...extra },
+        headers: AUTH,
+      });
+      expect(response.statusCode).toBe(400);
+    }
+    expect(repo.insertProfile).not.toHaveBeenCalled();
+    expect(repo.updateProfile).not.toHaveBeenCalled();
+  });
+  it('preserves existing professional capabilities after an onboarding retry', async () => {
+    const existing = { ...PROFILE, roles: ['client', 'studio_manager', 'photographer'] };
+    vi.mocked(repo.findProfile).mockResolvedValue(existing);
+    const app = await buildTestApp();
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/me',
+      payload: PROFILE_INPUT,
+      headers: AUTH,
+    });
+    expect(response.statusCode).toBe(200);
+    expect(bodyData(response)).toEqual(existing);
+    expect(repo.insertProfile).not.toHaveBeenCalled();
+    expect(repo.insertPhotographer).not.toHaveBeenCalled();
+  });
   it('creates the profile on first call (201)', async () => {
     vi.mocked(repo.findProfile)
       .mockResolvedValueOnce(NONE) // chưa có

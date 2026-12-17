@@ -7,6 +7,7 @@ import { patch, post } from '../../lib/api';
 import { useApi, useTask } from '../../lib/hooks';
 import { isOptimisticId } from '../../lib/optimistic-cache';
 import { useStrings } from '../../lib/i18n';
+import { matchesWorkspace } from './use-booking-workspace';
 import { Action, Area, Feedback, Form, Modal, QueryState } from '../../components/ui';
 import { BookingTimeRange } from './BookingTimeRange';
 export function BookingControls({
@@ -166,7 +167,7 @@ export function BookingControls({
           onClose={closeDecision}
         >
           <Form onSubmit={() => change.mutate(pendingDecision, { onSuccess: closeDecision })}>
-            <Area label={t.booking.reason} value={reason} onChange={setReason} />
+            <Area label={t.booking.reason} value={reason} onChange={setReason} required />
             <Feedback error={change.error} />
             <Action type="submit" pending={change.isPending} disabled={!reason.trim()}>
               {sentInvitation ? t.booking.withdrawInvitation : t.booking.agree}
@@ -220,9 +221,9 @@ function AssignmentForm({
       else await post(`${path}/team`, { ...team, resourceIds, reason });
       await queryClient.invalidateQueries({
         predicate: ({ queryKey }) =>
-          queryKey[2] === `${path}/workspace` ||
-          queryKey[2] === `${path}/workspace?view=brief` ||
+          matchesWorkspace(queryKey[2], b.id) ||
           queryKey[2] === '/v1/bookings' ||
+          String(queryKey[2]).startsWith('/v1/bookings?studioId=') ||
           String(queryKey[2]).startsWith(`/v1/studios/${b.studioId}/schedule`),
       });
       setOpen(false);
@@ -270,7 +271,13 @@ function AssignmentForm({
             ) : null}
             <QueryState query={candidates} empty={candidates.data?.length === 0} />
             <fieldset className="booking-assignment">
-              <legend>{t.photographer}</legend>
+              <legend>
+                {t.photographer}
+                <span className="required-marker" aria-hidden="true">
+                  {' '}
+                  *
+                </span>
+              </legend>
               {candidates.isSuccess &&
                 ids
                   .filter((id) => !candidates.data.some((p) => p.id === id))
@@ -352,7 +359,7 @@ function AssignmentForm({
               </fieldset>
             )}
             {reassign && !attendance ? (
-              <Area label={t.booking.reason} value={reason} onChange={setReason} />
+              <Area label={t.booking.reason} value={reason} onChange={setReason} required />
             ) : null}
             <Feedback error={task.error} />
             <Action
@@ -434,7 +441,7 @@ function CancellationForm({ workspace: w }: { workspace: Workspace }) {
             </>
           ) : (
             <Form onSubmit={() => submit.mutate()}>
-              <Area label={t.booking.reason} value={reason} onChange={setReason} />
+              <Area label={t.booking.reason} value={reason} onChange={setReason} required />
               <Action type="submit" pending={submit.isPending} disabled={!reason.trim()}>
                 {t.workspaceUi.cancel}
               </Action>

@@ -12,7 +12,11 @@ export function GenreChoices({
   return (
     <fieldset className="genre-choices">
       <legend>
-        {t.portfolio.genre} <small>({value.length}/5)</small>
+        {t.portfolio.genre}{' '}
+        <span className="required-marker" aria-hidden="true">
+          *
+        </span>{' '}
+        <small>({value.length}/5)</small>
       </legend>
       <div>
         {genres.map((genre) => {

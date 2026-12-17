@@ -6,7 +6,7 @@ import { useApi, useTask } from '../lib/hooks';
 import { useStrings } from '../lib/i18n';
 import { useAuth } from '../lib/auth';
 import { Action, Feedback, Modal, QueryState } from '../components/ui';
-import { projectRole } from '../features/projects/project-list';
+import { belongsToStudio, projectRole } from '../features/projects/project-list';
 import { ProjectMembers } from '../features/projects/ProjectMembers';
 import { ProjectArchiveAction } from '../features/projects/ProjectArchiveAction';
 import { ProjectHeader } from '../features/projects/ProjectHeader';
@@ -19,17 +19,18 @@ export function ProjectPage() {
   const t = useStrings();
   const { session } = useAuth();
   const navigate = useNavigate();
-  const { id = '' } = useParams();
-  const project = useApi<CreativeProject>(`/v1/creative-projects/${id}`);
+  const { id = '', studioId } = useParams();
+  const project = useApi<CreativeProject>(
+    `/v1/creative-projects/${id}${studioId ? '?studioId=' + studioId : ''}`,
+  );
   const [params, setParams] = useSearchParams();
   const [deleteOpen, setDeleteOpen] = useState(false);
-  const remove = useTask(async () => {
-    await api(`/v1/creative-projects/${id}`, { method: 'DELETE' });
-    navigate('/projects');
-  });
+  const remove = useTask(() => api(`/v1/creative-projects/${id}`, { method: 'DELETE' }));
   const p = project.data;
+  const inScope = !studioId || (p && belongsToStudio(p, studioId));
   const isOwner = p ? (p.canManageProject ?? p.ownerId === session?.user.id) : false;
-  const bookingId = p && (p.canAccessBooking ?? isOwner) ? (p.bookingId ?? undefined) : undefined;
+  const bookingId =
+    inScope && p && (p.canAccessBooking ?? isOwner) ? (p.bookingId ?? undefined) : undefined;
   const tabs = (['details', 'photos', 'settings'] as const).filter(
     (key) => key === 'details' || (key === 'settings' ? isOwner : Boolean(bookingId)),
   );
@@ -39,9 +40,10 @@ export function ProjectPage() {
     selected !== 'photos',
     selected === 'settings' ? 30_000 : undefined,
   );
-  if (!p) return <QueryState query={project} />;
+  if (!p || project.isError) return <QueryState query={project} />;
+  if (!inScope) return <p role="alert">{t.errors.not_found}</p>;
   if (params.get('tab') === 'messages' && bookingId)
-    return <Navigate replace to={projectMessagesUrl(id)} />;
+    return <Navigate replace to={projectMessagesUrl(id, studioId)} />;
   return (
     <div className="project-workspace">
       <ProjectHeader
@@ -56,8 +58,23 @@ export function ProjectPage() {
           ) : undefined
         }
       />
-      {p.groupId && (
-        <Link className="button-link project-group-link" to={`/messages?conversation=${p.groupId}`}>
+      {studioId && bookingId && (
+        <nav className="row wrap booking-project-links" aria-label={t.booking.project}>
+          <Link to={`/studio/${studioId}/bookings/${bookingId}`}>{t.messaging.viewBooking}</Link>
+          {workspace.data?.room && (
+            <Link to={projectMessagesUrl(id, studioId)}>{t.project.messages}</Link>
+          )}
+        </nav>
+      )}
+      {p.groupId && (!studioId || p.studioId === studioId) && (
+        <Link
+          className="button-link project-group-link"
+          to={
+            studioId
+              ? `/studio/${studioId}?tab=messages&conversation=${p.groupId}`
+              : `/messages?conversation=${p.groupId}`
+          }
+        >
           {t.workspaceUi.projectGroup}
         </Link>
       )}
@@ -143,7 +160,17 @@ export function ProjectPage() {
           <p>{t.project.deleteConfirm}</p>
           <Feedback error={remove.error} />
           <div className="row wrap">
-            <Action onClick={() => remove.mutate()} pending={remove.isPending}>
+            <Action
+              onClick={() =>
+                remove.mutate(undefined, {
+                  onSuccess: () =>
+                    navigate(studioId ? `/studio/${studioId}?tab=projects` : '/projects', {
+                      replace: true,
+                    }),
+                })
+              }
+              pending={remove.isPending}
+            >
               {t.project.deleteProject}
             </Action>
             <Action secondary disabled={remove.isPending} onClick={() => setDeleteOpen(false)}>

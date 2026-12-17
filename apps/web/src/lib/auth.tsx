@@ -137,12 +137,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           void profile.refetch();
         },
         onboardingRequired:
-          (profile.error instanceof RequestError && profile.error.reason === 'profile_required') ||
-          Boolean(
-            profile.data &&
-            session?.user.user_metadata.registration_role === 'photographer' &&
-            !profile.data.roles.includes('photographer'),
-          ),
+          profile.error instanceof RequestError && profile.error.reason === 'profile_required',
       }}
     >
       {children}
