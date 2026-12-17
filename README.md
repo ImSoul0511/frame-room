@@ -12,6 +12,7 @@ This is an internal educational project for Introduction to Software Engineering
 - [Architecture](docs/architecture/overview.md)
 - [Contribution rules](docs/contributing.md)
 - [Backlog](plans/backlog.md)
+- [Refinement audit, implementation and verification](plans/tasks/FRAME-REFINEMENT.md)
 - [Account registration and onboarding](docs/features/auth/packet.md)
 - [Skill/artifact milestone](plans/tasks/AGENT-001.md)
 - [Foundation task](plans/tasks/SETUP-001.md) and [verification](plans/tasks/SETUP-001-verification.md)
@@ -199,7 +200,7 @@ The [backlog](plans/backlog.md) tracks development tasks.
 
 ## Roles and team
 
-Clients discover, book, select photos, and review. Photographers work independently and can create/join multiple studios. Managers derive authority from current studio membership and must have a photographer profile; studios have no separate login. Only client/photographer onboarding is public. System admins are provisioned manually. Retoucher/art director are display specialties, not authorization roles.
+Ordinary registration starts with a client profile. Clients discover, book, select photos and review. Existing photographers and studio managers can create studios. Each studio has its own membership and permissions under the same login. A manager can set up a photographer profile while retaining management access. Display specialties confer no access. Dedicated administrators use a verified Auth identity, a matching profile and a separately assigned administrative role. See the [authorization matrix](docs/backend/authorization-matrix.md).
 
 | Member                  | Primary          | Support      |
 | ----------------------- | ---------------- | ------------ |

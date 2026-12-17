@@ -2,7 +2,7 @@
 
 ## Current implementation
 
-The [registration and onboarding screens](../../../apps/web/src/pages/AuthPage.tsx) support email confirmation, password recovery, and signup as a client or photographer. One to five genres may be selected at signup and are retained across email confirmation. The [profile routes](../../../apps/api/src/routes/profile.ts) create the application profile and photographer record. Completing onboarding opens the requested destination or the role's workspace.
+The [registration and onboarding screens](../../../apps/web/src/pages/AuthPage.tsx) support email confirmation, password recovery and client registration. Verified users complete display name and username. The [profile routes](../../../apps/api/src/routes/profile.ts) reject role input and resolve existing capabilities from the database. Existing studio managers can create a photographer profile through the studio flow. Administrative accounts go directly to the Admin Portal. Other accounts resume a validated local destination or their workspace.
 
 ## Historical design packet
 

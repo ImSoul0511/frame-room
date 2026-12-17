@@ -8,9 +8,8 @@ Anyone can browse published portfolios, public photographer profiles, and studio
 
 ### Registration and onboarding
 
-- Public onboarding lets new users start as a **client** or a **photographer** at `/auth` and `/onboarding`.
-- Every account automatically has client capabilities (discovering providers, creating projects, messaging, booking, and reviewing).
-- Photographers can choose one to five photography genres during signup and complete their public profile.
+- Register at `/auth`, verify your email, then complete your display name and username at `/onboarding`. New public accounts start as clients.
+- Existing professional access follows the account and its memberships. A manager without a photographer profile can set one up from the studio.
 - Forgot password recovery is available at `/auth?mode=reset` (or `/reset-password`) using the account email address.
 - Manage display name, avatar, and language preferences at `/profile` and `/settings`. Notifications are listed at `/notifications`.
 
@@ -27,9 +26,9 @@ FrameRoom derives permissions from database records rather than display labels:
 - **Anonymous visitor**: Can browse published portfolios, photographs, services, and public photographer or studio profiles. Cannot access private rooms, messages, or bookings.
 - **Client**: Can search the catalog, create creative projects, message providers, request bookings, agree on Shoot Briefs, select proofs, download final deliveries, and review completed bookings.
 - **Photographer**: Requires a photographer profile. Can publish portfolios and services at `/portfolio`, accept personal bookings, join one or more studios, and access assigned bookings.
-- **Studio manager**: Derived from active studio membership (studios are providers, not separate logins). A photographer profile is required before creating a studio at `/studio`. Each active studio keeps at least one manager who can manage team members, invitations, studio services, resources, schedules, and studio bookings.
+- **Studio manager**: Derived from active studio membership (studios are providers, not separate logins). Existing photographers and managers can create studios. Each active studio keeps at least one manager who can manage team members, invitations, studio services, resources, schedules, and studio bookings.
 - **Display specialties**: Titles such as retoucher or art director are display specialties only and do not grant authorization roles.
-- **System administrator**: Manually provisioned role for handling moderation reports and reviewing booking completions at `/admin` and `/admin/booking-completions`.
+- **Administration** uses dedicated accounts. Both administrative roles can review reports and booking completions. System administrators can act on them and manage access. Sign out to use a separate personal account.
 - **Removed or unassigned members**: Lose private access to studio management and private booking rooms immediately, while public catalog access and personal account data remain intact.
 
 ## Discovering photos, photographers, and studios
@@ -66,7 +65,7 @@ FrameRoom provides real-time messaging through the floating quick-chat launcher 
 
 All bookings are tracked at `/bookings` and `/bookings/:id`:
 
-1. **Request a booking**: Sign in, find a photographer at `/photographers` or studio at `/studios`, open a service and choose “Choose this service” (“Chọn gói này”). You can also start from a private chat quote. Choose an existing project or create one, describe the concept, select a future start time, check the price and click “Send booking invitation” (“Gửi lời mời đặt lịch”). The invitation stays pending until the provider confirms.
+1. **Request a booking** by selecting a package or private quote and preparing your project, time and price. Send the invitation when ready. On a public profile you can also select a day and time in UTC+7 and ask about it in chat. An inquiry leaves the schedule open. Only confirmation reserves the shoot.
 2. **Agree on a Shoot Brief**: Client and provider align on scope, deliverables, timeline, and terms in versioned Shoot Briefs. Both sides must approve the latest brief version.
 3. **Confirmation and scheduling**: Confirming a booking reserves the photographer and studio resources transactionally and provisions a private **Shoot Room**. For studio bookings, a manager assigns an active studio photographer and can reassign with a recorded reason if needed.
 4. **Collaborate in the Shoot Room**: Authorized participants exchange messages, reference files, and schedule updates inside the private booking room.
@@ -80,13 +79,16 @@ For the first preview round, upload photos directly or use Add Drive folder and 
 
 ### Client permission for portfolio photos
 
-At `/portfolio`, photographers can choose Request client photos, open a completed shoot and request permission for individual JPEG, PNG or WebP files delivered through FrameRoom. The client can allow or decline each request under Delivery in `/bookings`. Only approved photos can be copied to a personal draft. Publishing is a separate step. Drive links, ZIP and RAW files are ineligible.
+At `/portfolio`, photographers can search permission history by customer or shoot and filter by status. For a new request, choose a completed shoot, select eligible JPEG, PNG or WebP deliveries and review the selection before sending. Permissions belong to the individual photographer. The client can allow or decline each request under Delivery in `/bookings`. Only approved photos can be copied to a personal draft. Publishing is a separate step. Drive links, ZIP and RAW files are ineligible.
 
 ## Portfolios, services, and studio workspace
 
 - **Portfolio management** (`/portfolio`): Photographers upload albums, add captions and tags, set cover photos, and link example albums to services. Uploaded images are automatically optimized to WebP.
 - **Service management**: Create and edit photography packages with genre, price, duration, delivery terms, and optional add-ons.
-- **Studio management** (`/studio`): Create a studio (requires a photographer profile), invite team members, assign managers, manage studio availability, defaults, shared portfolios, and studio bookings.
+- **Package removal** is available in the editor options. Confirming removes the offering from new selections. Submitted bookings keep their terms and history.
+- **Studio work** starts at `/studio`. Select a studio to see upcoming work, projects and the calendar. Managers also see pending requests and completed booking value. The public preview opens separately.
+- **Settings** contains profile and availability controls for managers. Members can leave through Membership after confirmation, subject to assignment and last-manager safeguards.
+- **Team** lists members and roles. Managers can invite eligible professionals and review sent invitations. Member actions are in the row menu.
 
 ## Privacy, reporting, and community guidelines
 
