@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import type { Booking, PrivateQuote, Service } from '@frameroom/shared';
 import { Action, Feedback, Modal, QueryState } from '../../components/ui';
 import { currency, post } from '../../lib/api';
@@ -39,6 +39,7 @@ export function ConversationActions({
   onBooked: (booking: Booking) => void;
 }) {
   const t = useStrings();
+  const { studioId } = useParams();
   const { session } = useAuth();
   const slotKey = JSON.stringify(['booking-slot', session?.user.id, conversation.id]);
   const [context, setContext] = useState(() => {
@@ -205,7 +206,10 @@ export function ConversationActions({
                   </p>
                 </div>
                 {quote.bookingId ? (
-                  <Link to={`/bookings/${quote.bookingId}`} onClick={onClose}>
+                  <Link
+                    to={`${studioId ? '/studio/' + studioId : ''}/bookings/${quote.bookingId}`}
+                    onClick={onClose}
+                  >
                     {t.booking.title}
                   </Link>
                 ) : index > 0 ? (

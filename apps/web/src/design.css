@@ -1337,7 +1337,7 @@ body {
   .notification-preview {
     right: -56px;
   }
-  .topbar-actions > .avatar-trigger,
+  .topbar-actions > .profile-switch,
   .topbar-actions > .button-link {
     grid-column: 3;
     grid-row: 1;

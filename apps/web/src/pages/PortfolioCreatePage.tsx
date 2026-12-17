@@ -4,7 +4,7 @@ import {
   type AlbumDraft,
 } from '../features/catalog/portfolio-drafts';
 import { useEffect, useRef, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { portfolioInputSchema } from '@frameroom/shared';
 import {
   Action,
@@ -30,7 +30,7 @@ import type { Portfolio, Studio } from '../lib/types';
 export function PortfolioCreatePage() {
   const { profile } = useAuth();
   const [params] = useSearchParams();
-  const studio = params.get('studio') ?? '';
+  const studio = useParams().studioId ?? params.get('studio') ?? '';
   const key = JSON.stringify([profile?.id, studio]);
   return <CreateAlbum key={key} draftKey={key} initialOwner={studio} />;
 }
@@ -39,12 +39,15 @@ function CreateAlbum({ draftKey, initialOwner }: { draftKey: string; initialOwne
   const navigate = useNavigate();
   const { profile } = useAuth();
   const [owner, setOwner] = useState(initialOwner);
-  const personal = Boolean(profile?.roles.includes('photographer'));
+  const personal = !initialOwner && Boolean(profile?.roles.includes('photographer'));
   const needsStudios = Boolean(
     !personal || profile?.roles.includes('studio_manager') || initialOwner,
   );
   const studios = useApi<Studio[]>('/v1/me/studios', needsStudios);
-  const managers = studios.data?.filter((item) => item.role === 'manager') ?? [];
+  const managers =
+    studios.data?.filter(
+      (item) => item.role === 'manager' && (!initialOwner || item.id === initialOwner),
+    ) ?? [];
   const studio = owner || (!personal && managers.length === 1 ? managers[0].id : '');
   const selectedStudio = managers.find((item) => item.id === studio);
   const validOwner = studio ? Boolean(selectedStudio) : personal;
@@ -70,7 +73,7 @@ function CreateAlbum({ draftKey, initialOwner }: { draftKey: string; initialOwne
     let active = true;
     void readAlbumDraft(draftKey)
       .then((draft) => {
-        if (!active || !draft) return;
+        if (!active || !draft || (initialOwner && draft.owner !== initialOwner)) return;
         setOwner(draft.owner);
         setInfo(draft.info);
         setCreated(draft.created);
@@ -86,7 +89,7 @@ function CreateAlbum({ draftKey, initialOwner }: { draftKey: string; initialOwne
     return () => {
       active = false;
     };
-  }, [draftKey]);
+  }, [draftKey, initialOwner]);
   const input = portfolioInputSchema.safeParse({ ...info, status: 'draft' });
   const hasPhotos = selection.drafts.length > 0;
   const create = useTask(async () => {
@@ -117,7 +120,13 @@ function CreateAlbum({ draftKey, initialOwner }: { draftKey: string; initialOwne
       await patch('/v1/portfolios/' + portfolio.id, { ...input.data, status: 'published' });
     finished.current = true;
     await saveAlbumDraft(draftKey).catch(() => setStorageError(true));
-    if (mounted.current) navigate(`/portfolios/${portfolio.id}?edit=1`, { replace: true });
+    if (mounted.current)
+      navigate(
+        studio
+          ? `/studio/${studio}/portfolio/${portfolio.id}`
+          : `/portfolios/${portfolio.id}?edit=1`,
+        { replace: true },
+      );
   });
   const pending = create.isPending;
   const dirty = Boolean(info.title || info.description || drafts.length || created);
@@ -176,7 +185,14 @@ function CreateAlbum({ draftKey, initialOwner }: { draftKey: string; initialOwne
         title={t.portfolio.new}
         action={
           !pending && (
-            <Link className="button-link" to={selectedStudio ? `/studio/${studio}` : '/portfolio'}>
+            <Link
+              className="button-link"
+              to={
+                initialOwner || selectedStudio
+                  ? `/studio/${initialOwner || studio}?tab=portfolio`
+                  : '/portfolio'
+              }
+            >
               {t.back}
             </Link>
           )
@@ -239,6 +255,7 @@ function CreateAlbum({ draftKey, initialOwner }: { draftKey: string; initialOwne
                 ) : (
                   <Select
                     label={t.nav.studio}
+                    required={!personal}
                     value={selectedStudio?.id ?? (studio ? 'unavailable' : '')}
                     onChange={setOwner}
                   >
@@ -297,7 +314,14 @@ function CreateAlbum({ draftKey, initialOwner }: { draftKey: string; initialOwne
                       : t.portfolio.createDraft}
             </Action>
             {created && hasPhotos && !create.isPending ? (
-              <Link to={`/portfolios/${created.id}?edit=1`} replace>
+              <Link
+                to={
+                  studio
+                    ? `/studio/${studio}/portfolio/${created.id}`
+                    : `/portfolios/${created.id}?edit=1`
+                }
+                replace
+              >
                 {t.portfolio.openDraft}
               </Link>
             ) : null}

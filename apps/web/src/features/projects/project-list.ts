@@ -1,6 +1,15 @@
 import type { CreativeProject } from '@frameroom/shared';
 import type { Translations } from '../../lib/i18n';
 
+export function belongsToStudio(project: CreativeProject, studioId: string) {
+  if (project.studioId) return project.studioId === studioId;
+  return Boolean(
+    project.bookingId &&
+    project.serviceStudioId === studioId &&
+    (project.bookingRole === 'manager' || project.bookingRole === 'photographer'),
+  );
+}
+
 export function projectRole(t: Translations, p: CreativeProject, userId?: string) {
   switch (p.bookingRole) {
     case 'client':

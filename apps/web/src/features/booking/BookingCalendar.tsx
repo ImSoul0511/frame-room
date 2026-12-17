@@ -44,6 +44,7 @@ export function BookingCalendar({ bookings, studioId, readOnly = false }: Calend
   const personal = profile?.roles.includes('photographer') ?? false;
   const manager = profile?.roles.includes('studio_manager') ?? false;
   const canBlockTime = !readOnly && Boolean(studioId || personal || manager);
+  const prefix = studioId ? `/studio/${studioId}` : '';
   const remove = useTask((id: string) => api(`/v1/me/schedule/blocks/${id}`, { method: 'DELETE' }));
   const [creatingBlock, setCreatingBlock] = useState(false);
   const [month, setMonth] = useState(
@@ -239,7 +240,7 @@ export function BookingCalendar({ bookings, studioId, readOnly = false }: Calend
                   <div className="agenda-event agenda-shoot" key={booking.id}>
                     <Link
                       className="agenda-details"
-                      to={`/bookings/${booking.id}`}
+                      to={`${prefix}/bookings/${booking.id}`}
                       aria-disabled={isOptimisticId(booking.id)}
                       tabIndex={isOptimisticId(booking.id) ? -1 : undefined}
                     >
@@ -257,7 +258,10 @@ export function BookingCalendar({ bookings, studioId, readOnly = false }: Calend
                     booking.status === 'confirmed' &&
                     selected >= today &&
                     !isOptimisticId(booking.id) ? (
-                      <Link className="text-button" to={`/bookings/${booking.id}?change-time=1`}>
+                      <Link
+                        className="text-button"
+                        to={`${prefix}/bookings/${booking.id}?change-time=1`}
+                      >
                         {t.workspaceUi.proposeShootTime}
                       </Link>
                     ) : null}

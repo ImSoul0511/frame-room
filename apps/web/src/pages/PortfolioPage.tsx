@@ -3,25 +3,28 @@ import { AlbumFields, type AlbumInfo } from '../features/catalog/AlbumFields';
 import { EditablePortfolioCard } from '../features/catalog/PortfolioCard';
 import { useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import type { Portfolio, Image } from '../lib/types';
+import type { Portfolio, Image, Studio } from '../lib/types';
 import { api, patch } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { useApi, useTask } from '../lib/hooks';
 import { useStrings } from '../lib/i18n';
 import { Action, Feedback, Modal, PageHeading, QueryState, Select } from '../components/ui';
 import { PhotographerForm } from '../features/catalog/ProviderForms';
+import { AddPersonalService, PersonalServices } from '../features/catalog/PersonalServices';
 import { ReportButton } from './SettingsPage';
 import { PhotoGallery } from '../features/profiles/PhotoGallery';
 import { PortfolioUpload } from '../features/catalog/PortfolioUpload';
 import { SampleBookingPicker } from '../features/booking/PortfolioSamples';
 
-export function PortfolioPage() {
+export function PortfolioPage({ studio }: { studio?: Studio }) {
   const t = useStrings();
   const { profile } = useAuth();
   const list = useApi<Portfolio[]>('/v1/me/portfolios');
-  const albums = list.data ?? [];
-  const personal = Boolean(profile?.roles.includes('photographer'));
-  if (!personal && !profile?.roles.includes('studio_manager'))
+  const albums = (list.data ?? []).filter((album) =>
+    studio ? album.studioId === studio.id : !album.studioId,
+  );
+  const personal = !studio && Boolean(profile?.roles.includes('photographer'));
+  if (!studio && !personal && !profile?.roles.includes('studio_manager'))
     return (
       <>
         <PageHeading title={t.portfolio.profile} />
@@ -36,12 +39,16 @@ export function PortfolioPage() {
         <h1>{t.workspaceUi.portfolioNav}</h1>
         <div className="portfolio-editor-toolbar">
           {personal && <SampleBookingPicker />}
-          <Link className="button-link dark" to="/portfolio/new">
+          {personal && <AddPersonalService />}
+          <Link
+            className="button-link dark"
+            to={studio ? `/studio/${studio.id}/portfolio/new` : '/portfolio/new'}
+          >
             <span aria-hidden="true">＋</span> {t.portfolio.new}
           </Link>
         </div>
       </header>
-      <QueryState query={list} empty={list.data?.length === 0} />
+      <QueryState query={list} empty={list.isSuccess && albums.length === 0} />
       {albums.length ? (
         <div className="media-grid portfolio-list-grid">
           {albums.map((portfolio) => (
@@ -49,15 +56,16 @@ export function PortfolioPage() {
           ))}
         </div>
       ) : null}
+      {personal && <PersonalServices showCreate={false} />}
     </>
   );
 }
 export function PortfolioDetailPage() {
   const t = useStrings();
-  const { id = '' } = useParams();
+  const { id = '', studioId } = useParams();
   const { profile } = useAuth();
   const [params] = useSearchParams();
-  const canEdit = Boolean(profile && params.get('edit') === '1');
+  const canEdit = Boolean(profile && (studioId || params.get('edit') === '1'));
   const detail = useApi<{ portfolio: Portfolio; images: Image[] }>(
     `/v1/${canEdit ? 'me/' : ''}portfolios/${id}`,
     true,
@@ -82,15 +90,10 @@ export function PortfolioDetailPage() {
       status: 'published',
     });
   });
-  const remove = useTask(async () => {
-    await api(`/v1/portfolios/${id}`, { method: 'DELETE' });
-    nav(
-      detail.data?.portfolio.studioId ? `/studio/${detail.data.portfolio.studioId}` : '/portfolio',
-      { replace: true },
-    );
-  });
-  if (!detail.data) return <QueryState query={detail} />;
+  const remove = useTask(() => api(`/v1/portfolios/${id}`, { method: 'DELETE' }));
+  if (!detail.data || detail.isError) return <QueryState query={detail} />;
   const p = detail.data.portfolio;
+  if (studioId && p.studioId !== studioId) return <p role="alert">{t.errors.not_found}</p>;
   const photos = detail.data.images;
   if (canEdit) {
     return (
@@ -107,6 +110,8 @@ export function PortfolioDetailPage() {
             {p.status === 'published' && (
               <Link
                 className="album-tool"
+                target={studioId ? '_blank' : undefined}
+                rel="noopener noreferrer"
                 to={'/portfolios/' + id}
                 aria-label={t.site.viewAlbum}
                 title={t.site.viewAlbum}
@@ -208,7 +213,13 @@ export function PortfolioDetailPage() {
                   pending={remove.isPending}
                   disabled={update.isPending}
                   onClick={() => {
-                    if (window.confirm(`${t.portfolio.deleteAlbum} · ${p.title}?`)) remove.mutate();
+                    if (window.confirm(`${t.portfolio.deleteAlbum} · ${p.title}?`))
+                      remove.mutate(undefined, {
+                        onSuccess: () =>
+                          nav(p.studioId ? `/studio/${p.studioId}?tab=portfolio` : '/portfolio', {
+                            replace: true,
+                          }),
+                      });
                   }}
                 >
                   {t.portfolio.deleteAlbum}

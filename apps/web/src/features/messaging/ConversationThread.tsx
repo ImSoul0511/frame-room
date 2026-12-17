@@ -13,7 +13,7 @@ import {
   useQueryClient,
   type InfiniteData,
 } from '@tanstack/react-query';
-import { Link } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import type { PrivateQuote } from '@frameroom/shared';
 import { UserAvatar } from '../../components/UserAvatar';
 import { api, isUnauthorized, post, upload } from '../../lib/api';
@@ -47,6 +47,7 @@ export function ConversationThread({
   onBack?: () => void;
 }) {
   const t = useStrings();
+  const { studioId } = useParams();
   const client = useQueryClient();
   const id = conversation.id;
   const isRoom = Boolean(conversation.bookingId);
@@ -327,6 +328,11 @@ export function ConversationThread({
           ) : isRoom ? (
             <small>{t.messaging.projectAudience}</small>
           ) : null}
+          {studioId && conversation.bookingId && (
+            <Link to={`/studio/${studioId}/bookings/${conversation.bookingId}`}>
+              {t.messaging.viewBooking}
+            </Link>
+          )}
           {!isRoom && !isTeam && isClient ? (
             <Link className="messenger-profile-link" to={`/providers/${provider}`}>
               {t.discovery.viewProfile}
@@ -356,7 +362,9 @@ export function ConversationThread({
       {sentBookingId && (
         <p className="messenger-booking-confirmation" role="status">
           {t.messaging.bookingSent}{' '}
-          <Link to={`/bookings/${sentBookingId}`}>{t.messaging.viewBooking}</Link>
+          <Link to={`${studioId ? '/studio/' + studioId : ''}/bookings/${sentBookingId}`}>
+            {t.messaging.viewBooking}
+          </Link>
         </p>
       )}
       {conversation.roomStatus === 'closed' ? (

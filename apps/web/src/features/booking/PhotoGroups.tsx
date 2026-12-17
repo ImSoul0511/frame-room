@@ -5,6 +5,7 @@ import { patch, RequestError } from '../../lib/api';
 import { useTask } from '../../lib/hooks';
 import { useStrings } from '../../lib/i18n';
 import { useAuth } from '../../lib/auth';
+import { useWorkspacePath } from './use-booking-workspace';
 import type { Image, Workspace } from '../../lib/types';
 
 export function previewGroups(photos: Image[]) {
@@ -100,7 +101,7 @@ function GroupEditor({
   const [selected, setSelected] = useState(new Map<string, string | null>());
   const groups = previewGroups(photos);
   const labels = new Map([...groups.keys()].map((key, index) => [key, index + 1]));
-  const workspace = ['api', session?.user.id, '/v1/bookings/' + bookingId + '/workspace'];
+  const workspace = ['api', session?.user.id, useWorkspacePath(bookingId)];
   const save = useTask(
     async (action: GroupChange) => {
       const images = Array.from(selected, ([id, key]) => ({ id, key }));

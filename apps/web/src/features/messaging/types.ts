@@ -15,6 +15,7 @@ export type Conversation = {
   canReplyAsStudio?: boolean;
   bookingId?: string;
   projectId?: string;
+  projectStudioId?: string | null;
   projectTitle?: string;
   roomStatus?: 'open' | 'closed';
 };

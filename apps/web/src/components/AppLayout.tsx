@@ -1,6 +1,7 @@
-import { Outlet, Link, useLocation, useNavigationType } from 'react-router-dom';
+import { Outlet, Link, useLocation, useMatch, useNavigationType } from 'react-router-dom';
 import { Suspense, useLayoutEffect, useRef } from 'react';
 import { useAuth } from '../lib/auth';
+import { hasStudioAccess } from '../lib/auth-navigation';
 import { useStrings } from '../lib/i18n';
 import { LanguageSwitcher } from './LanguageSwitcher';
 import { ThemeSwitcher } from './ThemeSwitcher';
@@ -18,6 +19,9 @@ export function AppLayout() {
   const t = useStrings();
   const { profile, session, loading } = useAuth();
   const { pathname, search, hash, key } = useLocation();
+  const studioMatch = useMatch('/studio/:id/*');
+  const canSwitch = hasStudioAccess(profile?.roles);
+  const studioId = canSwitch ? studioMatch?.params.id : undefined;
   const action = useNavigationType();
   const previousPath = useRef(pathname);
   const authScreen = ['/auth', '/auth/callback', '/reset-password', '/onboarding'].includes(
@@ -72,7 +76,11 @@ export function AppLayout() {
       <div className="app-body">
         <div className="site-header">
           <div className="masthead">
-            <Link className="brand" to="/home" aria-label="FrameRoom">
+            <Link
+              className="brand"
+              to={studioId ? `/studio/${studioId}` : '/home'}
+              aria-label="FrameRoom"
+            >
               <svg
                 width="34"
                 height="34"
@@ -93,11 +101,18 @@ export function AppLayout() {
             <div className="topbar-actions">
               <ThemeSwitcher />
               <LanguageSwitcher compact />
-              {!authScreen && <UserSearch />}
-              {session && <NotificationBell />}
+              {!authScreen && !studioId && <UserSearch />}
+              {session && !studioId && <NotificationBell />}
+              {session && studioId && (
+                <Link className="personal-return" to="/profile">
+                  {t.personalProfile}
+                </Link>
+              )}
               {session ? (
                 <AccountMenu
+                  canSwitch={canSwitch}
                   key={pathname}
+                  studioId={studioId}
                   displayName={profile?.displayName ?? 'F'}
                   avatarPath={profile?.avatarPath}
                 />
@@ -112,15 +127,17 @@ export function AppLayout() {
             </div>
           </div>
         </div>
-        <ScrollHeader key={pathname} fixed={pathname === '/messages'}>
-          <div className="navigation-sticky">
-            <div className="navigation-bar">
-              <PrimaryNavigation key={pathname} />
+        {!studioId && (
+          <ScrollHeader key={pathname} fixed={pathname === '/messages'}>
+            <div className="navigation-sticky">
+              <div className="navigation-bar">
+                <PrimaryNavigation key={pathname} />
+              </div>
             </div>
-          </div>
-        </ScrollHeader>
+          </ScrollHeader>
+        )}
         <main id="main" className="main-content">
-          <DetailBack />
+          {!studioId && <DetailBack />}
           <Suspense
             fallback={
               <p className="loading" role="status">
@@ -131,7 +148,7 @@ export function AppLayout() {
             <Outlet />
           </Suspense>
         </main>
-        {pathname !== '/messages' && (
+        {pathname !== '/messages' && !studioId && (
           <>
             <ScrollToTop />
             {(!authScreen ||

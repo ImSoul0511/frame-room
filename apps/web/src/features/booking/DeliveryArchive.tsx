@@ -5,6 +5,7 @@ import { Action } from '../../components/ui';
 import { useTask } from '../../lib/hooks';
 import { useStrings } from '../../lib/i18n';
 import type { Workspace } from '../../lib/types';
+import { useWorkspacePath } from './use-booking-workspace';
 
 type Files = Workspace['deliveries'];
 
@@ -27,9 +28,9 @@ export function DeliveryArchive({ files, bookingId }: { files: Files; bookingId:
   const t = useStrings();
   const client = useQueryClient();
   const { session } = useAuth();
+  const workspacePath = useWorkspacePath(bookingId);
   const current = () =>
-    client.getQueryData<Workspace>(['api', session?.user.id, `/v1/bookings/${bookingId}/workspace`])
-      ?.deliveries ?? files;
+    client.getQueryData<Workspace>(['api', session?.user.id, workspacePath])?.deliveries ?? files;
   const photos = files.filter((file) => !file.driveUrl && !/\.zip$/i.test(file.fileName));
   const zip = useTask(async () => {
     const name = 'FrameRoom.zip';

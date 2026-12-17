@@ -5,7 +5,12 @@ import { projectInputSchema, type CreativeProject } from '@frameroom/shared';
 import { dateTime, post } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { bookingStatusLabel } from '../features/booking/booking-status';
-import { projectRole, sortProjects, needsAction } from '../features/projects/project-list';
+import {
+  belongsToStudio,
+  projectRole,
+  sortProjects,
+  needsAction,
+} from '../features/projects/project-list';
 import { ProjectArchiveAction } from '../features/projects/ProjectArchiveAction';
 import { SHOOT_TIME_ZONE } from '../features/booking/booking-schedule';
 import { useApi, useTask } from '../lib/hooks';
@@ -26,25 +31,40 @@ import {
 import { LeafBranch } from '../components/LeafBranch';
 import '../features/projects/projects-list.css';
 
-export function ProjectsPage() {
+export function ProjectsPage({ studio }: { studio?: Studio }) {
   const t = useStrings();
   const { language } = useLanguage();
   const [params, setParams] = useSearchParams();
   const archived = params.get('archived') === 'true';
+  const filters = new URLSearchParams();
+  if (studio) filters.set('studioId', studio.id);
+  if (archived) filters.set('archived', 'true');
   const projects = useApi<CreativeProject[]>(
-    archived ? '/v1/creative-projects?archived=true' : '/v1/creative-projects',
+    `/v1/creative-projects${filters.size ? '?' + filters : ''}`,
     true,
     30000,
   );
-  const { session } = useAuth();
+  const { session, profile } = useAuth();
   const [order, setOrder] = useState('updated');
-  const sorted = sortProjects(projects.data ?? [], order, language, projects.dataUpdatedAt);
-  const invitations = projects.data?.flatMap(({ id, title, sentInvitation }) =>
+  const visible = (projects.data ?? []).filter((p) => !studio || belongsToStudio(p, studio.id));
+  const sorted = sortProjects(visible, order, language, projects.dataUpdatedAt);
+  const invitations = visible.flatMap(({ id, title, sentInvitation }) =>
     sentInvitation ? [{ id, title, ...sentInvitation }] : [],
   );
-  const studios = useApi<Studio[]>('/v1/me/studios');
+  const studios = useApi<Studio[]>(
+    '/v1/me/studios',
+    !studio && Boolean(profile?.roles.includes('studio_manager')),
+  );
   const managed = (studios.data ?? []).filter((s) => s.role === 'manager');
-  const [studioId, setStudioId] = useState('');
+  const [studioId, setStudioId] = useState(studio?.id ?? '');
+  const canCreate = !studio || studio.role === 'manager';
+  const projectPath = (id: string) =>
+    studio ? `/studio/${studio.id}/projects/${id}` : `/projects/${id}`;
+  const showArchive = (show: boolean) =>
+    setParams({
+      ...(studio && { tab: 'projects' }),
+      ...(show && { archived: 'true' }),
+    });
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState('');
   const [idea, setIdea] = useState('');
@@ -55,12 +75,11 @@ export function ProjectsPage() {
   });
   const create = useTask(
     async () => {
-      const p = await post<CreativeProject>('/v1/creative-projects', {
+      return post<CreativeProject>('/v1/creative-projects', {
         title,
         idea,
         ...(studioId && { studioId }),
       });
-      navigate(`/projects/${p.id}`);
     },
     { onMutate: () => setOpen(false), onError: () => setOpen(true) },
   );
@@ -71,29 +90,27 @@ export function ProjectsPage() {
         subtitle={t.project.subtitle}
         artwork={<LeafBranch className="project-branch" />}
         action={
-          <Action pending={create.isPending} onClick={() => setOpen(true)}>
-            {t.project.new}
-          </Action>
+          canCreate && (
+            <Action pending={create.isPending} onClick={() => setOpen(true)}>
+              {t.project.new}
+            </Action>
+          )
         }
       />
       <div className="tabs" role="group" aria-label={t.project.title}>
-        <button type="button" aria-pressed={!archived} onClick={() => setParams({})}>
+        <button type="button" aria-pressed={!archived} onClick={() => showArchive(false)}>
           {t.project.current}
         </button>
-        <button
-          type="button"
-          aria-pressed={archived}
-          onClick={() => setParams({ archived: 'true' })}
-        >
+        <button type="button" aria-pressed={archived} onClick={() => showArchive(true)}>
           {t.project.archived}
         </button>
       </div>
       <QueryState query={projects} />
-      {projects.isSuccess && projects.data.length === 0 && (
+      {projects.isSuccess && visible.length === 0 && (
         <section className="projects-empty">
           <h2>{archived ? t.project.emptyArchive : t.project.empty}</h2>
           <p>{archived ? t.project.archiveHint : t.project.emptyHint}</p>
-          {!archived && (
+          {!archived && !studio && (
             <Link className="button-link" to="/inspiration">
               {t.design.browsePhotos}
             </Link>
@@ -107,7 +124,7 @@ export function ProjectsPage() {
             {invitations.map(({ id, title, serviceName, recipientName, scheduledStart }) => (
               <li key={id}>
                 <div>
-                  <Link to={`/projects/${id}`}>
+                  <Link to={projectPath(id)}>
                     <strong>{title}</strong>
                   </Link>
                   <p>{[recipientName, serviceName].filter(Boolean).join(' · ')}</p>
@@ -118,10 +135,10 @@ export function ProjectsPage() {
                 <Status status="pending" />
                 {Date.parse(scheduledStart) > projects.dataUpdatedAt && (
                   <div className="row wrap">
-                    <Link className="button-link" to={`/projects/${id}?invitation=edit`}>
+                    <Link className="button-link" to={`${projectPath(id)}?invitation=edit`}>
                       {t.booking.editInvitation}
                     </Link>
-                    <Link className="text-button" to={`/projects/${id}?invitation=withdraw`}>
+                    <Link className="text-button" to={`${projectPath(id)}?invitation=withdraw`}>
                       {t.booking.withdrawInvitation}
                     </Link>
                   </div>
@@ -131,11 +148,11 @@ export function ProjectsPage() {
           </ul>
         </section>
       ) : null}
-      {Boolean(projects.data?.length) && (
+      {visible.length > 0 && (
         <section className="projects-list">
           <div className="projects-toolbar">
             <h2>
-              {archived ? t.project.archived : t.project.all} <span>({projects.data?.length})</span>
+              {archived ? t.project.archived : t.project.all} <span>({visible.length})</span>
             </h2>
             <Select label={t.discovery.sort} value={order} onChange={setOrder}>
               <option value="updated">{t.workspaceUi.recentFirst}</option>
@@ -153,7 +170,7 @@ export function ProjectsPage() {
                   <Link
                     className="project-list-link"
                     data-action={needsAction(p, projects.dataUpdatedAt) || undefined}
-                    to={`/projects/${p.id}`}
+                    to={projectPath(p.id)}
                     aria-disabled={pending}
                     tabIndex={pending ? -1 : undefined}
                   >
@@ -225,7 +242,7 @@ export function ProjectsPage() {
           </ul>
         </section>
       )}
-      {open ? (
+      {open && canCreate ? (
         <Modal title={t.project.new} onClose={() => setOpen(false)}>
           <Form
             noValidate
@@ -249,10 +266,13 @@ export function ProjectsPage() {
                 return;
               }
               setFieldErrors({});
-              create.mutate();
+              create.mutate(undefined, {
+                onSuccess: (p) =>
+                  navigate(studioId ? `/studio/${studioId}/projects/${p.id}` : projectPath(p.id)),
+              });
             }}
           >
-            {managed.length > 0 && (
+            {!studio && managed.length > 0 && (
               <Select label={t.workspaceUi.projectOwner} value={studioId} onChange={setStudioId}>
                 <option value="">{t.messaging.personal}</option>
                 {managed.map((studio) => (

@@ -25,7 +25,10 @@ export const inboxUrl = ({ id, kind, tab, showWorkList }: InboxSelection = {}) =
         ? '/messages?tab=studio'
         : '/messages';
 
-export const projectMessagesUrl = (projectId: string) => `/messages?project=${projectId}`;
+export const projectMessagesUrl = (projectId: string, studioId?: string) =>
+  studioId
+    ? `/studio/${studioId}?tab=messages&project=${projectId}`
+    : `/messages?project=${projectId}`;
 
 export function useInboxConversations(path: string, enabled = true) {
   const refreshInterval = 15_000;

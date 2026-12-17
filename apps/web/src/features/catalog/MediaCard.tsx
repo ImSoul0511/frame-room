@@ -18,7 +18,8 @@ export function MediaCard({
   deferImage = false,
   prioritizeImage = false,
 }: {
-  portfolio: Pick<Portfolio, 'id' | 'title'> & Partial<Pick<Portfolio, 'status' | 'ownerName'>>;
+  portfolio: Pick<Portfolio, 'id' | 'title'> &
+    Partial<Pick<Portfolio, 'status' | 'ownerName' | 'studioId'>>;
   image?: string | null;
   title?: string;
   description?: string;
@@ -84,7 +85,12 @@ export function MediaCard({
       ) : (
         <Link
           className="media-card-image collection-image"
-          to={destination ?? albumUrl}
+          to={
+            destination ??
+            (edit && portfolio.studioId
+              ? `/studio/${portfolio.studioId}/portfolio/${portfolio.id}`
+              : albumUrl)
+          }
           aria-disabled={isOptimisticId(portfolio.id)}
           tabIndex={isOptimisticId(portfolio.id) ? -1 : undefined}
           aria-label={imageLabel}

@@ -45,11 +45,13 @@ export function Inbox({
   const seen = useMessageReadState(session?.user.id);
   const active = list.data.find((item) => item.id === selection.id);
   const activeKind = active ? conversationKind(active) : selection.kind;
-  const tab = active
+  const requestedTab = active
     ? conversationTab(active)
     : activeKind === 'studio_team' || activeKind === 'project_group' || activeKind === 'project'
       ? 'work'
       : (selection.tab ?? 'personal');
+  const showStudioTab = Boolean(profile?.roles.includes('studio_manager'));
+  const tab = requestedTab === 'studio' && !showStudioTab ? 'personal' : requestedTab;
   const work = tab === 'work';
   const [studioFilter, setStudioFilter] = useState('');
   const [assistantOpen, setAssistantOpen] = useState(false);
@@ -90,10 +92,6 @@ export function Inbox({
     studio: t.messaging.noStudioConversations,
     work: t.messaging.noWorkGroups,
   };
-  const showStudioTab =
-    tab === 'studio' ||
-    profile?.roles.includes('studio_manager') ||
-    list.data.some((item) => item.canReplyAsStudio);
   const projects = useApi<Pick<CreativeProject, 'id' | 'title'>[]>(
     '/v1/creative-projects',
     Boolean(session && work),
