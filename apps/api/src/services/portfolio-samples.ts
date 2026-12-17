@@ -29,14 +29,34 @@ const sampleFile = `d.drive_url is null and d.mime_type in ('image/jpeg','image/
 
 export function listSampleBookings(tx: Transaction, userId: string) {
   return tx.rows(
-    `select b.id,b.service_name,b.scheduled_start,c.display_name as client_name
+    `select b.id,b.service_name,b.scheduled_start,c.display_name as client_name,
+       c.user_name as client_user_name,c.avatar_path as client_avatar_path,
+       photos.photo_count,photos.requests
      from bookings b join profiles c on c.id=b.client_id
      join photographers p on p.user_id=$1
+     cross join lateral (
+       select count(*)::int as photo_count,
+         coalesce(jsonb_agg(to_jsonb(latest) order by latest.updated_at desc)
+           filter (where latest.delivery_id is not null), '[]'::jsonb) as requests
+       from deliveries d
+       left join (
+         select distinct on (e.details->>'deliveryId')
+           e.details->>'deliveryId' as delivery_id, e.details->>'status' as status,
+           min(e.created_at) filter (where e.details->>'status'='pending')
+             over (partition by e.details->>'deliveryId') as requested_at,
+           e.created_at as updated_at
+         from private.booking_events e
+         where e.booking_id=b.id and e.event='portfolio_sample'
+           and e.details->>'photographerId'=p.id::text
+         order by e.details->>'deliveryId',e.created_at desc,e.id desc
+       ) latest on latest.delivery_id=d.id::text
+       where d.booking_id=b.id and ${sampleFile}
+     ) photos
      where b.status='completed' and b.client_id<>$1
        and private.can_read_booking(b.id) and private.provider_side(b.id)
        and (b.photographer_id=p.id or exists (
          select 1 from booking_attendance a where a.booking_id=b.id and a.photographer_id=p.id))
-       and exists (select 1 from deliveries d where d.booking_id=b.id and ${sampleFile})
+       and photos.photo_count>0
      order by b.scheduled_start desc,b.id`,
     [userId],
   );
