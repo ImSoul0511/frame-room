@@ -49,7 +49,7 @@ test('language names stay complete and search focus shows only the caret', async
   expect(popupBounds!.y).toBeGreaterThanOrEqual(controlBounds!.y + controlBounds!.height - 1);
   await page.keyboard.press('Escape');
   const input = page.getByRole('combobox', {
-    name: 'Search photographers by name, contact email or style',
+    name: 'Search photographers and studios by name, username, contact email or style',
   });
   await input.click();
   await expect(input).toBeFocused();
@@ -84,6 +84,37 @@ test('language names stay complete and search focus shows only the caret', async
     ).toBe(true);
   }
 });
+
+for (const [selector, term, start] of [
+  ['#user-search', '@mai_photo', '/explore?mode=style&tag=soft&sort=newest'],
+  ['#discovery-sidebar-query', '@mai_photo', '/explore?mode=style&tags=soft,warm'],
+  ['#user-search', 'mai_photo', '/home'],
+]) {
+  test(`username search via ${selector} from ${start}`, async ({ page }) => {
+    const provider = {
+      id: '11111111-1111-4111-8111-111111111111',
+      type: 'photographer',
+      displayName: 'Mai Studio',
+      userName: 'mai_photo',
+      genres: [],
+      styles: [],
+    };
+    await page.route('**/v1/**', (route) => {
+      const url = new URL(route.request().url());
+      const match =
+        ['/v1/photographers', '/v1/explore'].includes(url.pathname) &&
+        url.searchParams.get('q') === provider.userName;
+      return route.fulfill({ json: { data: match ? [provider] : [] } });
+    });
+    await page.goto(start);
+    const search = page.locator(selector);
+    await search.fill(term);
+    await expect(page.getByRole('option', { name: /@mai_photo/ })).toBeVisible();
+    await search.press('Enter');
+    await expect(page).toHaveURL(/\/explore\?q=mai_photo$/);
+    await expect(page.locator('.directory-card').getByText('@mai_photo')).toBeVisible();
+  });
+}
 
 test('header email search opens provider results from the style tab', async ({ page }) => {
   await page.route('**/v1/**', (route) => route.fulfill({ json: { data: [] } }));

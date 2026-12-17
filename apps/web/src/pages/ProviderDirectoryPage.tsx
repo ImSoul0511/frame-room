@@ -10,6 +10,7 @@ import { Action, QueryState, Select } from '../components/ui';
 import { ProviderCard } from '../features/catalog/ProviderCard';
 import { ProvinceSelect } from '../features/catalog/ProvinceSelect';
 import { ProviderLookup } from '../features/catalog/ProviderLookup';
+import { providerTerm } from '../features/catalog/provider-search';
 
 export function ProviderDirectoryPage({ type }: { type: 'photographer' | 'studio' }) {
   const [params] = useSearchParams();
@@ -61,7 +62,7 @@ function ProviderDirectory({ type }: { type: 'photographer' | 'studio' }) {
           event.preventDefault();
           const next = new URLSearchParams(params);
           for (const [key, value] of [
-            ['q', draftQuery.trim().slice(0, maxEmailLength)],
+            ['q', providerTerm(draftQuery).slice(0, maxEmailLength)],
             ['city', draftCity],
             ['genre', draftGenre],
           ]) {

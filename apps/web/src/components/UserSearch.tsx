@@ -1,6 +1,10 @@
 import { useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { lookupEmailSchema } from '@frameroom/shared';
+import {
+  clearPhotoFilters,
+  providerTerm,
+  targetsProvider,
+} from '../features/catalog/provider-search';
 import { ProviderLookup } from '../features/catalog/ProviderLookup';
 import { useStrings } from '../lib/i18n';
 
@@ -29,14 +33,12 @@ function UserSearchForm() {
           aria-label={t.discovery.userSearch}
           onSubmit={(event) => {
             event.preventDefault();
-            const query = draft.trim().replace(/^@/, '').trim();
+            const query = providerTerm(draft);
             if (!query) return;
             const params = new URLSearchParams(
               location.pathname === '/explore' ? location.search : '',
             );
-            if (params.get('mode') === 'style' && lookupEmailSchema.safeParse(query).success) {
-              for (const key of ['mode', 'tag', 'tags', 'sort']) params.delete(key);
-            }
+            if (params.get('mode') === 'style' && targetsProvider(draft)) clearPhotoFilters(params);
             params.set('q', query);
             navigate(`/explore?${params}`);
           }}
@@ -51,11 +53,7 @@ function UserSearchForm() {
             placeholder={t.discovery.searchPhotographersPlaceholder}
             onChange={(event) => onChange(event.target.value)}
           />
-          <button
-            type="submit"
-            aria-label={t.discovery.userSearch}
-            disabled={!draft.trim().replace(/^@/, '').trim()}
-          >
+          <button type="submit" aria-label={t.discovery.userSearch} disabled={!providerTerm(draft)}>
             <svg
               viewBox="0 0 24 24"
               width="19"

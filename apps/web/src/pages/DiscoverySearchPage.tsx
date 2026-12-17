@@ -3,13 +3,19 @@ import { useState } from 'react';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
 import { genres, maxEmailLength } from '@frameroom/shared';
-import { Action, Field, QueryState, Select } from '../components/ui';
+import { Action, QueryState, Select } from '../components/ui';
+import { MoneyField } from '../components/MoneyField';
 import { PhotoDiscoveryGrid } from '../features/catalog/PhotoDiscoveryGrid';
 import { useDiscoveryPhotos } from '../features/catalog/useDiscoveryPhotos';
 import { TagFilterDialog } from '../features/catalog/TagFilterDialog';
 import { ProviderCard } from '../features/catalog/ProviderCard';
 import { ProvinceSelect } from '../features/catalog/ProvinceSelect';
 import { ProviderLookup } from '../features/catalog/ProviderLookup';
+import {
+  clearPhotoFilters,
+  providerTerm,
+  targetsProvider,
+} from '../features/catalog/provider-search';
 import { api } from '../lib/api';
 import { useStrings } from '../lib/i18n';
 import '../discovery.css';
@@ -50,8 +56,10 @@ function DiscoverySearch() {
   ].filter(Boolean).length;
   const applySearch = (draftTags = selectedTags) => {
     const next = new URLSearchParams(params);
+    const searchPhotos = mode === 'style' && !targetsProvider(draftQuery);
+    if (mode === 'style' && !searchPhotos) clearPhotoFilters(next);
     for (const [key, value] of [
-      ['q', mode === 'style' ? draftQuery.trim() : draftQuery.trim().replace(/^@/, '').trim()],
+      ['q', searchPhotos ? draftQuery.trim() : providerTerm(draftQuery)],
       ['city', draftCity],
       ['genre', draftGenre],
       ['priceMax', mode === 'style' ? '' : draftPrice],
@@ -62,8 +70,8 @@ function DiscoverySearch() {
     }
     next.delete('tag');
     next.delete('tags');
-    if (mode === 'style' && draftTags.length === 1) next.set('tag', draftTags[0]);
-    else if (mode === 'style' && draftTags.length) next.set('tags', draftTags.join(','));
+    if (searchPhotos && draftTags.length === 1) next.set('tag', draftTags[0]);
+    else if (searchPhotos && draftTags.length) next.set('tags', draftTags.join(','));
     setParams(next);
     setFiltersOpen(false);
   };
@@ -133,7 +141,7 @@ function DiscoverySearch() {
               label={t.discovery.userSearch}
               value={draftQuery}
               onChange={setDraftQuery}
-              enabled={mode === 'photographers'}
+              enabled={mode === 'photographers' || targetsProvider(draftQuery)}
               maxLength={mode === 'style' ? 120 : maxEmailLength}
             >
               {({ onChange, ...input }) => (
@@ -251,10 +259,10 @@ function DiscoverySearch() {
               <TagFilterDialog selected={selectedTags} onChange={applySearch} />
             ) : (
               <>
-                <Field
+                <MoneyField
                   label={t.workspaceUi.maxPrice}
                   value={draftPrice}
-                  onChange={(value) => setDraftPrice(value.replace(/[^0-9]/g, ''))}
+                  onChange={setDraftPrice}
                 />
                 <Select
                   label={t.workspaceUi.minRating}
