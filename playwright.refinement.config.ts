@@ -1,0 +1,39 @@
+import { defineConfig } from '@playwright/test';
+import config from './playwright.config';
+
+// Isolate the regression fixtures from developer services and scheduled API jobs.
+process.env.VITE_SUPABASE_URL = 'http://fixture.localhost:54321';
+process.env.VITE_SUPABASE_ANON_KEY = 'fixture-public-key';
+process.env.VITE_API_URL = 'http://127.0.0.1:4000';
+const baseURL = 'http://localhost:5189';
+export default defineConfig({
+  ...config,
+  testMatch: [
+    '**/booking-calendar.spec.ts',
+    '**/studio-membership.spec.ts',
+    '**/studio-manager-photographer.spec.ts',
+    '**/studio-settings.spec.ts',
+    '**/admin.spec.ts',
+    '**/auth-validation.spec.ts',
+    '**/studio-scope.spec.ts',
+    '**/package-retirement.spec.ts',
+    '**/portfolio-permissions.spec.ts',
+    '**/project-settings.spec.ts',
+    '**/portfolio-grid.spec.ts',
+    '**/photo-discovery.spec.ts',
+    '**/project-progress.spec.ts',
+    '**/messaging.spec.ts',
+    '**/header.spec.ts',
+    '**/studio-availability.spec.ts',
+  ],
+  grep: /studio overview|studio photographer sees|admin|onboarding|signup identifies|team controls|leaving via|sole studio|studio dashboard|completed project can|studio links|retire a|permission|settings|studio switching|personal packages|individual photos|role-specific stages|availability inquiry|public navigation|studio availability|a customer carries a project/,
+  workers: 2,
+  outputDir: '.artifacts/refine-playwright',
+  use: { ...config.use, baseURL, trace: 'off' },
+  webServer: {
+    command: 'pnpm --filter web dev --port 5189',
+    url: baseURL,
+    reuseExistingServer: false,
+    timeout: 90000,
+  },
+});
