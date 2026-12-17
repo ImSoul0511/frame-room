@@ -117,29 +117,22 @@ Process variables override the API's root .env. Vite loads root environment file
 
 ## Deployment
 
-Production builds use the GitHub `deploy` branch. A local commit reaches the hosting providers after it is pushed to `origin/deploy`.
+Both Render services deploy from `main` in `ImSoul0511/frame-room`. The [Blueprint](render.yaml) builds from the repository root.
 
-### Render API
+| Existing Render service | Type                           | Public URL                                  |
+| ----------------------- | ------------------------------ | ------------------------------------------- |
+| `frame-room`            | Node API and background worker | https://frame-room-lf2g.onrender.com/health |
+| `frame-room-1`          | Static site                    | https://frame-room-1.onrender.com           |
 
-The existing `frame-room` service is connected to `ImSoul0511/frame-room` on branch `deploy` with **Auto-Deploy → On Commit**. To restore this setup, use **Settings → Build → Source** and select the repository under the connected GitHub account. For a service managed by a Blueprint, sync [render.yaml](render.yaml) from `deploy` to apply those settings. [Render auto-deploy settings](https://render.com/docs/deploys#configuring-auto-deploys)
+### Connect the existing services
 
-Use the repository root and the build, start and health-check commands from [render.yaml](render.yaml). Keep the Supabase server variables on the Render service and set `WEB_ORIGIN` to the exact Cloudflare site origin. The hosted start command runs both the API and the background consumer.
+Select `main` as the Blueprint source branch, use `render.yaml` and enable auto-sync. If a Blueprint already manages the API, update that Blueprint. [Adopt the existing resources](https://render.com/docs/infrastructure-as-code#adding-an-existing-resource) when Render asks how to handle name conflicts. Review the service names, types and IDs before applying. If Render proposes creating either service, cancel and check the Dashboard names against the YAML. A replacement site can receive a different URL.
 
-### Cloudflare Worker
+Keep the existing Supabase variables on each service. The static build needs only the public `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in addition to the API URL set in the Blueprint. Keep database and service-role credentials on the API. Verify variables marked `sync: false` in each service's Environment settings.
 
-Connect the existing `frameroom-web` Worker under **Settings → Builds** to `ImSoul0511/frame-room`. Use these settings for [Workers Builds](https://developers.cloudflare.com/workers/ci-cd/builds/configuration/).
+Set the [Supabase Auth Site URL](https://supabase.com/docs/guides/auth/redirect-urls) to `https://frame-room-1.onrender.com` and allow `/auth/callback` and `/reset-password` on that origin. The static site rewrites client routes to `/index.html` so direct links keep their original paths.
 
-| Setting                   | Value                               |
-| ------------------------- | ----------------------------------- |
-| Production branch         | `deploy`                            |
-| Root directory            | `/`                                 |
-| Build command             | `pnpm build:web:hosted`             |
-| Deploy command            | `npx --yes wrangler@4.173.1 deploy` |
-| Builds for other branches | Disabled                            |
-
-Under **Build variables and secrets**, set `HUSKY=0`, `VITE_API_URL` to the Render API origin, `VITE_SUPABASE_URL` to the Supabase project URL, and `VITE_SUPABASE_ANON_KEY` to the publishable or anon key from that project. Vite embeds these three public `VITE_` values in the web bundle. The build uses the repository's Node and pnpm pins and [wrangler.jsonc](wrangler.jsonc) serves the static SPA.
-
-After a push, compare both deployment dashboards with `git rev-parse HEAD`. Check `/health` on Render and refresh `/explore` on the Worker. For sign-in on the hosted site, configure the Worker origin and its `/auth/callback` and `/reset-password` paths in [Supabase Auth URL Configuration](https://supabase.com/docs/guides/auth/redirect-urls).
+After deployment, compare both service commit IDs with `origin/main`, check the API health endpoint and reload `/explore` and `/reset-password` on the frontend.
 
 ## Commands
 
