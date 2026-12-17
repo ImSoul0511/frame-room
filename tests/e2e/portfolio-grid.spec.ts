@@ -28,6 +28,238 @@ test.beforeEach(async ({ page }) => {
   await page.route(`${authOrigin}/**`, (route) => route.abort());
 });
 
+test('studio switching scopes work and checks membership per studio', async ({ page }) => {
+  await page.routeWebSocket('ws://localhost:5173/**', () => {});
+  const first = '22222222-2222-4222-8222-222222222222';
+  const second = '33333333-3333-4333-8333-333333333333';
+  const studios = [
+    { id: first, name: 'Amber House', role: 'manager', genres: ['portrait'] },
+    { id: second, name: 'Blue Moon', role: 'photographer', genres: ['portrait'] },
+  ];
+  const managerRequests: string[] = [];
+  await page.route('**/v1/**', (route) => {
+    const path = new URL(route.request().url()).pathname;
+    let data: unknown = [];
+    if (path === '/v1/me')
+      data = {
+        id: userId,
+        displayName: 'Lan',
+        roles: ['client', 'photographer', 'studio_manager'],
+      };
+    if (path === '/v1/me/studios') data = studios;
+    if (path === '/v1/studios/' + second)
+      data = {
+        services: [{ id: second, name: 'Blue Moon portrait', price: 500000, durationMinutes: 45 }],
+      };
+    if (path === '/v1/creative-projects') {
+      const query = new URL(route.request().url()).searchParams;
+      if (query.has('studioId')) expect([first, second]).toContain(query.get('studioId'));
+      data = studios.map((s) => ({ id: s.id, studioId: s.id, title: s.name + ' project' }));
+    }
+    if (path === '/v1/bookings') {
+      const query = new URL(route.request().url()).searchParams;
+      expect([first, second]).toContain(query.get('studioId'));
+      if (query.get('studioStatus') === 'pending') {
+        expect(query.get('studioId')).toBe(first);
+        expect(query.get('studioStatus')).toBe('pending');
+      }
+      data = [first, second].map((id) => ({
+        id,
+        studioId: id,
+        clientId: 'customer',
+        serviceName: 'Portrait',
+        status: id === first ? 'pending' : 'confirmed',
+        scheduledStart: '2032-01-01T01:00:00Z',
+        scheduledEnd: '2032-01-01T02:00:00Z',
+      }));
+    }
+    if (path === '/v1/photographers/me') data = { id: userId };
+    if (path === '/v1/me/services')
+      data = studios.map((s) => ({
+        studioId: s.id,
+        id: s.id,
+        name: s.name + ' package',
+        price: 1000000,
+      }));
+    if (path.endsWith('/schedule')) data = { bookings: [], blocks: [] };
+    if (path.endsWith('/dashboard'))
+      data = { stats: { bookings: 9, completed: 3, completedValue: 1500000 } };
+    if (path.startsWith('/v1/studios/' + second + '/') && !path.endsWith('/schedule'))
+      managerRequests.push(path);
+    if (path === '/v1/team-conversations')
+      data = studios.map((s) => ({
+        id: s.id,
+        studioId: s.id,
+        title: s.name + ' group',
+        kind: 'studio_team',
+      }));
+    return route.fulfill({ json: { data } });
+  });
+  await page.goto('/portfolio');
+  const switcher = page.getByRole('button', { name: 'Chuyển hồ sơ' });
+  await switcher.click();
+  await page
+    .getByRole('dialog')
+    .getByRole('link', { name: /Amber House/ })
+    .click();
+  const rail = page.locator('.studio-rail');
+  await expect(rail).toContainText('Quản lý');
+  await expect(page.locator('.studio-operations .stats-grid')).toContainText('9');
+  await expect(page.locator('.studio-operations')).toContainText('Amber House project');
+  await expect(page.locator('.studio-operations')).not.toContainText('Blue Moon project');
+  await expect(
+    page.locator(`.studio-operations a[href="/providers/studio/${first}"]`),
+  ).toHaveAttribute('target', '_blank');
+  await expect(page.getByRole('button', { name: 'Thêm gói', exact: true })).toHaveCount(0);
+  await rail.getByRole('button', { name: 'Gói dịch vụ' }).click();
+  await page.getByRole('button', { name: 'Thêm gói', exact: true }).click();
+  await expect(page.getByRole('dialog').locator('form').first()).toBeVisible();
+  await page.keyboard.press('Escape');
+  await rail.getByRole('button', { name: 'Yêu cầu đặt chụp' }).click();
+  await expect(page.locator('.booking-card')).toHaveAttribute(
+    'href',
+    '/studio/' + first + '/bookings/' + first,
+  );
+  await rail.getByRole('button', { name: 'Gói dịch vụ' }).click();
+  await expect(page.locator('.studio-service-grid')).toContainText('Amber House package');
+  await expect(page.locator('.studio-service-grid')).not.toContainText('Blue Moon package');
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Thêm gói', exact: true })).toBeVisible();
+  await page.goto('/studio/' + first + '/portfolio/new');
+  await expect(rail).toContainText('Amber House');
+  await expect(page.locator('.portfolio-create-panel')).toBeVisible();
+  await page.setViewportSize({ width: 375, height: 812 });
+  await switcher.click();
+  await page
+    .getByRole('dialog')
+    .getByRole('link', { name: /Blue Moon/ })
+    .click();
+  await expect(rail).toContainText('Blue Moon');
+  await expect(page.locator('.studio-operations')).toContainText('Blue Moon project');
+  await expect(page.locator('.studio-operations')).not.toContainText('Amber House project');
+  await expect(page.locator('.studio-operations .stats-grid')).toHaveCount(0);
+  await expect(
+    page.locator(`.studio-operations a[href="/studio/${second}/bookings/${second}"]`),
+  ).toBeVisible();
+  await page.goto('/studio/' + second + '/portfolio/new');
+  await expect(rail).toContainText('Blue Moon');
+  await expect(page.locator('.portfolio-create-panel')).toHaveCount(0);
+  await expect(rail.getByRole('button', { name: 'Yêu cầu đặt chụp' })).toHaveCount(0);
+  await expect(page.locator('.studio-profile-header input[type=file]')).toHaveCount(0);
+  await rail.getByRole('button', { name: 'Gói dịch vụ' }).click();
+  await expect(page.locator('.studio-service-grid')).toContainText('Blue Moon portrait');
+  await expect(page.getByRole('button', { name: 'Thêm gói', exact: true })).toHaveCount(0);
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+    .toBeLessThanOrEqual(375);
+  await page.goto('/studio/' + second + '?tab=messages');
+  await expect(page.locator('.messenger-conversations')).toContainText('Blue Moon group');
+  await expect(page.locator('.messenger-conversations')).not.toContainText('Amber House');
+  const gap = await page
+    .locator('.messenger-conversation')
+    .first()
+    .evaluate((row) => {
+      const avatar = row.querySelector('.messenger-avatar')!.getBoundingClientRect();
+      return (
+        row.querySelector('.messenger-conversation-name')!.getBoundingClientRect().left -
+        avatar.right
+      );
+    });
+  expect(gap).toBeGreaterThanOrEqual(0);
+  expect(gap).toBeLessThanOrEqual(10);
+  expect(managerRequests).toEqual([]);
+  await page.getByRole('link', { name: 'Hồ sơ cá nhân' }).click();
+  await expect(page).toHaveURL(/\/profile$/);
+});
+
+test('photographers create personal packages and manage them separately from studio services', async ({
+  page,
+}) => {
+  // Avoid a Vite reload from the shared package watcher during form entry.
+  await page.routeWebSocket('ws://localhost:5173/**', () => {});
+  const provider = {
+    id: userId,
+    type: 'photographer',
+    displayName: 'Mai',
+    genres: ['portrait'],
+    styles: [],
+    ratingAvg: null,
+    priceFrom: null,
+  };
+  const services: Record<string, unknown>[] = [
+    { id: 'studio-service', ownerType: 'studio', name: 'Studio only' },
+  ];
+  await page.route('**/v1/**', (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    let data: unknown = [];
+    if (path === '/v1/me') {
+      data = {
+        id: userId,
+        displayName: 'Mai',
+        userName: 'mai',
+        roles: ['client', 'photographer', 'studio_manager'],
+      };
+    } else if (path === '/v1/photographers/me') data = provider;
+    else if (path === `/v1/photographers/${userId}`) {
+      data = { provider, services: [], reviews: [], portfolios: [] };
+    } else if (path === '/v1/photographers/by-username') {
+      data = {
+        provider: { ...provider, id: '22222222-2222-4222-8222-222222222222', displayName: 'Linh' },
+        userName: 'linh',
+        services: [],
+        reviews: [],
+        portfolios: [],
+      };
+    } else if (path === '/v1/me/services') data = services;
+    else if (path === '/v1/services' && request.method() === 'POST') {
+      const body = request.postDataJSON();
+      expect(body).not.toHaveProperty('studioId');
+      expect(body.price).toBe(2500000);
+      const service = { ...body, id: userId, ownerType: 'photographer', photographerId: userId };
+      services.push(service);
+      data = service;
+      return route.fulfill({ status: 201, json: { data } });
+    }
+    return route.fulfill({ json: { data } });
+  });
+  await page.setViewportSize({ width: 375, height: 900 });
+  await page.goto('/portfolio');
+  const add = page.getByRole('button', { name: 'Thêm gói', exact: true });
+  await add.click();
+  const modal = page.getByRole('dialog');
+  await modal.getByLabel(/^Gói dịch vụ/).fill('Chân dung cá nhân');
+  const price = modal.getByLabel(/^Giá \(VND\)/);
+  await expect(price).toHaveValue('1.500.000');
+  await price.clear();
+  await expect(price).toHaveValue('');
+  await price.pressSequentially('2500000');
+  await expect(price).toHaveValue('2.500.000');
+  await price.press('Home');
+  await price.press('ArrowRight');
+  await price.press('ArrowRight');
+  await price.press('Backspace');
+  await expect(price).toHaveValue('500.000');
+  await price.press('2');
+  await expect(price).toHaveValue('2.500.000');
+  await modal.getByRole('button', { name: 'Lưu thay đổi' }).click();
+  await expect(modal).toBeHidden();
+  await expect(page.locator('.owned-service-card')).toHaveText([/Chân dung cá nhân/]);
+  services[1].isActive = false;
+  await page.goto('/profile?tab=services');
+  await expect(add).toBeVisible();
+  await expect(page.locator('.owned-service-card')).toHaveText([/Chân dung cá nhân/]);
+  await expect(page.locator('.owned-service-status')).toHaveText('Tạm dừng');
+  await expect(page.locator('.owned-service-card a[href^="/services/"]')).toHaveCount(0);
+  await page.getByRole('link', { name: 'Chỉnh sửa gói' }).click();
+  await expect(page.getByLabel(/^Gói dịch vụ/)).toHaveValue('Chân dung cá nhân');
+  await expect(page.getByLabel(/^Giá \(VND\)/)).toHaveValue('2.500.000');
+  await page.goto('/providers/photographer/linh?tab=services');
+  await expect(page.getByRole('heading', { name: 'Linh', exact: true })).toBeVisible();
+  await expect(add).toHaveCount(0);
+  await expect(page.locator('.owned-service-card')).toHaveCount(0);
+});
+
 test('portfolio covers recover and a batch upload retries only the failed attachment', async ({
   page,
 }, testInfo) => {

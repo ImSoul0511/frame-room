@@ -31,6 +31,8 @@ export function StudioProfilePhoto({
             (typeof queryKey[2] === 'string' &&
               [
                 detailPath,
+                '/v1/studios/by-username',
+                '/v1/me/studios',
                 '/v1/explore',
                 '/v1/studios',
                 '/v1/conversations',
