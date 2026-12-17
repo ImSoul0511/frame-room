@@ -40,6 +40,7 @@ export function AccountLookup<T extends AccountSuggestion>({
   className,
   emptyMessage,
   selected = false,
+  required = false,
   disabled = false,
   enabled = true,
   maxLength = maxEmailLength,
@@ -54,6 +55,7 @@ export function AccountLookup<T extends AccountSuggestion>({
   className?: string;
   emptyMessage?: string;
   selected?: boolean;
+  required?: boolean;
   disabled?: boolean;
   enabled?: boolean;
   maxLength?: number;
@@ -149,7 +151,14 @@ export function AccountLookup<T extends AccountSuggestion>({
       {children ? (
         children(input)
       ) : (
-        <TextInput {...input} label={label} isDisabled={disabled} width="100%" />
+        <TextInput
+          {...input}
+          label={label}
+          isRequired={required}
+          containerClassName={required ? 'fr-required-field' : undefined}
+          isDisabled={disabled}
+          width="100%"
+        />
       )}
       {results.length ? (
         <div className="account-lookup-popup" id={listId} role="listbox" aria-label={label}>
