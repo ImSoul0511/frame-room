@@ -34,6 +34,7 @@ export function AdminAccountsPage() {
     <div className="admin-accounts">
       <section>
         <h2>{admin.addAdmin}</h2>
+        <p className="muted">{t.adminAuth.eligibility}</p>
         <AccountLookup<AdminAccount>
           label={t.project.memberLookup}
           scope={candidates}
@@ -85,10 +86,11 @@ export function AdminAccountsPage() {
               {target.displayName} · @{target.userName}
             </strong>
             {role === null ? (
-              <p>{admin.removeHint}</p>
+              <p>{t.adminAuth.revoke}</p>
             ) : (
               <fieldset disabled={change.isPending}>
                 <legend>{admin.accessLevel}</legend>
+                {!target.role && <p>{t.adminAuth.grant}</p>}
                 {(['admin_viewer', 'system_admin'] as const).map((value) => (
                   <label key={value} className="checkbox-row">
                     <input

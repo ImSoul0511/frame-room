@@ -1,9 +1,18 @@
+import { membershipEnglish } from './membership';
+import { packagesEnglish } from './packages';
+import { adminAuthEnglish } from './admin-auth';
+import { permissionsEnglish } from './permissions';
 import { defaultUploadInputLimitMiB } from '@frameroom/shared';
 import { siteEnglish } from './site';
 import { workspaceEnglish } from './workspace';
 import { designEnglish } from './design';
 import { curationEnglish } from './curation';
 export const english = {
+  adminAuth: adminAuthEnglish,
+  permissions: permissionsEnglish,
+  membership: membershipEnglish,
+  packages: packagesEnglish,
+  noFreeSlots: 'No times available in this period.',
   sync: {
     label: 'Changes',
     pending: 'Saving changes…',
@@ -60,6 +69,8 @@ export const english = {
     displayNameHint: 'The name shown on your profile and in conversations.',
     displayNameInvalid: 'Your display name must be between 1 and 60 characters.',
     usernameHint: '3–30 lowercase letters, numbers or underscores; start with a letter or number.',
+    usernameInvalid:
+      'Username must be 3–30 characters (a–z, 0–9 or _) and start with a letter or number.',
     signInEmail: 'Sign-in email',
     signInEmailHint: 'The email used to sign in and recover your password.',
     noUpcoming: 'No upcoming shoots.',
@@ -158,7 +169,6 @@ export const english = {
     passwordHint: 'At least 8 characters.',
     confirmPassword: 'Confirm password',
     passwordMismatch: 'Passwords do not match.',
-    usernameHint: '3–30 lowercase letters, numbers or underscores.',
     welcome: 'Welcome back',
     loginDescription: 'Sign in to continue your photography journey.',
     signupDescription: 'Create an account and find your creative connection.',
@@ -172,10 +182,6 @@ export const english = {
     loadEarlierMessages: 'Load earlier messages',
     messageUpdatesDelayed:
       'Live updates are reconnecting. Saved messages will refresh automatically.',
-    onboardingDescription:
-      'Choose how you would like to use FrameRoom. You can update your profile later.',
-    clientDescription: 'Find a photographer for your next shoot.',
-    photographerDescription: 'Present your work and connect with clients.',
     callbackFailed: 'This link has expired or is invalid. Request a new link to continue.',
   },
   language: { label: 'Language', english: 'English', vietnamese: 'Tiếng Việt' },
@@ -203,6 +209,10 @@ export const english = {
   },
   workspace: 'CREATIVE WORKSPACE',
   personal: 'Your workspace',
+  switchProfile: 'Switch profile',
+  personalProfile: 'Personal profile',
+  studioWorkspace: 'Studio workspace',
+  studioList: 'Your studios',
   aiLabel: 'A little AI. A new perspective.',
   login: 'Sign in',
   signInAgain: 'Sign in again',
@@ -214,7 +224,6 @@ export const english = {
   userName: 'Username',
   client: 'Client',
   photographer: 'Photographer',
-  role: 'How would you like to join?',
   forgot: 'Forgot password?',
   reset: 'Send recovery link',
   newPassword: 'New password',
@@ -550,6 +559,9 @@ export const english = {
     completed: 'Completed',
   },
   studio: {
+    preview: 'Preview public profile',
+    noUpcoming: 'No upcoming confirmed shoots.',
+    handleFree: 'This studio username is available.',
     title: 'Your studios',
     subtitle: 'Keep every shoot in sync with your team.',
     new: 'Create studio',
@@ -576,6 +588,8 @@ export const english = {
     accept: 'Accept invitation',
     decline: 'Decline',
     services: 'Services',
+    requests: 'Booking requests',
+    noRequests: 'No booking requests awaiting confirmation.',
     newService: 'Add service',
     editService: 'Edit service',
     price: 'Price (VND)',

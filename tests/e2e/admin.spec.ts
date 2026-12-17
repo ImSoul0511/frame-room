@@ -5,7 +5,7 @@ const userId = '11111111-1111-4111-8111-111111111111';
 const id = '22222222-2222-4222-8222-222222222222';
 const createdAt = '2026-12-13T05:00:00Z';
 
-async function prepare(page: Page, roles: string[]) {
+async function prepare(page: Page, roles: string[], destination = '/admin') {
   await mockSession(page, userId);
   const report = { id, reason: 'spam', status: 'open', createdAt, description: 'Bài đăng lặp lại' };
   const data: Record<string, unknown> = {
@@ -27,9 +27,81 @@ async function prepare(page: Page, roles: string[]) {
     if (path.startsWith('/v1/admin/')) requests.push(request.method());
     return route.fulfill({ json: { data: data[path] ?? [] } });
   });
-  await page.goto('/admin');
+  await page.goto(destination);
   return requests;
 }
+
+test('password sign-in ignores legacy signup metadata and customer return paths', async ({
+  page,
+}) => {
+  const projectUrl = process.env.VITE_SUPABASE_URL?.replace(/\/$/, '');
+  test.skip(!projectUrl, 'Requires public Auth configuration for the isolated login fixture.');
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.addInitScript(() => localStorage.setItem('frameroom.theme', 'dark'));
+  const user = {
+    id: userId,
+    email: 'viewer@example.test',
+    aud: 'authenticated',
+    role: 'authenticated',
+    user_metadata: { registration_role: 'photographer' },
+    app_metadata: { provider: 'email' },
+    created_at: createdAt,
+    email_confirmed_at: createdAt,
+  };
+  const calls: string[] = [];
+  await page.route('**/v1/**', (route) => {
+    const path = new URL(route.request().url()).pathname;
+    calls.push(path);
+    const data =
+      path === '/v1/me'
+        ? { id: userId, displayName: 'Viewer', userName: 'viewer', roles: ['admin_viewer'] }
+        : [];
+    return route.fulfill({ json: { data } });
+  });
+  let signedIn = false;
+  await page.route(projectUrl + '/**', (route) => {
+    if (!route.request().url().includes('/auth/v1/token?grant_type=password'))
+      return route.fulfill({ json: user });
+    signedIn = true;
+    return route.fulfill({
+      json: {
+        access_token: 'isolated-access-token',
+        refresh_token: 'isolated-refresh-token',
+        token_type: 'bearer',
+        expires_in: 3600,
+        user,
+      },
+    });
+  });
+  await page.goto('/auth?next=%2Fbookings');
+  await page.locator('input[type="email"]').fill(user.email);
+  const password = page.locator('input[type="password"]');
+  await password.fill('FixtureOnly123');
+  await password.press('Enter');
+  await expect(page).toHaveURL(/\/admin$/);
+  await expect(page.locator('.admin-role')).toHaveText('View only');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  expect(signedIn).toBe(true);
+  expect(calls.every((path) => path === '/v1/me' || path.startsWith('/v1/admin/'))).toBe(true);
+});
+
+test('dedicated admin session overrides customer return paths and refreshes in isolation', async ({
+  page,
+}) => {
+  await prepare(page, ['system_admin'], '/auth?next=%2Fprojects');
+  await expect(page).toHaveURL(/\/admin$/);
+  await expect(page.locator('.admin-workspace')).toBeVisible();
+  await page.goto('/studio');
+  await expect(page).toHaveURL(/\/admin$/);
+  await page.goto('/onboarding');
+  await expect(page).toHaveURL(/\/admin$/);
+  await page.goto('/admin/booking-completions');
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Ảnh chân dung' })).toBeVisible();
+  await expect(
+    page.locator('.app-layout, .photographer-account-sidebar, .primary-navigation, .site-header'),
+  ).toHaveCount(0);
+});
 
 for (const role of ['admin_viewer', 'system_admin']) {
   test(`admin controls for ${role}`, async ({ page }) => {

@@ -1,9 +1,18 @@
+import { membershipVietnamese } from './membership';
+import { packagesVietnamese } from './packages';
+import { adminAuthVietnamese } from './admin-auth';
+import { permissionsVietnamese } from './permissions';
 import { defaultUploadInputLimitMiB } from '@frameroom/shared';
 import { siteVietnamese } from './site';
 import { workspaceVietnamese } from './workspace';
 import { designVietnamese } from './design';
 import { curationVietnamese } from './curation';
 export const vietnamese = {
+  adminAuth: adminAuthVietnamese,
+  permissions: permissionsVietnamese,
+  membership: membershipVietnamese,
+  packages: packagesVietnamese,
+  noFreeSlots: 'Không có khung giờ trống trong khoảng này.',
   sync: {
     label: 'Thay đổi',
     pending: 'Đang lưu thay đổi…',
@@ -62,7 +71,10 @@ export const vietnamese = {
     editProfileDescription: 'Chỉnh sửa tên hiển thị và tên người dùng của bạn.',
     displayNameHint: 'Tên xuất hiện trên hồ sơ và trong các cuộc trò chuyện.',
     displayNameInvalid: 'Tên hiển thị cần có từ 1 đến 60 ký tự.',
-    usernameHint: '3–30 chữ thường, chữ số hoặc dấu gạch dưới; bắt đầu bằng chữ hoặc số.',
+    usernameHint:
+      '3–30 ký tự gồm chữ cái a–z, chữ số hoặc dấu gạch dưới. Bắt đầu bằng chữ hoặc số.',
+    usernameInvalid:
+      'Tên người dùng phải có 3–30 ký tự (a–z, 0–9 hoặc _), bắt đầu bằng chữ hoặc số.',
     signInEmail: 'Email đăng nhập',
     signInEmailHint: 'Email dùng để đăng nhập và khôi phục mật khẩu.',
     accountDescription: 'Thông tin cá nhân và lựa chọn nhiếp ảnh của bạn.',
@@ -159,7 +171,6 @@ export const vietnamese = {
     passwordHint: 'Tối thiểu 8 ký tự.',
     confirmPassword: 'Xác nhận mật khẩu',
     passwordMismatch: 'Mật khẩu xác nhận chưa khớp.',
-    usernameHint: '3–30 chữ thường, chữ số hoặc dấu gạch dưới.',
     welcome: 'Chào mừng trở lại',
     loginDescription: 'Đăng nhập để tiếp tục hành trình nhiếp ảnh của bạn.',
     signupDescription: 'Tạo tài khoản và kết nối với cộng đồng sáng tạo.',
@@ -172,9 +183,6 @@ export const vietnamese = {
     emailSent: 'Đã yêu cầu gửi lại email xác nhận.',
     loadEarlierMessages: 'Tải tin nhắn trước đó',
     messageUpdatesDelayed: 'Đang kết nối lại. Tin nhắn đã lưu sẽ tự động cập nhật.',
-    onboardingDescription: 'Chọn cách bạn muốn sử dụng FrameRoom. Bạn có thể cập nhật hồ sơ sau.',
-    clientDescription: 'Tìm nhiếp ảnh gia cho buổi chụp của bạn.',
-    photographerDescription: 'Giới thiệu tác phẩm và kết nối khách hàng.',
     callbackFailed: 'Liên kết đã hết hạn hoặc không hợp lệ. Vui lòng yêu cầu liên kết mới.',
   },
   language: { label: 'Ngôn ngữ', english: 'English', vietnamese: 'Tiếng Việt' },
@@ -202,6 +210,10 @@ export const vietnamese = {
   },
   workspace: 'KHÔNG GIAN SÁNG TẠO',
   personal: 'Không gian của bạn',
+  switchProfile: 'Chuyển hồ sơ',
+  personalProfile: 'Hồ sơ cá nhân',
+  studioWorkspace: 'Không gian studio',
+  studioList: 'Studio của bạn',
   aiLabel: 'Cùng AI, tạo nên điều khác biệt',
   login: 'Đăng nhập',
   signInAgain: 'Đăng nhập lại',
@@ -213,7 +225,6 @@ export const vietnamese = {
   userName: 'Tên người dùng',
   client: 'Khách hàng',
   photographer: 'Nhiếp ảnh gia',
-  role: 'Bạn muốn tham gia với vai trò',
   forgot: 'Quên mật khẩu?',
   reset: 'Gửi liên kết khôi phục',
   newPassword: 'Mật khẩu mới',
@@ -546,6 +557,9 @@ export const vietnamese = {
     completed: 'Hoàn thành',
   },
   studio: {
+    preview: 'Xem trang công khai',
+    noUpcoming: 'Chưa có buổi chụp sắp tới đã xác nhận.',
+    handleFree: 'Tên người dùng studio này khả dụng.',
     title: 'Không gian studio',
     subtitle: 'Cùng ê-kíp quản lý mọi buổi chụp.',
     new: 'Tạo studio',
@@ -572,6 +586,8 @@ export const vietnamese = {
     accept: 'Tham gia',
     decline: 'Từ chối',
     services: 'Gói dịch vụ',
+    requests: 'Yêu cầu đặt chụp',
+    noRequests: 'Chưa có yêu cầu đặt chụp nào chờ xác nhận.',
     newService: 'Thêm gói',
     editService: 'Chỉnh sửa gói',
     price: 'Giá (VND)',

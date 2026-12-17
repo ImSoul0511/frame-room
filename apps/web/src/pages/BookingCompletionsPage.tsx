@@ -72,7 +72,7 @@ export function BookingCompletionsPage() {
           }}
         >
           <Form onSubmit={() => change.mutate(selected, { onSuccess: () => setSelected(null) })}>
-            <Area label={t.booking.reason} value={reason} onChange={setReason} />
+            <Area label={t.booking.reason} value={reason} onChange={setReason} required />
             <Feedback error={change.error} />
             <Action
               type="submit"

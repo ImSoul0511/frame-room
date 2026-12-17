@@ -1,5 +1,11 @@
 import { adminRoles } from '@frameroom/shared';
 
+export const studioRoles = ['photographer', 'studio_manager'] as const;
+
+export function hasStudioAccess(roles: readonly string[] = []) {
+  return studioRoles.some((role) => roles.includes(role));
+}
+
 export function hasAdminAccess(roles: readonly string[] = []) {
   return adminRoles.some((role) => roles.includes(role));
 }
@@ -32,9 +38,17 @@ export function safeReturnPath(value: string | null, fallback = '/home') {
 
 export function accountDestination(roles: readonly string[]) {
   if (hasAdminAccess(roles)) return '/admin';
-  if (roles.includes('studio_manager')) return '/studio';
   if (roles.includes('photographer')) return '/bookings';
+  if (roles.includes('studio_manager')) return '/studio';
   return '/projects';
+}
+
+export function signedInDestination(value: string | null, roles: readonly string[]) {
+  const next = safeReturnPath(value, accountDestination(roles));
+  if (!hasAdminAccess(roles)) return next;
+  return /^\/admin(?:\/(?:accounts|booking-completions))?\/?(?:[?#]|$)/i.test(next)
+    ? next
+    : '/admin';
 }
 
 export function authErrorReason(code?: string) {
