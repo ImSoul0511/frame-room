@@ -1174,6 +1174,30 @@ for (const fromProject of [false, true])
               availabilityPublic: true,
               slots: [
                 {
+                  start: '2039-12-30T02:00:00Z',
+                  end: '2039-12-30T04:00:00Z',
+                  available: true,
+                  availablePhotographers: 1,
+                },
+                {
+                  start: '2039-12-31T02:00:00Z',
+                  end: '2039-12-31T04:00:00Z',
+                  available: false,
+                  availablePhotographers: 0,
+                },
+                {
+                  start: '2040-01-01T01:00:00Z',
+                  end: '2040-01-01T02:00:00Z',
+                  available: true,
+                  availablePhotographers: 1,
+                },
+                {
+                  start: '2040-01-01T02:00:00Z',
+                  end: '2040-01-01T03:00:00Z',
+                  available: false,
+                  availablePhotographers: 0,
+                },
+                {
                   start: '2040-01-01T03:00:00Z',
                   end: '2040-01-01T05:00:00Z',
                   available: true,
@@ -1201,6 +1225,18 @@ for (const fromProject of [false, true])
       await page.goto(
         '/providers/photographer/' + photographerId + (fromProject ? '?project=' + projectId : ''),
       );
+      if (!fromProject) {
+        const days = page.locator('.availability-dates button');
+        await expect(days).toHaveCount(3);
+        await expect(days.nth(1)).toBeDisabled();
+        await days.last().click();
+        const slots = page.locator('.availability-slot');
+        await expect(slots.nth(1)).toBeDisabled();
+        await slots.last().press('Enter');
+        await expect(slots.last()).toHaveAttribute('aria-pressed', 'true');
+        await expect(page.getByRole('button', { name: 'Ask about this time' })).toHaveCount(1);
+        await expect(page.locator('#quick-chat')).not.toBeVisible();
+      }
       await page
         .getByRole('button', { name: fromProject ? 'Contact' : 'Ask about this time', exact: true })
         .first()

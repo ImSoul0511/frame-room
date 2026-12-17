@@ -48,10 +48,12 @@ export function Availability({
   id,
   studioGenres,
   onAsk,
+  pending,
 }: {
   type: ProviderType;
   id: string;
   studioGenres?: readonly Service['genre'][];
+  pending?: boolean;
   onAsk?: (slot?: AvailableSlot) => void;
 }) {
   const t = useStrings();
@@ -77,13 +79,21 @@ export function Availability({
     hourCycle: 'h23',
     timeZone,
   });
+  const [choice, choose] = useState<string>();
   const days = new Map<string, AvailableSlot[]>();
-  for (const slot of query.data?.slots ?? []) {
+  const windows = query.isSuccess && query.data.availabilityPublic ? query.data.slots : [];
+  for (const slot of windows) {
     const day = shootDateKey(new Date(slot.start));
     const slots = days.get(day);
     if (slots) slots.push(slot);
     else days.set(day, [slot]);
   }
+
+  const entries = [...days];
+  const selected =
+    windows.find((slot) => slot.start === choice && slot.available) ??
+    windows.find((slot) => slot.available);
+  const current = selected ? shootDateKey(new Date(selected.start)) : entries[0]?.[0];
   return (
     <section id="availability" className="profile-section" tabIndex={-1}>
       <h2>{t.workspaceUi.availabilityTitle}</h2>
@@ -91,7 +101,10 @@ export function Availability({
         <Select
           label={t.workspaceUi.genre}
           value={genre}
-          onChange={(value) => setGenre(options.find((item) => item === value))}
+          onChange={(value) => {
+            choose(undefined);
+            setGenre(options.find((item) => item === value));
+          }}
         >
           {options.map((item) => (
             <option key={item} value={item}>
@@ -109,50 +122,70 @@ export function Availability({
               : t.workspaceUi.studioCalendarPrivate}
           </p>
           {onAsk && (
-            <Action secondary onClick={() => onAsk()}>
+            <Action pending={pending} secondary onClick={() => onAsk()}>
               {t.workspaceUi.privateCalendar}
             </Action>
           )}
         </>
       )}
-      {query.data?.availabilityPublic && (
+      {query.isSuccess && query.data.availabilityPublic && (
         <>
           <p className="muted">UTC+7</p>
-          {[...days].map(([day, slots]) => (
-            <section key={day} className="availability-day">
-              <h3>{date.format(new Date(slots[0].start))}</h3>
-              <ul className="availability-slots">
-                {slots.map((slot) => (
-                  <li
-                    key={slot.start}
-                    className="availability-slot"
-                    data-available={slot.available}
-                  >
-                    <strong>
-                      {time.format(new Date(slot.start))}–{time.format(new Date(slot.end))}
-                    </strong>
-                    <span>
-                      {type === 'studio' && slot.availablePhotographers !== undefined
-                        ? slot.availablePhotographers === 1
-                          ? t.workspaceUi.onePhotographerFree
-                          : t.workspaceUi.photographersFree.replace(
-                              '{count}',
-                              String(slot.availablePhotographers),
-                            )
-                        : slot.available
-                          ? t.workspaceUi.slotAvailable
-                          : t.workspaceUi.photographerSlotBusy}
-                    </span>
-                    {slot.available && onAsk ? (
-                      <Action secondary onClick={() => onAsk({ ...slot, genre })}>
-                        {t.workspaceUi.askAboutSlot}
-                      </Action>
-                    ) : null}
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ))}
+          <div className="availability-dates">
+            {entries.map(([day, slots]) => {
+              const first = slots.find((slot) => slot.available);
+              return (
+                <button
+                  key={day}
+                  type="button"
+                  aria-pressed={Boolean(first && day === current)}
+                  disabled={!first}
+                  onClick={() => choose(first?.start)}
+                >
+                  {date.format(new Date(slots[0].start))}
+                </button>
+              );
+            })}
+          </div>
+          <div className="availability-slots">
+            {days.get(current)?.map((slot) => (
+              <button
+                type="button"
+                key={slot.start}
+                className="availability-slot"
+                data-available={slot.available}
+                disabled={!slot.available}
+                aria-pressed={slot === selected}
+                onClick={() => choose(slot.start)}
+              >
+                <strong>
+                  {time.format(new Date(slot.start))}–{time.format(new Date(slot.end))}
+                </strong>
+                <span>
+                  {type === 'studio' && slot.availablePhotographers !== undefined
+                    ? slot.availablePhotographers === 1
+                      ? t.workspaceUi.onePhotographerFree
+                      : t.workspaceUi.photographersFree.replace(
+                          '{count}',
+                          String(slot.availablePhotographers),
+                        )
+                    : slot.available
+                      ? t.workspaceUi.slotAvailable
+                      : t.workspaceUi.photographerSlotBusy}
+                </span>
+              </button>
+            ))}
+          </div>
+          {!selected && (
+            <p role="status" className="muted">
+              {t.noFreeSlots}
+            </p>
+          )}
+          {selected && onAsk && (
+            <Action pending={pending} onClick={() => onAsk({ ...selected, genre })}>
+              {t.workspaceUi.askAboutSlot}
+            </Action>
+          )}
         </>
       )}
     </section>
