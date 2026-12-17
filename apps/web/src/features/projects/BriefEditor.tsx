@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import { MoneyField } from '../../components/MoneyField';
 import { bookingSchedule, briefContentSchema, type BriefContent } from '@frameroom/shared';
 import { shootLocalDateTime } from '../booking/booking-time';
 import type { Workspace } from '../../lib/types';
@@ -170,6 +171,7 @@ function ScopeFields({
         )}
         <NumberField
           label={t.workspaceUi.people}
+          required
           value={value.people}
           min={1}
           onChange={(number) => change('people', number)}
@@ -179,32 +181,38 @@ function ScopeFields({
             <DateField
               label={t.booking.start}
               value={local(value.scheduledStart)}
+              required={false}
               onChange={(date) => change('scheduledStart', iso(date))}
             />
             <DateField
               label={t.booking.end}
               value={local(value.scheduledEnd)}
+              required={false}
               onChange={(date) => change('scheduledEnd', iso(date))}
             />
             <NumberField
               label={t.workspaceUi.photos}
+              required
               value={value.photoCount}
               onChange={(number) => change('photoCount', number)}
             />
             <NumberField
               label={t.workspaceUi.retouched}
+              required
               value={value.retouchedCount}
               onChange={(number) => change('retouchedCount', number)}
             />
             <NumberField
               label={t.workspaceUi.revisions}
+              required
               value={value.revisionLimit}
               onChange={(number) => change('revisionLimit', number)}
             />
-            <NumberField
+            <MoneyField
               label={t.workspaceUi.budget}
+              required
               value={value.budget}
-              onChange={(number) => change('budget', number)}
+              onChange={(digits) => change('budget', Number(digits))}
             />
           </>
         )}

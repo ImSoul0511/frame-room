@@ -437,9 +437,14 @@ export function BookingForm({
           <input
             type="checkbox"
             checked={acceptedMismatch === slotChoice}
+            required
             onChange={(event) => setAcceptedMismatch(event.target.checked ? slotChoice : '')}
           />
           {t.site.confirmMismatch}
+          <span className="required-marker" aria-hidden="true">
+            {' '}
+            *
+          </span>
         </label>
       )}
       {extras.error && (

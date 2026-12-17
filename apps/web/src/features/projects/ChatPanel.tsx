@@ -111,6 +111,7 @@ function Conversation({ projectId, initial }: { projectId: string; initial: UIMe
       >
         <Area
           label={t.project.assistant}
+          required
           value={text}
           onChange={setText}
           placeholder={t.assistant.placeholder}

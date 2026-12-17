@@ -93,6 +93,7 @@ export function ProjectMembers({
         >
           <AccountLookup<ProjectMemberCandidate & { id: string }>
             label={t.project.memberLookup}
+            required
             value={account}
             onChange={(value) => {
               setAccount(value);
