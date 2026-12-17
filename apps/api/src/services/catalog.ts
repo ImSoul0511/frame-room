@@ -217,9 +217,21 @@ export async function createStudio(
   userId: string,
   input: StudioInput,
 ): Promise<Studio> {
+  if (!(await repo.isStudioProfessional(tx, userId)))
+    throw new ApiError(403, 'FORBIDDEN', 'photographer_profile_required');
   const studio = await repo.insertStudio(tx, userId, input);
   await repo.insertStudioMember(tx, studio.id, userId, 'manager');
   return studio;
+}
+
+export async function studioHandleAvailability(
+  tx: Transaction,
+  userId: string,
+  studioId: string,
+  userName: string,
+) {
+  await requireStudioManager(tx, studioId, userId);
+  return repo.studioHandleAvailability(tx, studioId, userName);
 }
 
 /** Updates mutable studio fields (current manager only). */
@@ -680,7 +692,13 @@ export async function editPortfolioImage(
 
 /** Lists pending studio invitations addressed to the caller. */
 export async function listMyInvitations(tx: Transaction, userId: string): Promise<MyInvitation[]> {
+  if (!(await repo.isStudioProfessional(tx, userId))) return [];
   return repo.listPendingInvitationsForUser(tx, userId);
+}
+
+export async function getStudioInvitations(tx: Transaction, userId: string, studioId: string) {
+  await requireStudioManager(tx, studioId, userId);
+  return repo.listStudioInvitations(tx, studioId);
 }
 
 /** Invites an account to join a studio (current manager only). */
@@ -700,7 +718,7 @@ export async function createStudioInvitation(
           userId: await repo.findPhotographerUserId(tx, input.photographerId),
           photographerId: input.photographerId,
         };
-  if (!target?.userId)
+  if (!target?.userId || !(await repo.isStudioProfessional(tx, target.userId)))
     throw new ApiError(
       404,
       'NOT_FOUND',
@@ -743,6 +761,13 @@ export async function respondToInvitation(
     await requireStudioManager(tx, invitation.studioId, userId);
   } else if (invitation.recipientUserId !== userId) {
     throw new ApiError(403, 'FORBIDDEN', 'not_invitation_recipient');
+  } else if (!(await repo.isStudioProfessional(tx, userId))) {
+    throw new ApiError(403, 'FORBIDDEN', 'photographer_profile_required');
+  } else if (status === 'accepted' && invitation.role === 'photographer') {
+    const recipient = await repo.findStudioInvitee(tx, userId);
+    if (!recipient?.photographerId || recipient.photographerId !== invitation.photographerId) {
+      throw new ApiError(403, 'FORBIDDEN', 'photographer_profile_required');
+    }
   }
 
   const updated = await repo.respondPendingInvitation(tx, invitationId, status);
@@ -774,8 +799,7 @@ export async function updateStudioMemberRole(
   }
 
   if (currentRole === 'manager' && role !== 'manager') {
-    const managerCount = await repo.countStudioManagers(tx, studioId);
-    if (managerCount <= 1) {
+    if (!(await repo.hasOtherStudioManager(tx, studioId, targetUserId))) {
       throw new ApiError(409, 'CONFLICT', 'last_manager_protected');
     }
   }
@@ -803,8 +827,7 @@ export async function removeStudioMember(
   }
 
   if (currentRole === 'manager') {
-    const managerCount = await repo.countStudioManagers(tx, studioId);
-    if (managerCount <= 1) {
+    if (!(await repo.hasOtherStudioManager(tx, studioId, targetUserId))) {
       throw new ApiError(409, 'CONFLICT', 'last_manager_protected');
     }
   }

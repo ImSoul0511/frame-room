@@ -152,9 +152,9 @@ export function listConversations(
   );
 }
 
-export function listTeamConversations(tx: Transaction) {
+export function listTeamConversations(tx: Transaction, studioId?: string) {
   return tx.rows(
-    `select c.*, coalesce(p.title,s.name) as title, coalesce(p.title,s.name) as provider_name, s.name as studio_name, '' as client_name,
+    `select c.*, p.studio_id as project_studio_id, coalesce(p.title,s.name) as title, coalesce(p.title,s.name) as provider_name, s.name as studio_name, '' as client_name,
       to_jsonb(s)->>'avatar_path' as provider_avatar_path,
       latest.id as latest_incoming_message_id,
       (select max(m.created_at) from room_messages m where m.conversation_id=c.id) as latest_message_at
@@ -164,7 +164,10 @@ export function listTeamConversations(tx: Transaction) {
        ${teamIncoming}
      ) latest on true
      where c.kind in ('studio_team','project_group') and private.can_read_conversation(c.id)
+       and ($1::uuid is null or (coalesce(c.studio_id,p.studio_id)=$1 and s.deleted_at is null
+         and exists (select 1 from studio_members m where m.studio_id=$1 and m.user_id=auth.uid())))
      order by latest_message_at desc nulls last,c.created_at desc,c.id desc`,
+    [studioId ?? null],
   );
 }
 
@@ -205,7 +208,11 @@ export function messageActivity(tx: Transaction) {
 
 export function listProjectThreads(
   tx: Transaction,
-  { projectId, roomId }: { projectId: string | null; roomId: string | null },
+  {
+    projectId,
+    roomId,
+    studioId,
+  }: { projectId: string | null; roomId: string | null; studioId?: string },
 ) {
   return tx.rows(
     `select r.id, case when b.status in ('confirmed', 'in_progress', 'proofing', 'delivered') then r.status
@@ -224,8 +231,9 @@ export function listProjectThreads(
        ${roomIncoming}
      ) latest on true
      where ${readableRoom} and ($1::uuid is null or cp.id=$1) and ($2::uuid is null or r.id=$2)
+       and ($3::uuid is null or (b.studio_id=$3 and b.client_id<>auth.uid() and private.provider_side(b.id)))
      order by latest_message_at desc nulls last,r.created_at desc,r.id desc limit 100`,
-    [projectId, roomId],
+    [projectId, roomId, studioId ?? null],
   );
 }
 

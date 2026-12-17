@@ -111,6 +111,7 @@ const NONE = undefined as never;
 
 beforeEach(() => {
   vi.resetAllMocks();
+  vi.mocked(repo.isStudioProfessional).mockResolvedValue(true);
   verifyUpload.mockResolvedValue({ width: 1200, height: 800 });
   vi.mocked(repo.listTagsForPortfolios).mockResolvedValue([]);
 });
@@ -528,6 +529,21 @@ describe('GET /v1/me/studios', () => {
 });
 
 describe('POST /v1/studios', () => {
+  it.each([undefined, null, 'invalid'])(
+    'validates optional contact email %s',
+    async (contactEmail) => {
+      vi.mocked(repo.insertStudio).mockResolvedValue({ ...STUDIO, contactEmail: null });
+      const app = await buildTestApp();
+      const res = await app.inject({
+        method: 'POST',
+        url: '/v1/studios',
+        payload: { ...STUDIO_INPUT, contactEmail },
+        headers: AUTH,
+      });
+      expect(res.statusCode).toBe(contactEmail === 'invalid' ? 400 : 201);
+    },
+  );
+
   it('creates a studio and adds the caller as initial manager (201)', async () => {
     vi.mocked(repo.findPhotographerIdByUser).mockResolvedValue(PHOTOGRAPHER_ID);
     vi.mocked(repo.insertStudio).mockResolvedValue(STUDIO);
@@ -550,8 +566,8 @@ describe('POST /v1/studios', () => {
     );
   });
 
-  it('lets a verified client without a photographer profile create a studio', async () => {
-    vi.mocked(repo.insertStudio).mockResolvedValue(STUDIO);
+  it('rejects studio creation by booking-only customers', async () => {
+    vi.mocked(repo.isStudioProfessional).mockResolvedValue(false);
     const app = await buildTestApp();
     const res = await app.inject({
       method: 'POST',
@@ -559,15 +575,35 @@ describe('POST /v1/studios', () => {
       payload: STUDIO_INPUT,
       headers: AUTH,
     });
-    expect(res.statusCode).toBe(201);
-    expect(repo.findPhotographerIdByUser).not.toHaveBeenCalled();
-    expect(repo.insertStudioMember).toHaveBeenCalledWith(
-      expect.anything(),
-      STUDIO_ID,
-      'user-1',
-      'manager',
-    );
+    expect(res.statusCode).toBe(403);
+    expect(repo.insertStudio).not.toHaveBeenCalled();
+    expect(repo.insertStudioMember).not.toHaveBeenCalled();
   });
+});
+
+describe('studio username availability', () => {
+  it.each([true, false])(
+    'checks current membership before lookup (manager %s)',
+    async (manager) => {
+      vi.mocked(repo.isStudioManager).mockResolvedValue(manager);
+      vi.mocked(repo.studioHandleAvailability).mockResolvedValue({ available: false });
+      const app = await buildTestApp();
+      const response = await app.inject({
+        method: 'GET',
+        headers: AUTH,
+        url: `/v1/studios/${STUDIO_ID}/username-availability?userName=SUN_DAY`,
+      });
+      expect(response.statusCode).toBe(manager ? 200 : 403);
+      if (manager) {
+        expect(repo.studioHandleAvailability).toHaveBeenCalledWith(
+          expect.anything(),
+          STUDIO_ID,
+          'sun_day',
+        );
+        expect(bodyData(response)).toEqual({ available: false });
+      } else expect(repo.studioHandleAvailability).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe('PATCH /v1/studios/:id', () => {
@@ -941,6 +977,30 @@ describe('PATCH /v1/services/:id and DELETE /v1/services/:id', () => {
 
     expect(res.statusCode).toBe(404);
     expect(res.body).toContain('service_not_found');
+  });
+
+  it.each([
+    ['personal', true, 204],
+    ['personal', false, 403],
+    ['studio', false, 403],
+  ] as const)('checks %s package retirement for owner %s', async (scope, owner, status) => {
+    vi.mocked(repo.findServiceOwnership).mockResolvedValue({
+      id: SERVICE_ID,
+      photographerId: scope === 'personal' ? PHOTOGRAPHER_ID : null,
+      studioId: scope === 'studio' ? STUDIO_ID : null,
+    });
+    vi.mocked(repo.findPhotographerIdByUser).mockResolvedValue(owner ? PHOTOGRAPHER_ID : AUTHOR_ID);
+    vi.mocked(repo.isStudioManager).mockResolvedValue(owner);
+    const app = await buildTestApp();
+    const res = await app.inject({
+      method: 'DELETE',
+      url: '/v1/services/' + SERVICE_ID,
+      headers: AUTH,
+    });
+    expect(res.statusCode).toBe(status);
+    expect(repo.softDeleteService).toHaveBeenCalledTimes(owner ? 1 : 0);
+    if (scope === 'studio')
+      expect(repo.isStudioManager).toHaveBeenCalledWith(expect.anything(), STUDIO_ID, 'user-1');
   });
 
   it('soft-deletes an owned studio service and returns 204', async () => {
@@ -1638,6 +1698,30 @@ const ADDON: ServiceAddOn = {
 };
 
 describe('Studio invitations (/v1/me/invitations, POST /v1/studios/:id/invitations, PATCH /v1/invitations/:id)', () => {
+  it('limits sent invitation history to managers of the requested studio', async () => {
+    vi.mocked(repo.isStudioManager).mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    const sent = {
+      id: INVITATION.id,
+      role: INVITATION.role,
+      status: INVITATION.status,
+      createdAt: INVITATION.createdAt,
+      displayName: 'Lan',
+      userName: 'lan',
+      avatarPath: 'lan.webp',
+    };
+    vi.mocked(repo.listStudioInvitations).mockResolvedValue([sent]);
+    const app = await buildTestApp();
+    const request = {
+      method: 'GET' as const,
+      url: `/v1/studios/${STUDIO_ID}/invitations`,
+      headers: AUTH,
+    };
+    expect((await app.inject(request)).statusCode).toBe(403);
+    expect(repo.listStudioInvitations).not.toHaveBeenCalled();
+    expect(bodyData(await app.inject(request))).toEqual([sent]);
+    expect(repo.listStudioInvitations).toHaveBeenCalledWith(expect.anything(), STUDIO_ID);
+  });
+
   it('lists pending invitations for the caller (200)', async () => {
     vi.mocked(repo.listPendingInvitationsForUser).mockResolvedValue([
       { ...INVITATION, studioName: 'Daylight Studio', inviterName: 'Khai' },
@@ -1671,7 +1755,47 @@ describe('Studio invitations (/v1/me/invitations, POST /v1/studios/:id/invitatio
     expect(bodyData(res)).toMatchObject({ id: INVITATION_ID, status: 'pending' });
   });
 
-  it('invites a verified customer account as a manager and rejects a photographer invitation for that account', async () => {
+  it('blocks both invitation roles and legacy invitations for clients', async () => {
+    vi.mocked(repo.isStudioProfessional).mockResolvedValue(false);
+    vi.mocked(repo.isStudioManager).mockResolvedValue(true);
+    vi.mocked(repo.findStudioInvitee).mockResolvedValue({
+      userId: TARGET_USER_ID,
+      photographerId: null,
+    });
+    const app = await buildTestApp();
+    for (const role of ['manager', 'photographer']) {
+      const response = await app.inject({
+        method: 'POST',
+        url: `/v1/studios/${STUDIO_ID}/invitations`,
+        headers: AUTH,
+        payload: { userId: TARGET_USER_ID, role },
+      });
+      expect(response.statusCode).toBe(404);
+    }
+    expect(repo.insertStudioInvitation).not.toHaveBeenCalled();
+    expect(
+      bodyData(await app.inject({ method: 'GET', url: '/v1/me/invitations', headers: AUTH })),
+    ).toEqual([]);
+    vi.mocked(repo.findInvitationWithRecipient).mockResolvedValue({
+      ...INVITATION,
+      recipientUserId: 'user-1',
+      photographerId: null,
+      role: 'manager',
+    });
+    for (const status of ['accepted', 'declined']) {
+      const response = await app.inject({
+        method: 'PATCH',
+        url: `/v1/invitations/${INVITATION_ID}`,
+        headers: AUTH,
+        payload: { status },
+      });
+      expect(response.statusCode).toBe(403);
+    }
+    expect(repo.respondPendingInvitation).not.toHaveBeenCalled();
+    expect(repo.insertStudioMember).not.toHaveBeenCalled();
+  });
+
+  it('invites an existing manager without a photographer profile only as manager', async () => {
     vi.mocked(repo.isStudioManager).mockResolvedValue(true);
     vi.mocked(repo.findStudioInvitee).mockResolvedValue({
       userId: TARGET_USER_ID,
@@ -1718,7 +1842,7 @@ describe('Studio invitations (/v1/me/invitations, POST /v1/studios/:id/invitatio
     expect(repo.insertStudioInvitation).toHaveBeenCalledTimes(1);
   });
 
-  it('lets only the invited customer accept studio management', async () => {
+  it('lets only the invited professional accept studio management', async () => {
     const invitation = { ...INVITATION, photographerId: null, role: 'manager' } as const;
     vi.mocked(repo.findInvitationWithRecipient)
       .mockResolvedValueOnce(invitation)
@@ -1745,7 +1869,29 @@ describe('Studio invitations (/v1/me/invitations, POST /v1/studios/:id/invitatio
     );
   });
 
+  it('rechecks an active photographer profile even if the recipient manages another studio', async () => {
+    vi.mocked(repo.findInvitationWithRecipient).mockResolvedValue({
+      ...INVITATION,
+      recipientUserId: 'user-1',
+    });
+    vi.mocked(repo.findStudioInvitee).mockResolvedValue({ userId: 'user-1', photographerId: null });
+    const app = await buildTestApp();
+    const result = await app.inject({
+      method: 'PATCH',
+      url: `/v1/invitations/${INVITATION_ID}`,
+      payload: { status: 'accepted' },
+      headers: AUTH,
+    });
+    expect(result.statusCode).toBe(403);
+    expect(repo.respondPendingInvitation).not.toHaveBeenCalled();
+    expect(repo.insertStudioMember).not.toHaveBeenCalled();
+  });
+
   it('accepts a pending invitation and adds the user to studio_members (200)', async () => {
+    vi.mocked(repo.findStudioInvitee).mockResolvedValue({
+      userId: 'user-1',
+      photographerId: PHOTOGRAPHER_ID,
+    });
     vi.mocked(repo.findInvitationWithRecipient).mockResolvedValue({
       ...INVITATION,
       recipientUserId: 'user-1',
@@ -1799,6 +1945,10 @@ describe('Studio invitations (/v1/me/invitations, POST /v1/studios/:id/invitatio
   });
 
   it('prevents double-accept when two concurrent PATCH /v1/invitations/:id requests race', async () => {
+    vi.mocked(repo.findStudioInvitee).mockResolvedValue({
+      userId: 'user-1',
+      photographerId: PHOTOGRAPHER_ID,
+    });
     vi.mocked(repo.findInvitationWithRecipient).mockResolvedValue({
       ...INVITATION,
       recipientUserId: 'user-1',
@@ -1833,6 +1983,24 @@ describe('Studio invitations (/v1/me/invitations, POST /v1/studios/:id/invitatio
 });
 
 describe('Studio member role updates and removal guards', () => {
+  it.each(['last_manager_protected', 'active_booking_assignments'])(
+    'preserves membership on blocked departure (%s)',
+    async (reason) => {
+      vi.mocked(repo.findStudioMemberRole).mockResolvedValue('manager');
+      vi.mocked(repo.hasOtherStudioManager).mockResolvedValue(reason !== 'last_manager_protected');
+      vi.mocked(repo.hasActiveStudioBookingAssignments).mockResolvedValue(true);
+      const app = await buildTestApp({ id: USER_ID, isVerified: true });
+      const response = await app.inject({
+        method: 'DELETE',
+        url: `/v1/studios/${STUDIO_ID}/members/${USER_ID}`,
+        headers: AUTH,
+      });
+      expect(response.statusCode).toBe(409);
+      expect(response.body).toContain(reason);
+      expect(repo.deleteStudioMember).not.toHaveBeenCalled();
+    },
+  );
+
   it.each(['PATCH', 'DELETE'] as const)(
     'rejects %s when the caller loses management rights while waiting for the member lock',
     async (method) => {
@@ -1859,7 +2027,7 @@ describe('Studio member role updates and removal guards', () => {
   it('blocks demoting the last studio manager with 409 last_manager_protected', async () => {
     vi.mocked(repo.isStudioManager).mockResolvedValue(true);
     vi.mocked(repo.findStudioMemberRole).mockResolvedValue('manager');
-    vi.mocked(repo.countStudioManagers).mockResolvedValue(1);
+    vi.mocked(repo.hasOtherStudioManager).mockResolvedValue(false);
 
     const app = await buildTestApp();
     const res = await app.inject({
@@ -1877,7 +2045,7 @@ describe('Studio member role updates and removal guards', () => {
     vi.mocked(repo.isStudioManager).mockResolvedValue(true);
     vi.mocked(repo.findStudioMemberRole).mockResolvedValue('manager');
     vi.mocked(repo.findPhotographerIdByUser).mockResolvedValue(PHOTOGRAPHER_ID);
-    vi.mocked(repo.countStudioManagers).mockResolvedValueOnce(2).mockResolvedValueOnce(1);
+    vi.mocked(repo.hasOtherStudioManager).mockResolvedValueOnce(true).mockResolvedValueOnce(false);
     vi.mocked(repo.updateStudioMemberRole).mockResolvedValue({
       studioId: STUDIO_ID,
       userId: TARGET_USER_ID,
@@ -1911,7 +2079,7 @@ describe('Studio member role updates and removal guards', () => {
   it('rejects a photographer role when the member has no photographer profile', async () => {
     vi.mocked(repo.isStudioManager).mockResolvedValue(true);
     vi.mocked(repo.findStudioMemberRole).mockResolvedValue('manager');
-    vi.mocked(repo.countStudioManagers).mockResolvedValue(2);
+    vi.mocked(repo.hasOtherStudioManager).mockResolvedValue(true);
     vi.mocked(repo.findPhotographerIdByUser).mockResolvedValue(undefined);
 
     const app = await buildTestApp();
