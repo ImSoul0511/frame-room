@@ -8,6 +8,7 @@ import type { ProviderDetail } from '../lib/types';
 import { QueryState } from '../components/ui';
 import { AvatarEditor, PhotoEditButton } from '../features/catalog/AvatarEditor';
 import { ProviderProfile } from '../features/profiles/ProviderProfile';
+import { PersonalServices } from '../features/catalog/PersonalServices';
 import { BotanicalSpray } from '../components/BotanicalSpray';
 import { AvailabilitySetting } from '../features/booking/Availability';
 import { useState } from 'react';
@@ -22,6 +23,7 @@ function PhotographerProfile({ id }: { id: string }) {
     <>
       <ProviderProfile
         detail={detail.data}
+        serviceManager={<PersonalServices />}
         avatar={profile && <AvatarEditor profile={profile} className="profile-monogram" />}
         canRequest={false}
         onBook={() => {}}

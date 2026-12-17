@@ -1,12 +1,13 @@
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useNavigate } from 'react-router-dom';
 import type { CatalogService } from '@frameroom/shared';
 import { PageHeading, QueryState } from '../components/ui';
 import { ServiceForm } from '../features/catalog/ProviderForms';
-import { AddOnEditor } from '../features/catalog/ServiceAddOnEditor';
+import { ServiceOptions } from '../features/catalog/ServiceOptions';
 import { useApi } from '../lib/hooks';
 import { useStrings } from '../lib/i18n';
 
 export function ServiceEditPage() {
+  const navigate = useNavigate();
   const t = useStrings();
   const { id = '' } = useParams();
   const services = useApi<CatalogService[]>('/v1/me/services');
@@ -36,13 +37,16 @@ export function ServiceEditPage() {
       {service ? (
         <div className="service-edit-layout">
           <section className="service-edit-panel">
-            <h2>{t.studio.services}</h2>
-            <ServiceForm key={service.id} initial={service} />
+            <ServiceForm
+              key={service.id}
+              initial={service}
+              onCancel={() => navigate('/portfolio')}
+            />
           </section>
-          <section className="service-edit-panel">
-            <h2>{t.studio.addOn}</h2>
-            <AddOnEditor key={service.id} serviceId={service.id} />
-          </section>
+          <ServiceOptions
+            service={service}
+            onRemoved={() => navigate('/portfolio', { replace: true })}
+          />
         </div>
       ) : null}
     </>

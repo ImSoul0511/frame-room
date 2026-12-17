@@ -17,6 +17,7 @@ export function ProviderProfile({
   coverAction,
   avatar,
   availability,
+  serviceManager,
 }: {
   detail: ProviderDetail;
   onBook: (service: Service) => void;
@@ -25,6 +26,7 @@ export function ProviderProfile({
   coverAction?: ReactNode;
   avatar?: ReactNode;
   availability?: ReactNode;
+  serviceManager?: ReactNode;
 }) {
   const t = useStrings();
   const { provider, services, portfolios, reviews } = detail;
@@ -134,7 +136,8 @@ export function ProviderProfile({
               ) : null}
             </section>
           ) : null}
-          {tab === 'services' ? (
+          {tab === 'services' && serviceManager}
+          {tab === 'services' && !serviceManager ? (
             <section className="profile-section">
               <h2>{t.profileUi.services}</h2>
               {services.length ? (
