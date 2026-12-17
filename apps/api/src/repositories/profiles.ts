@@ -11,16 +11,16 @@ type PhotographerInput = z.output<typeof photographerInputSchema>;
 // photographer from its row, studio_manager from current membership, admin from user_roles.
 const PROFILE_SQL = `
   select p.id, p.user_name, p.display_name, p.avatar_path, p.created_at,
-    array_remove(array[
+    case when a.role is not null then array[a.role] else array_remove(array[
       'client',
       case when exists (select 1 from photographers where user_id = p.id) then 'photographer' end,
       case when exists (
         select 1 from studio_members m join studios s on s.id = m.studio_id
         where m.user_id = p.id and m.role = 'manager' and s.deleted_at is null
-      ) then 'studio_manager' end,
-      (select role from user_roles where user_id = p.id)
-    ], null) as roles
+      ) then 'studio_manager' end
+    ], null) end as roles
   from profiles p
+  left join user_roles a on a.user_id=p.id
   where p.id = $1`;
 
 const PHOTOGRAPHER_COLUMNS =
@@ -35,6 +35,13 @@ export function updatePhotographerCover(tx: Transaction, userId: string, path: s
 
 export function findProfile(tx: Transaction, userId: string) {
   return tx.optional<Profile>(PROFILE_SQL, [userId]);
+}
+
+export function usernameAvailability(tx: Transaction, userId: string, userName: string) {
+  return tx.one<{ available: boolean }>(
+    'select not exists (select 1 from profiles where user_name=$1 and id<>$2) as available',
+    [userName, userId],
+  );
 }
 
 export async function findProfileByVerifiedEmail(tx: Transaction, email: string) {

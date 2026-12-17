@@ -6,6 +6,7 @@ import type { ApiModule } from '../plugins/route.js';
 import { MediaService, uploadBuckets } from '../services/media.js';
 import { isRetouch } from '../services/collaboration.js';
 import { booking } from '../services/access.js';
+import { requireCloudBusinessAccount } from '../services/cloud-catalog.js';
 
 const querySchema = z.object({
   bucket: z.enum(uploadBuckets),
@@ -39,6 +40,7 @@ export const uploadsModule: ApiModule = {
     app.post('/v1/uploads', async (request, reply) => {
       const actor = await authenticateVerified(deps.authenticate, request.headers.authorization);
       const query = querySchema.parse(request.query);
+      if (!deps.db.isConfigured) await requireCloudBusinessAccount(deps.env, actor.id);
       const prefix =
         (query.bucket === 'avatars' || query.bucket === 'profile-covers') &&
         !query.scopeId &&

@@ -166,6 +166,41 @@ describe('admin accounts', () => {
     expect((await update('system_admin')).statusCode).toBe(403);
     expect(executedSql.some(({ sql }) => /^(insert|update|delete)/.test(sql))).toBe(false);
   });
+  it('filters out business responsibilities and rechecks before a new grant', async () => {
+    const app = createTestApp();
+    queue.push(granted, { kind: 'rows', value: [] });
+    const candidates = await app.inject({
+      method: 'POST',
+      url: '/v1/admin/account-candidates',
+      headers,
+      payload: { term: 'minh' },
+    });
+    expect(candidates.statusCode).toBe(200);
+    const search = executedSql.at(-1)!.sql;
+    queue.push(
+      granted,
+      lock,
+      granted,
+      { kind: 'optional', value: { id: TARGET_ID, role: null } },
+      { kind: 'one', value: { eligible: false } },
+    );
+    const response = await app.inject({
+      method: 'PATCH',
+      url: url + TARGET_ID,
+      headers,
+      payload: { expectedRole: null, role: 'admin_viewer' },
+    });
+    expect(response.statusCode).toBe(409);
+    for (const sql of [search, executedSql.at(-1)!.sql]) {
+      expect(sql).toContain('studio_members');
+      expect(sql).toContain('ph.user_id=p.id and not ph.is_hidden');
+      expect(sql).toContain('b.client_id=p.id');
+      expect(sql).toContain('b.assigned_photographer_id');
+      expect(sql).toContain('booking_team');
+      expect(sql).toContain("not in ('completed','cancelled','rejected')");
+    }
+    expect(executedSql.some(({ sql }) => sql.startsWith('insert'))).toBe(false);
+  });
   it('grants, changes and revokes only the selected account role', async () => {
     const app = createTestApp();
     for (const [expectedRole, role, operation] of [
@@ -173,13 +208,12 @@ describe('admin accounts', () => {
       ['admin_viewer', 'system_admin', 'update'],
       ['system_admin', null, 'delete'],
     ] as const) {
-      queue.push(
-        granted,
-        lock,
-        granted,
-        { kind: 'optional', value: { id: TARGET_ID, role: expectedRole } },
-        { kind: 'execute' },
-      );
+      queue.push(granted, lock, granted, {
+        kind: 'optional',
+        value: { id: TARGET_ID, role: expectedRole },
+      });
+      if (expectedRole === null) queue.push({ kind: 'one', value: { eligible: true } });
+      queue.push({ kind: 'execute' });
       const result = await app.inject({
         method: 'PATCH',
         url: url + TARGET_ID,
@@ -341,7 +375,7 @@ describe('studio calendar', () => {
     expect(res.json().data).toEqual({ bookings, blocks });
     expect(executedSql[1]).toMatchObject({
       sql: expect.stringContaining(
-        'b.studio_id=$1 and b.scheduled_end>$2 and b.scheduled_start<$3',
+        'b.studio_id=$1 and b.client_id<>auth.uid() and b.scheduled_end>$2 and b.scheduled_start<$3',
       ),
       params: [STUDIO_ID, from, to, true],
     });

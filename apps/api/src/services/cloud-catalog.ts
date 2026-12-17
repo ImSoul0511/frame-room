@@ -8,7 +8,7 @@ import {
 } from '@frameroom/shared';
 
 import type { ApiEnv } from '../config/env.js';
-import { ApiError } from '../lib/errors.js';
+import { ApiError, requireCondition } from '../lib/errors.js';
 import { provinceNames } from '../lib/provinces.js';
 import type { PhotoSearchArgs } from './photo-search.js';
 import { normalizeRow } from '../repositories/database.js';
@@ -62,6 +62,22 @@ function check(error: PostgrestError | null, conflictReason = 'already_exists') 
   if (!error) return;
   if (error.code === '23505') throw new ApiError(409, 'CONFLICT', conflictReason);
   throw new ApiError(503, 'SERVICE_UNAVAILABLE', 'database_unavailable');
+}
+
+/** The Cloud account preview has no PostgreSQL transaction adapter. */
+export async function requireCloudBusinessAccount(env: ApiEnv, userId: string) {
+  if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY)
+    throw new ApiError(503, 'SERVICE_UNAVAILABLE', 'database_not_configured');
+  const client = createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+  const { data, error } = await client
+    .from('user_roles')
+    .select('role')
+    .eq('user_id', userId)
+    .limit(1);
+  check(error);
+  requireCondition(data?.length === 0);
 }
 
 /** Public reads retain the anonymous client's RLS; account writes are scoped by verified routes. */
@@ -275,21 +291,23 @@ export function createCloudCatalog(env: ApiEnv) {
       client.from('photographers').select('id').eq('user_id', userId).maybeSingle(),
       client
         .from('studio_members')
-        .select('studio_id')
+        .select('studio_id,studios!inner(id)')
         .eq('user_id', userId)
         .eq('role', 'manager')
+        .is('studios.deleted_at', null)
         .limit(1),
       client.from('user_roles').select('role').eq('user_id', userId).limit(1),
     ]);
     for (const result of [photographer, membership, admin]) check(result.error);
     return profileSchema.parse({
       ...(normalizeRow(data) as object),
-      roles: [
-        'client',
-        ...(photographer.data ? ['photographer'] : []),
-        ...(membership.data?.length ? ['studio_manager'] : []),
-        ...(admin.data ?? []).map(({ role }) => role),
-      ],
+      roles: admin.data?.length
+        ? admin.data.map(({ role }) => role)
+        : [
+            'client',
+            ...(photographer.data ? ['photographer'] : []),
+            ...(membership.data?.length ? ['studio_manager'] : []),
+          ],
     });
   };
 
@@ -452,6 +470,16 @@ export function createCloudCatalog(env: ApiEnv) {
         .filter((tag) => tag.is_active !== false)
         .map((tag) => tagSchema.parse(normalizeRow(tag)));
     },
+    async usernameAvailability(userId: string, userName: string) {
+      const { data, error } = await accountClient()
+        .from('profiles')
+        .select('id')
+        .eq('user_name', userName)
+        .neq('id', userId)
+        .limit(1);
+      check(error);
+      return { available: data?.length === 0 };
+    },
     async createProfile(userId: string, input: { userName: string; displayName: string }) {
       const client = accountClient();
       const existing = await client.from('profiles').select('id').eq('id', userId).maybeSingle();
@@ -525,7 +553,8 @@ export function createCloudCatalog(env: ApiEnv) {
       },
       update = false,
     ) {
-      await profile(userId);
+      const account = await profile(userId);
+      if (!update) requireCondition(account.roles.includes('studio_manager'));
       const client = accountClient();
       const values = {
         display_name: input.displayName,

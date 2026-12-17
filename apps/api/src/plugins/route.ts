@@ -4,6 +4,7 @@ import type { z } from 'zod';
 import type { ApiEnv } from '../config/env.js';
 import { authenticateVerified, type Authenticate, type Identity } from '../lib/auth.js';
 import { ApiError } from '../lib/errors.js';
+import { requireCloudBusinessAccount } from '../services/cloud-catalog.js';
 import type { Database, Transaction } from '../repositories/database.js';
 import type { OpenApiRegistry } from './openapi.js';
 
@@ -138,12 +139,17 @@ export function defineRoute<
       const params = spec.params ? spec.params.parse(request.params) : undefined;
       const query = spec.query ? spec.query.parse(request.query) : undefined;
       const body = spec.body ? spec.body.parse(request.body ?? {}) : undefined;
+      const identity = spec.method === 'GET' && spec.url === '/v1/me';
+      if (actor && !identity && !deps.db.isConfigured) {
+        await requireCloudBusinessAccount(deps.env, actor.id);
+      }
       const result = await spec.handler({
         actor: actor as RouteContext<A, never, never, never>['actor'],
         params: params as Parsed<P>,
         query: query as Parsed<Q>,
         body: body as Parsed<B>,
-        transaction: (action) => deps.db.run(actor?.id ?? null, action),
+        transaction: (action) =>
+          deps.db.run(actor?.id ?? null, action, identity ? 'identity' : 'business'),
       });
       const outcome = result instanceof Respond ? result : new Respond(status, result);
       const parsed = spec.response.safeParse(outcome.data);

@@ -117,7 +117,11 @@ function registerBusiness(app: FastifyInstance, deps: ApiDependencies) {
           language: schemas.requestLanguage(request.headers['accept-language']),
         };
         const input = schema.parse(request.body ?? {});
-        const data = await db.run(actor.id, (tx) => handle(context, tx, input));
+        const data = await db.run(
+          actor.id,
+          (tx) => handle(context, tx, input),
+          url.startsWith('/v1/admin/') ? 'administration' : 'business',
+        );
         return reply.code(status).send(status === 204 ? undefined : { data });
       },
     });
