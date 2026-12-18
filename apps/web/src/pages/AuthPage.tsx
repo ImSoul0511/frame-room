@@ -1,3 +1,4 @@
+import { BackControl } from '../components/BackControl';
 import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
@@ -226,9 +227,7 @@ export function AuthPage({
         ) : callbackError ? (
           <>
             <p role="alert">{t.discovery.callbackFailed}</p>
-            <Link className="button-link dark" to={'/auth' + returnQuery}>
-              {t.discovery.backToLogin}
-            </Link>
+            <BackControl to={'/auth' + returnQuery} label={t.discovery.backToLogin} />
           </>
         ) : notice ? (
           <div className="confirmation-panel">
@@ -240,9 +239,7 @@ export function AuthPage({
               </Action>
             ) : null}
             <Feedback error={resend.error} />
-            <button className="text-button" onClick={() => changeMode('login')}>
-              {t.discovery.backToLogin}
-            </button>
+            <BackControl onClick={() => changeMode('login')} label={t.discovery.backToLogin} />
           </div>
         ) : !callback ? (
           <>
@@ -338,9 +335,10 @@ export function AuthPage({
                     </button>
                   </p>
                   {mode === 'reset' ? (
-                    <button className="text-button" onClick={() => changeMode('login')}>
-                      {t.discovery.backToLogin}
-                    </button>
+                    <BackControl
+                      onClick={() => changeMode('login')}
+                      label={t.discovery.backToLogin}
+                    />
                   ) : null}
                 </div>
               </>

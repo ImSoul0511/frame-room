@@ -1,3 +1,4 @@
+import { BackControl } from '../../components/BackControl';
 import {
   useCallback,
   useContext,
@@ -295,22 +296,12 @@ export function ConversationThread({
     <section className="messenger-thread" aria-label={`${t.workspaceUi.messages}: ${peerName}`}>
       <header className="messenger-thread-header">
         {onBack && (
-          <button
-            type="button"
+          <BackControl
+            iconOnly
             className="messenger-back"
             onClick={onBack}
-            aria-label={t.messaging.backToConversations}
-          >
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-              <path
-                d="M19 12H5m0 0 7-7m-7 7 7 7"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
-          </button>
+            label={t.messaging.backToConversations}
+          />
         )}
         <UserAvatar
           name={peerName}

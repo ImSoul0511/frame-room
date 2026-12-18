@@ -1,8 +1,9 @@
 export const curationEnglish = {
   home: 'Home',
   explore: 'Explore',
-  genres: 'Genres',
-  about: 'About us',
+  yourWorkspace: 'Your Workspace',
+  mainNavigation: 'Main navigation',
+  about: 'About',
   photographers: 'Photographers',
   studios: 'Studios',
   directoryKicker: 'MEET YOUR NEXT COLLABORATOR',
@@ -125,7 +126,8 @@ export const curationEnglish = {
 export const curationVietnamese: typeof curationEnglish = {
   home: 'Trang chủ',
   explore: 'Khám phá',
-  genres: 'Thể loại',
+  yourWorkspace: 'Không gian của bạn',
+  mainNavigation: 'Điều hướng chính',
   about: 'Giới thiệu',
   photographers: 'Nhiếp ảnh gia',
   studios: 'Phòng chụp',

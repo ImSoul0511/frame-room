@@ -1,3 +1,4 @@
+import { BackControl } from '../../components/BackControl';
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import type { Booking, PrivateQuote, Service } from '@frameroom/shared';
@@ -110,9 +111,7 @@ export function ConversationActions({
     return (
       <Modal key="quote" title={t.workspaceUi.quote} onClose={onClose}>
         <div className="messenger-action-content">
-          <Action secondary onClick={back}>
-            {t.back}
-          </Action>
+          <BackControl onClick={back} />
           <ServiceForm
             onDone={onClose}
             onQuote={async (terms) => {
@@ -136,9 +135,7 @@ export function ConversationActions({
         closeDisabled={bookingPending}
       >
         <div className="messenger-action-content">
-          <Action secondary onClick={back} disabled={bookingPending}>
-            {t.back}
-          </Action>
+          <BackControl onClick={back} disabled={bookingPending} />
           <strong>{service.name}</strong>
           {!bookingPending && quote && (latestQuote?.id !== quote.id || latestQuote.bookingId) ? (
             <p role="alert">{t.messaging.quoteUnavailable}</p>

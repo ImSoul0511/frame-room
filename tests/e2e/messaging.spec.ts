@@ -526,7 +526,9 @@ test('the inbox opens an existing studio group and supports returning to the lis
   await page.goto('/messages?tab=team');
   await expect(page.locator('.messenger-thread')).toContainText('Daylight Studio');
   await expect(page).toHaveURL(/\/messages\?conversation=team-thread$/);
-  await page.locator('.messenger-back').click();
+  const back = page.locator('.messenger-back');
+  await expect(back).toHaveCSS('border-radius', '999px');
+  await back.click();
   const group = page.getByRole('link', { name: 'Daylight Studio', exact: true });
   await expect(group).toBeVisible();
   await expect(page.locator('.messenger-thread')).toHaveCount(0);

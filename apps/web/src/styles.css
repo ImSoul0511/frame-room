@@ -252,7 +252,7 @@ details summary {
   border-bottom: 1px solid #e8e9ee;
   background: #fff;
 }
-.messenger-back {
+button.messenger-back {
   display: none;
 }
 .messenger-thread-heading {
@@ -2055,13 +2055,8 @@ details summary {
     gap: 9px;
     padding: 12px;
   }
-  .messenger-back {
-    display: grid;
-    width: 30px;
-    height: 36px;
-    flex: 0 0 30px;
-    place-items: center;
-    color: #53658b;
+  button.messenger-back {
+    display: inline-flex;
   }
   .messenger-thread-header > .messenger-avatar-large {
     width: 40px;

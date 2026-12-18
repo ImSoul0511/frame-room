@@ -142,8 +142,7 @@
   color: #b7a8e6;
 }
 
-:root[data-theme='dark']
-  :is(.top-navigation a, .primary-navigation > a, .nav-disclosure summary, .masthead-auth a) {
+:root[data-theme='dark'] :is(.top-navigation a, .primary-navigation > a, .masthead-auth a) {
   color: #b8c3dc;
 }
 
@@ -152,20 +151,8 @@
     .top-navigation a.active,
     .top-navigation a:hover,
     .primary-navigation > a.active,
-    .primary-navigation > a:hover,
-    .nav-disclosure summary:hover
+    .primary-navigation > a:hover
   ) {
-  color: #ffffff;
-}
-
-:root[data-theme='dark'] .primary-navigation .nav-panel {
-  background: var(--fr-surface);
-  border-color: var(--fr-line);
-}
-
-:root[data-theme='dark'] .primary-navigation .nav-panel a:hover,
-:root[data-theme='dark'] .primary-navigation .nav-panel a.active {
-  background: var(--fr-lavender);
   color: #ffffff;
 }
 

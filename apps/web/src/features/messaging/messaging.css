@@ -243,11 +243,8 @@
 .chat-window .has-active-conversation .messenger-sidebar {
   display: none;
 }
-.chat-window .messenger-back {
-  display: grid;
-  width: 2rem;
-  height: 2.5rem;
-  place-items: center;
+.chat-window button.messenger-back {
+  display: inline-flex;
 }
 .chat-window .messenger-thread-header {
   gap: 0.5rem;

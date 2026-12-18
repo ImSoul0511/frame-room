@@ -1,3 +1,4 @@
+import { BackControl } from '../../components/BackControl';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { z } from 'zod';
@@ -605,9 +606,7 @@ export function BookingForm({
           <p>{t.project.lockDetail}</p>
           {blocked && <p role="alert">{blocked}</p>}
           <div className="row wrap">
-            <Action secondary onClick={() => setConfirmation(undefined)}>
-              {t.back}
-            </Action>
+            <BackControl onClick={() => setConfirmation(undefined)} />
             <Action
               disabled={Boolean(blocked) || unavailable}
               pending={task.isPending}

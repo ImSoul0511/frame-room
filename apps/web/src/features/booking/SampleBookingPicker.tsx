@@ -1,3 +1,4 @@
+import { BackControl } from '../../components/BackControl';
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
@@ -299,9 +300,13 @@ function SampleDialog({ bookingId, close }: { bookingId?: string; close: () => v
               <h3 tabIndex={-1} ref={heading}>
                 {p[stage]}
               </h3>
-              <Action secondary disabled={busy} onClick={goBack}>
-                {bookingId && stage !== 'review' ? cancel : back}
-              </Action>
+              {bookingId && stage !== 'review' ? (
+                <Action secondary disabled={busy} onClick={goBack}>
+                  {cancel}
+                </Action>
+              ) : (
+                <BackControl disabled={busy} onClick={goBack} label={back} />
+              )}
             </div>
             {shoot && allowed && <ShootSummary shoot={shoot} />}
             {summary.error && allowed && <QueryState query={summary} />}
