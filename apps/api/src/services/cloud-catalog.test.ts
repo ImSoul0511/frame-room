@@ -32,9 +32,12 @@ describe('Cloud catalog without a direct Postgres connection', () => {
         }
         return Response.json([]);
       }
-      expect(request.pathname).toMatch(/\/providers$/);
+      expect(request.pathname).toMatch(/\/rpc\/match_provider_packages$/);
       expect(query.get('id')).toBe(`in.(${USER})`);
-      expect(query.get('genres')).toContain('portrait');
+      expect(JSON.parse(String(init.body))).toMatchObject({
+        wanted_genre: 'portrait',
+        keyword: null,
+      });
       return Response.json([]);
     });
     vi.stubGlobal('fetch', fetch);
@@ -411,7 +414,7 @@ describe('Cloud catalog without a direct Postgres connection', () => {
       vi.fn(async (url: string, init: RequestInit) => {
         calls.push({ url: new URL(url), headers: new Headers(init.headers) });
         return Response.json(
-          url.includes('/providers')
+          url.includes('/rpc/match_provider_packages')
             ? [
                 {
                   id: USER,
@@ -438,7 +441,7 @@ describe('Cloud catalog without a direct Postgres connection', () => {
     });
     expect(data[0]).toMatchObject({ displayName: 'Demo', coverUrl: null });
     expect(calls.every((call) => call.headers.get('apikey') === 'public-test-key')).toBe(true);
-    expect(calls[0].url.searchParams.get('genres')).toBe('cs.{portrait}');
+    expect(calls[0].url.pathname).toContain('/rpc/match_provider_packages');
     expect(calls[1].url.searchParams.get('status')).toBe('eq.published');
     expect(calls[1].url.searchParams.get('deleted_at')).toBe('is.null');
   });

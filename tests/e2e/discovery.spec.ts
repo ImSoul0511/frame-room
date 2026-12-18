@@ -265,6 +265,79 @@ test('search, genre filters, reset, and style mode use their own results', async
   await expect.poll(() => portfolios.at(-1)?.get('tags')).toBe('soft-light,vintage');
 });
 
+for (const width of [1280, 375]) {
+  test('combined package search and cover framing at ' + width, async ({ page }) => {
+    await page.setViewportSize({ width, height: 820 });
+    await page.addInitScript(
+      (dark) => localStorage.setItem('frameroom.theme', dark ? 'dark' : 'light'),
+      width === 375,
+    );
+    const paramsList: URLSearchParams[] = [];
+    await page.route('**/v1/explore?*', (route) => {
+      const params = new URL(route.request().url()).searchParams;
+      paramsList.push(params);
+      return route.fulfill({
+        json: {
+          data: Array.from({ length: params.get('page') === '1' ? 12 : 1 }, (_, i) => ({
+            ...photographer,
+            id: params.get('page') + '-' + i,
+            type: i % 2 ? 'studio' : 'photographer',
+            coverPath: 'cover.webp',
+            priceFrom: 450000,
+          })),
+        },
+      });
+    });
+    await page.route('**/storage/v1/object/public/profile-covers/**', (route) =>
+      route.fulfill({
+        contentType: 'image/svg+xml',
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="900" height="300"><rect width="900" height="300" fill="#345678"/><circle cx="90" cy="150" r="80" fill="#ffd27a"/></svg>',
+      }),
+    );
+    const day = new Date(Date.now() + 31 * 3600000).toISOString().slice(0, 10);
+    await page.goto(
+      '/explore?genre=portrait&city=Hanoi&priceMin=300000&priceMax=500000&availableDate=' +
+        day +
+        '&availableHour=11&ratingMin=4&sort=price',
+    );
+    const cards = page.locator('.directory-featured[data-custom-cover=true]');
+    await expect(cards.first()).toBeVisible();
+    for (const index of [0, 1]) {
+      const frame = cards.nth(index);
+      const box = await frame.boundingBox();
+      expect(box!.width / box!.height).toBeCloseTo(3, 1);
+      await expect(frame.locator('img')).toHaveCSS('object-fit', 'contain');
+    }
+    await page.locator('.directory-card').last().scrollIntoViewIfNeeded();
+    await expect.poll(() => paramsList.some((p) => p.get('page') === '2')).toBe(true);
+    for (const params of paramsList)
+      expect(Object.fromEntries(params)).toMatchObject({
+        genre: 'portrait',
+        city: 'Hanoi',
+        priceMin: '300000',
+        priceMax: '500000',
+        ratingMin: '4',
+        availableDate: day,
+        availableHour: '11',
+        sort: 'price',
+      });
+    await page.evaluate(() => window.scrollTo(0, 0));
+    if (width === 375) await page.locator('.mobile-filters-toggle').click();
+    const panel = page.locator('#discovery-filters');
+    await page.screenshot({ path: '.artifacts/b2-search-' + width + '.png' });
+    const max = panel.getByLabel(/Giá tối đa/);
+    const rating = panel.getByLabel(/Đánh giá tối thiểu/);
+    if (await rating.count())
+      expect((await rating.first().boundingBox())!.y - (await max.boundingBox())!.y).toBeLessThan(
+        125,
+      );
+    await max.fill('1000');
+    await expect(panel.getByRole('alert')).toBeVisible();
+    await panel.locator('button.text-button').last().click();
+    await expect.poll(() => new URL(page.url()).searchParams.has('availableDate')).toBe(false);
+  });
+}
+
 test('live catalog can reach every public photographer', async ({ page }) => {
   const people = new Set<string>();
   for (let number = 1; ; number++) {

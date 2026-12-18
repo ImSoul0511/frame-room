@@ -1,5 +1,7 @@
 import {
   genreSchema,
+  discoveryHours,
+  validDiscoveryTime,
   idSchema,
   maxEmailLength,
   paginationSchema,
@@ -55,29 +57,46 @@ export const photographerDisplayNameQuerySchema = z.object({
 export type ProviderLookup = { id: string } | { displayName: string } | { userName: string };
 
 /** Query parameters for GET /v1/explore. */
-export const exploreQuerySchema = paginationSchema.extend({
-  genre: genreSchema.optional(),
-  city: optionalFilterText,
-  district: optionalFilterText,
-  q: providerSearchTerm,
-  priceMax: z.coerce.number().int().min(0).optional(),
-  ratingMin: z.coerce.number().min(1).max(5).optional(),
-  sort: z.enum(['price', 'rating']).optional(),
-});
+export const exploreQuerySchema = paginationSchema
+  .extend({
+    genre: genreSchema.optional(),
+    city: optionalFilterText,
+    district: optionalFilterText,
+    q: providerSearchTerm,
+    priceMin: z.coerce.number().int().min(0).max(2147483647).optional(),
+    priceMax: z.coerce.number().int().min(0).max(2147483647).optional(),
+    availableDate: z.string().date().optional(),
+    availableHour: z.enum(discoveryHours).optional(),
+    ratingMin: z.coerce.number().min(1).max(5).optional(),
+    sort: z.enum(['price', 'rating']).optional(),
+  })
+  .refine((q) => q.priceMin === undefined || q.priceMax === undefined || q.priceMin <= q.priceMax, {
+    path: ['priceMax'],
+  })
+  .refine((q) => validDiscoveryTime(q.availableDate, q.availableHour), { path: ['availableDate'] });
+export const providerListQuerySchema = exploreQuerySchema;
 
-/** Query parameters for GET /v1/photographers and GET /v1/studios. */
-export const providerListQuerySchema = paginationSchema.extend({
-  genre: genreSchema.optional(),
-  city: optionalFilterText,
-  district: optionalFilterText,
-  q: providerSearchTerm,
-  priceMax: z.coerce.number().int().min(0).optional(),
-  ratingMin: z.coerce.number().min(1).max(5).optional(),
-  sort: z.enum(['price', 'rating']).optional(),
-});
+export function packageFilters(query: ExploreQuery) {
+  if (
+    !query.genre &&
+    query.priceMin === undefined &&
+    query.priceMax === undefined &&
+    !query.availableDate &&
+    !query.availableHour
+  )
+    return null;
+  return {
+    wanted_genre: query.genre ?? null,
+    minimum_price: query.priceMin ?? null,
+    maximum_price: query.priceMax ?? null,
+    wanted_day: query.availableDate ?? null,
+    wanted_hour: query.availableHour ? Number(query.availableHour) : null,
+  };
+}
 
 /** Provider card on the Explore page, with the cover URL of its first published portfolio image. */
 export const directoryProviderSchema = providerSchema.extend({
+  coverPath: z.string().nullish(),
   userName: z.string().nullable().optional(),
   avatarPath: z.string().nullable().optional(),
 });

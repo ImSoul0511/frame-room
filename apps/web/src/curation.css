@@ -900,7 +900,7 @@
   margin: 0;
   font-size: 1.05rem;
 }
-.discovery-sidebar .directory-filters > .fr-selector-field {
+.discovery-sidebar .directory-filters > :is(.fr-selector-field, .native-field) {
   flex: none;
   width: 100%;
 }

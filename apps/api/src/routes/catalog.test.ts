@@ -1463,6 +1463,29 @@ describe('POST /v1/portfolios, POST /v1/studios/:id/portfolios, PATCH & DELETE /
 });
 
 describe('POST /v1/portfolios/:id/images and PATCH /v1/portfolio-images/:id/tags', () => {
+  it.each([
+    ['POST', `/v1/portfolios/${PORTFOLIO_ID}/images`],
+    ['PATCH', `/v1/portfolio-images/${IMAGE_ID}`],
+  ] as const)('rejects an overlong caption with a field error on %s', async (method, url) => {
+    const app = await buildTestApp();
+    const caption = 'a'.repeat(301);
+    const res = await app.inject({
+      method,
+      url,
+      payload:
+        method === 'POST'
+          ? { storagePath: `user-1/${PORTFOLIO_ID}/new.webp`, caption }
+          : { caption },
+      headers: AUTH,
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error.details).toEqual([
+      expect.objectContaining({ field: 'caption', reason: 'too_big' }),
+    ]);
+    expect(repo.insertPortfolioImage).not.toHaveBeenCalled();
+    await app.close();
+  });
+
   it('attaches an image with provenance and tags to an owned portfolio (201)', async () => {
     vi.mocked(repo.findPortfolioOwnership).mockResolvedValue({
       id: PORTFOLIO_ID,

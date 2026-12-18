@@ -32,7 +32,7 @@ import type {
   StudioTeamMember,
   Tag,
 } from '../schemas/catalog.js';
-import { photoPageWindow } from '../schemas/catalog.js';
+import { photoPageWindow, packageFilters } from '../schemas/catalog.js';
 
 export type PortfolioImageRow = Omit<PortfolioImage, 'url' | 'tags'>;
 
@@ -115,6 +115,13 @@ function providerSearchCondition(term: string, parameter: number) {
   ))))`;
 }
 
+function providerSource(query: ExploreQuery, params: unknown[]) {
+  const filters = packageFilters(query);
+  if (!filters) return 'providers';
+  const placeholders = Object.values(filters).map((value) => '$' + params.push(value));
+  return 'public.match_provider_packages(' + placeholders.join(',') + ',null)';
+}
+
 /** Queries visible public providers for GET /v1/explore with filters, pagination, and cover image. */
 export async function discoverProviders(
   tx: Transaction,
@@ -123,10 +130,7 @@ export async function discoverProviders(
   const conditions: string[] = [VISIBLE_PROVIDER_SQL];
   const params: unknown[] = [];
 
-  if (query.genre) {
-    params.push(query.genre);
-    conditions.push(`$${params.length}::text = any(p.genres)`);
-  }
+  const source = providerSource(query, params);
   if (query.city) {
     params.push(provinceNames(query.city).map((name) => name.toLocaleLowerCase('vi')));
     conditions.push(`lower(p.city) = any($${params.length}::text[])`);
@@ -134,10 +138,6 @@ export async function discoverProviders(
   if (query.district) {
     params.push(query.district);
     conditions.push(`lower(p.district) = lower($${params.length})`);
-  }
-  if (query.priceMax !== undefined) {
-    params.push(query.priceMax);
-    conditions.push(`p.price_from is not null and p.price_from <= $${params.length}`);
   }
   if (query.ratingMin !== undefined) {
     params.push(query.ratingMin);
@@ -155,7 +155,7 @@ export async function discoverProviders(
             cover.storage_path as cover_url, coalesce(pr.user_name, st.user_name) as user_name,
             coalesce(pr.avatar_path, st.avatar_path) as avatar_path,
             coalesce(ph.cover_path, st.cover_path) as cover_path
-     from providers p
+     from ${source} p
      left join photographers ph on p.type='photographer' and ph.id=p.id
      left join profiles pr on pr.id=ph.user_id
      left join studios st on p.type='studio' and st.id=p.id
@@ -188,10 +188,7 @@ export async function listProvidersByType(
   const conditions: string[] = ['p.type = $1', VISIBLE_PROVIDER_SQL];
   const params: unknown[] = [type];
 
-  if (query.genre) {
-    params.push(query.genre);
-    conditions.push(`$${params.length}::text = any(p.genres)`);
-  }
+  const source = providerSource(query, params);
   if (query.city) {
     params.push(provinceNames(query.city).map((name) => name.toLocaleLowerCase('vi')));
     conditions.push(`lower(p.city) = any($${params.length}::text[])`);
@@ -202,8 +199,6 @@ export async function listProvidersByType(
   }
 
   if (query.q) conditions.push(providerSearchCondition(query.q, params.push(query.q)));
-  if (query.priceMax !== undefined)
-    conditions.push(`p.price_from <= $${params.push(query.priceMax)}`);
   if (query.ratingMin !== undefined)
     conditions.push(`p.rating_avg >= $${params.push(query.ratingMin)}`);
 
@@ -214,7 +209,7 @@ export async function listProvidersByType(
     `select p.id, p.type, p.display_name, p.bio, p.city, p.district,
             p.genres, p.styles, p.price_from, p.rating_avg, p.review_count,
             coalesce(pr.user_name, st.user_name) as user_name, coalesce(pr.avatar_path, st.avatar_path) as avatar_path
-     from providers p
+     from ${source} p
      left join photographers ph on p.type = 'photographer' and ph.id = p.id
      left join profiles pr on pr.id = ph.user_id
      left join studios st on p.type = 'studio' and st.id = p.id

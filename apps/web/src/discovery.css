@@ -36,6 +36,7 @@
     border: 1px solid var(--fr-line);
     border-radius: 10px;
   }
+  .discovery-dashboard .directory-filters > h2,
   .discovery-dashboard .directory-filters[data-open='false'] {
     display: none;
   }
@@ -98,6 +99,7 @@
   border-radius: var(--fr-radius-card);
   background: var(--fr-paper);
   max-height: calc(100dvh - var(--sidebar-top, 24px) - 24px);
+  overflow-y: auto;
   scrollbar-gutter: stable;
 }
 .discovery-dashboard .discovery-sidebar-header {
@@ -150,9 +152,9 @@
   color: inherit;
 }
 .discovery-dashboard .directory-filters {
-  gap: 18px;
-  margin-top: 24px;
-  padding: 24px 0 0;
+  gap: 12px;
+  margin-top: 16px;
+  padding: 16px 0 0;
   border-top: 1px solid var(--fr-line);
 }
 .discovery-dashboard .directory-filters h2 {
@@ -180,6 +182,9 @@
 }
 .discovery-dashboard .discovery-results {
   padding: 0;
+}
+.discovery-dashboard .directory-card-studio h2 {
+  font-size: 1.1rem;
 }
 .discovery-dashboard .directory-card-studio {
   display: block;
