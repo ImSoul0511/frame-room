@@ -100,6 +100,7 @@ export const ApertureRing = memo(function ApertureRing({
       {genres.map((genre, index) => (
         <text
           key={genre}
+          data-genre-index={index}
           x="400"
           y="64"
           textAnchor="middle"

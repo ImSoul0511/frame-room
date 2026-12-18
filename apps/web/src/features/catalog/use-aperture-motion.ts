@@ -9,8 +9,6 @@ import {
 } from './aperture-geometry';
 
 const CRUISE_SPEED = 0.0035; // degrees per millisecond
-const DRAG_THRESHOLD = 1;
-const DRAG_PREVIEW_LIMIT = GENRE_STEP * 0.75;
 
 export function useApertureMotion() {
   const stage = useRef<HTMLElement>(null);
@@ -24,7 +22,14 @@ export function useApertureMotion() {
   const interacting = useRef(false);
   const pauseRequested = useRef(false);
   const wake = useRef<() => void>(() => {});
-  const pointer = useRef<{ id: number; angle: number; start: number; travel: number } | null>(null);
+  const pointer = useRef<{
+    id: number;
+    angle: number;
+    start: number;
+    travel: number;
+    distance: number;
+    genre?: number;
+  } | null>(null);
   const [active, setActive] = useState(0);
   const [paused, setPaused] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -64,6 +69,8 @@ export function useApertureMotion() {
                 : movement);
         if (selecting && angle === target.current) {
           manualSelection.current = false;
+          step = Math.round(angle / GENRE_STEP);
+        } else if (pointer.current) {
           step = Math.round(angle / GENRE_STEP);
         }
       } else if (!document.hidden && cruising()) {
@@ -126,12 +133,16 @@ export function useApertureMotion() {
   };
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
     if (!event.isPrimary || event.button !== 0) return;
+    const label = (event.target as Element).closest('[data-genre-index]');
+    const genre = label?.getAttribute('data-genre-index');
     event.currentTarget.setPointerCapture(event.pointerId);
     pointer.current = {
       id: event.pointerId,
       angle: angleAtPointer(event),
       start: rotation.current,
       travel: 0,
+      distance: 0,
+      genre: genre == null ? undefined : Number(genre),
     };
     target.current = rotation.current;
     manualSelection.current = false;
@@ -143,13 +154,12 @@ export function useApertureMotion() {
     const drag = pointer.current;
     if (drag?.id !== event.pointerId) return;
     const angle = angleAtPointer(event);
-    drag.travel += angularDelta(drag.angle, angle);
+    // The rendered ring rotates by the negative of the model angle.
+    const delta = angularDelta(drag.angle, angle);
+    drag.travel -= delta;
+    drag.distance += Math.abs(delta);
     drag.angle = angle;
-    const boundary = activeStep.current * GENRE_STEP;
-    target.current = Math.max(
-      boundary - DRAG_PREVIEW_LIMIT,
-      Math.min(boundary + DRAG_PREVIEW_LIMIT, drag.start + drag.travel),
-    );
+    target.current = drag.start + drag.travel;
   };
   const onPointerEnd = (event: PointerEvent<HTMLDivElement>) => {
     const drag = pointer.current;
@@ -157,8 +167,15 @@ export function useApertureMotion() {
     pointer.current = null;
     if (event.currentTarget.hasPointerCapture(event.pointerId))
       event.currentTarget.releasePointerCapture(event.pointerId);
-    const move = event.type === 'pointerup' && Math.abs(drag.travel) >= DRAG_THRESHOLD;
-    select(activeStep.current + (move ? Math.sign(drag.travel) : 0));
+    if (event.type === 'pointerup' && drag.genre !== undefined && drag.distance < 3) {
+      target.current = rotation.current;
+      select(drag.genre);
+      setDragging(false);
+      return;
+    }
+    const position = event.type === 'pointerup' ? target.current : rotation.current;
+    target.current = position;
+    select(Math.round(position / GENRE_STEP));
     setDragging(false);
   };
   const setInteracting = (value: boolean) => {

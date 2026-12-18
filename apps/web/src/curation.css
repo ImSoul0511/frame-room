@@ -401,6 +401,10 @@
   height: 100%;
   display: block;
 }
+.aperture-rotor text[data-genre-index] {
+  pointer-events: visiblePainted;
+  cursor: pointer;
+}
 .aperture-drag-hint {
   position: absolute;
   left: 0;
