@@ -10,7 +10,6 @@ import { useApi, useTask } from '../lib/hooks';
 import { useStrings } from '../lib/i18n';
 import { Action, Feedback, Modal, PageHeading, QueryState, Select } from '../components/ui';
 import { PhotographerForm } from '../features/catalog/ProviderForms';
-import { AddPersonalService, PersonalServices } from '../features/catalog/PersonalServices';
 import { ReportButton } from './SettingsPage';
 import { PhotoGallery } from '../features/profiles/PhotoGallery';
 import { PortfolioUpload } from '../features/catalog/PortfolioUpload';
@@ -39,7 +38,6 @@ export function PortfolioPage({ studio }: { studio?: Studio }) {
         <h1>{t.workspaceUi.portfolioNav}</h1>
         <div className="portfolio-editor-toolbar">
           {personal && <SampleBookingPicker />}
-          {personal && <AddPersonalService />}
           <Link
             className="button-link dark"
             to={studio ? `/studio/${studio.id}/portfolio/new` : '/portfolio/new'}
@@ -56,7 +54,6 @@ export function PortfolioPage({ studio }: { studio?: Studio }) {
           ))}
         </div>
       ) : null}
-      {personal && <PersonalServices showCreate={false} />}
     </>
   );
 }

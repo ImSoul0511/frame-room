@@ -4,7 +4,7 @@ import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { hasStudioAccess } from '../lib/auth-navigation';
 import { profileInputSchema, type CatalogService, type OwnPhotographer } from '@frameroom/shared';
 import type { Studio, Resource, ProviderDetail } from '../lib/types';
-import { post, patch, currency } from '../lib/api';
+import { post, patch } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { isOptimisticId } from '../lib/optimistic-cache';
 import { useApi, useTask } from '../lib/hooks';
@@ -22,6 +22,7 @@ import {
 } from '../components/ui';
 import { ServiceForm } from '../features/catalog/ProviderForms';
 import { ServiceOptions } from '../features/catalog/ServiceOptions';
+import { ServicePackageCard } from '../features/catalog/ServicePackageCard';
 import { GenreChoices } from '../features/catalog/GenreChoices';
 import { ProvinceSelect } from '../features/catalog/ProvinceSelect';
 import { StudioWorkspace } from '../features/profiles/StudioWorkspace';
@@ -285,7 +286,6 @@ export function StudioDetailPage() {
 }
 
 function PublishedPackages({ studio }: { studio: Studio }) {
-  const t = useStrings();
   const detail = useApi<ProviderDetail>(`/v1/studios/${studio.id}`);
   const services = detail.data?.services ?? [];
   return (
@@ -293,19 +293,7 @@ function PublishedPackages({ studio }: { studio: Studio }) {
       <QueryState query={detail} empty={detail.isSuccess && !services.length} />
       <div className="owned-service-grid studio-service-grid">
         {services.map((service) => (
-          <article key={service.id} className="owned-service-card">
-            <h3>{service.name}</h3>
-            {service.description && <p>{service.description}</p>}
-            <div className="owned-service-details">
-              <strong>
-                {currency(service.price)} /{' '}
-                {t.workspaceUi[`unit_${service.billingUnit ?? 'package'}`]}
-              </strong>
-              <span>
-                {service.durationMinutes} {t.provider.minutes}
-              </span>
-            </div>
-          </article>
+          <ServicePackageCard key={service.id} service={service} showStatus={false} />
         ))}
       </div>
     </>
@@ -352,9 +340,10 @@ function StudioManager({ studio, tab }: { studio: Studio; tab: string }) {
             {services.data
               ?.filter((s) => s.studioId === studio.id)
               .map((s) => (
-                <article className="owned-service-card" key={s.id}>
-                  <div className="owned-service-card-heading">
-                    <h3>{s.name}</h3>
+                <ServicePackageCard
+                  key={s.id}
+                  service={s}
+                  edit={
                     <Action
                       secondary
                       onClick={() => {
@@ -364,18 +353,8 @@ function StudioManager({ studio, tab }: { studio: Studio; tab: string }) {
                     >
                       {t.workspaceUi.edit}
                     </Action>
-                  </div>
-                  {s.description ? <p>{s.description}</p> : null}
-                  <div className="owned-service-details">
-                    <strong>{currency(s.price)}</strong>
-                    <span>
-                      {t.studio.duration}: {s.durationMinutes}
-                    </span>
-                  </div>
-                  <span className="owned-service-status">
-                    {s.isActive ? t.studio.active : t.studio.inactive}
-                  </span>
-                </article>
+                  }
+                />
               ))}
           </div>
         </>

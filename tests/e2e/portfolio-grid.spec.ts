@@ -226,6 +226,10 @@ test('photographers create personal packages and manage them separately from stu
   await page.setViewportSize({ width: 375, height: 900 });
   await page.goto('/portfolio');
   const add = page.getByRole('button', { name: 'Thêm gói', exact: true });
+  await expect(page.locator('a[href="/service-packages"]').first()).toBeVisible();
+  await expect(add).toHaveCount(0);
+  await page.locator('a[href="/service-packages"]').first().click();
+  await expect(page).toHaveURL(/\/service-packages$/);
   await add.click();
   const modal = page.getByRole('dialog');
   await modal.getByLabel(/^Gói dịch vụ/).fill('Chân dung cá nhân');
@@ -254,6 +258,8 @@ test('photographers create personal packages and manage them separately from stu
   await page.getByRole('link', { name: 'Chỉnh sửa gói' }).click();
   await expect(page.getByLabel(/^Gói dịch vụ/)).toHaveValue('Chân dung cá nhân');
   await expect(page.getByLabel(/^Giá \(VND\)/)).toHaveValue('2.500.000');
+  await page.goto('/portfolio/services/' + userId + '/edit');
+  await expect(page).toHaveURL('/service-packages/' + userId + '/edit');
   await page.goto('/providers/photographer/linh?tab=services');
   await expect(page.getByRole('heading', { name: 'Linh', exact: true })).toBeVisible();
   await expect(add).toHaveCount(0);

@@ -24,6 +24,7 @@ export function ProfileLayout() {
       '/bookings',
       '/projects',
       '/portfolio',
+      '/service-packages',
     ].some((path) => pathname === path || pathname.startsWith(`${path}/`));
     if (!isAccountPage || pathname === '/portfolio/new' || pathname.startsWith('/studio/'))
       return <Outlet />;
@@ -36,6 +37,9 @@ export function ProfileLayout() {
             <NavLink to="/bookings">{t.workspaceUi.bookings}</NavLink>
             <NavLink to="/projects">{t.project.title}</NavLink>
             {professional && <NavLink to="/portfolio">{t.workspaceUi.portfolioNav}</NavLink>}
+            {profile?.roles.includes('photographer') && (
+              <NavLink to="/service-packages">{t.workspaceUi.personalPackages}</NavLink>
+            )}
             <NavLink to="/notifications">{t.workspaceUi.notifications}</NavLink>
             <NavLink to="/settings">{t.workspaceUi.settings}</NavLink>
             <div className="photographer-logout-box">

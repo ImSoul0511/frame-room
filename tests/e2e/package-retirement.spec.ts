@@ -99,7 +99,7 @@ for (const studio of [false, true])
       expect(removed).toBe(false);
       await confirm.click();
       await expect.poll(() => removed).toBe(true);
-      await expect(page).toHaveURL(studio ? studioUrl : '/portfolio');
+      await expect(page).toHaveURL(studio ? studioUrl : '/service-packages');
       await expect(page.locator('.owned-service-card')).toHaveCount(0);
       await expect(dialog).toHaveCount(0);
     },

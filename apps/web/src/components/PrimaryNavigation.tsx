@@ -44,6 +44,7 @@ export function PrimaryNavigation() {
           <NavLink to="/projects">{t.nav.projects}</NavLink>
           <NavLink to="/bookings">{t.workspaceUi.bookings}</NavLink>
           <NavLink to="/portfolio">{t.workspaceUi.portfolioNav}</NavLink>
+          <NavLink to="/service-packages">{t.workspaceUi.personalPackages}</NavLink>
         </>
       ) : (
         <>
