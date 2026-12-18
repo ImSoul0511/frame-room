@@ -144,7 +144,7 @@ export async function updateDecision(
   status: string,
 ) {
   const room = await openRoom(tx, roomId);
-  const b = await booking(tx, room.bookingId);
+  const b = await booking(tx, room.bookingId, true);
   const d = await tx.one<{
     proposedBy: string;
     status: string;
@@ -176,15 +176,21 @@ export async function updateDecision(
     );
     const content = briefContentSchema.parse(agreed.content);
     requireCondition(content.requirements, 422, 'brief_required');
-    const version = await createBrief(tx, b.id, d.proposedBy, {
-      ...content,
-      requirements: {
-        ...content.requirements,
-        ...d.changes.proposed,
-        scheduledStart: d.changes.proposed.scheduledStart,
-        scheduledEnd: d.changes.proposed.scheduledEnd,
+    const version = await createBrief(
+      tx,
+      b.id,
+      d.proposedBy,
+      {
+        ...content,
+        requirements: {
+          ...content.requirements,
+          ...d.changes.proposed,
+          scheduledStart: d.changes.proposed.scheduledStart,
+          scheduledEnd: d.changes.proposed.scheduledEnd,
+        },
       },
-    });
+      'agreedDecision',
+    );
     await approveBrief(tx, b.id, version.id, userId);
   }
   return tx.one(
@@ -394,6 +400,7 @@ export async function reopenSelection(tx: Transaction, bookingId: string) {
 export async function publishProof(tx: Transaction, bookingId: string, round: number) {
   const b = await booking(tx, bookingId, true);
   await providerSide(tx, bookingId);
+  requireSubmissionStart(b.scheduledStart);
   requireCondition(b.status === 'proofing' && round > 1, 422, 'gallery_locked');
   const draft = await tx.optional<{ id: string }>(
     "select id from galleries where booking_id=$1 and round=$2 and status='draft' for update",
@@ -509,4 +516,7 @@ export async function review(
       input.comment,
     ],
   );
+}
+export function requireSubmissionStart(start: string) {
+  requireCondition(Date.parse(start) <= Date.now(), 422, 'submission_too_early');
 }

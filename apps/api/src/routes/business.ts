@@ -671,6 +671,7 @@ function registerBusiness(app: FastifyInstance, deps: ApiDependencies) {
     const b = await booking(tx, id, true);
     await providerSide(tx, id);
     requireCondition(b.status === 'in_progress' || b.status === 'proofing', 422, 'gallery_locked');
+    room.requireSubmissionStart(b.scheduledStart);
     const gallery =
       b.status === 'in_progress'
         ? await tx.one<{ id: string; round: number }>(
@@ -940,6 +941,7 @@ function registerBusiness(app: FastifyInstance, deps: ApiDependencies) {
     const b = await booking(tx, id, true);
     await providerSide(tx, id);
     requireCondition(b.status === 'proofing', 422, 'delivery_locked');
+    room.requireSubmissionStart(b.scheduledStart);
     const round = await room.requireDeliveryRound(tx, b);
     requireCondition(input.round === undefined || input.round === round, 409, 'stale_version');
     if (input.originalImageId) {
