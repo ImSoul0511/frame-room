@@ -19,6 +19,8 @@
 | Operations             | `/admin`, `/admin/booking-completions`, `/admin/accounts`   | Dedicated portal for moderation and booking resolution. System admins manage access.                       |
 | Health                 | `/health`                                                   | Check API liveness.                                                                                        |
 
+The Admin Portal has its own sidebar and account toolbar. The moderation queue shows report type, submission time and current status. Inspect a report or review to see its details and decision history. Booking completion and access control use the same console layout, with actions limited to the administrator's existing access level.
+
 In direct messages, the composer’s **+** button lets providers share available packages in chat or open a private quote form. Customers use it to book a package or review received quotes and open a booking form in a dialog.
 
 The Work groups tab includes studio groups, existing booking rooms and links to accessible project workspaces that have no room.

@@ -27,45 +27,53 @@ export function BookingCompletionsPage() {
   );
 
   return (
-    <>
-      <QueryState
-        query={list}
-        empty={list.data?.items.length === 0}
-        emptyMessage={t.admin.noCompletions}
-      />
-      <div className="booking-list">
-        {list.data?.items.map((booking) => (
-          <article className="workspace-card" key={booking.id}>
-            <h2>{booking.serviceName}</h2>
-            <p>{booking.id}</p>
-            <CompletionStatus booking={booking} />
-            {canManage && (
-              <Action
-                secondary
-                onClick={() => {
-                  change.reset();
-                  setReason('');
-                  setSelected(booking);
-                }}
-              >
-                {booking.completionHoldAt ? t.workspaceUi.releaseHold : t.booking.placeHold}
-              </Action>
-            )}
-          </article>
-        ))}
-      </div>
-      {page > 1 || list.data?.hasNext ? (
-        <div className="row wrap">
-          <Action secondary disabled={page === 1} onClick={() => setPage(page - 1)}>
-            {t.booking.previousPage}
-          </Action>
-          <Action secondary disabled={!list.data?.hasNext} onClick={() => setPage(page + 1)}>
-            {t.booking.nextPage}
-          </Action>
-        </div>
-      ) : null}
+    <div className="admin-page">
+      <h1>{t.admin.completions}</h1>
+      <section className="admin-surface">
+        <QueryState
+          query={list}
+          empty={list.data?.items.length === 0}
+          emptyMessage={t.admin.noCompletions}
+        />
+        <ul className="admin-records">
+          {list.data?.items.map((booking) => (
+            <li className="admin-record admin-booking-record" key={booking.id}>
+              <div className="admin-identity">
+                <h2>{booking.serviceName}</h2>
+                <span className="admin-field-value">{booking.id}</span>
+              </div>
+              <div className="admin-booking-state" data-hold={Boolean(booking.completionHoldAt)}>
+                <CompletionStatus booking={booking} />
+              </div>
+              {canManage && (
+                <Action
+                  secondary
+                  onClick={() => {
+                    change.reset();
+                    setReason('');
+                    setSelected(booking);
+                  }}
+                >
+                  {booking.completionHoldAt ? t.workspaceUi.releaseHold : t.booking.placeHold}
+                </Action>
+              )}
+            </li>
+          ))}
+        </ul>
+        {page > 1 || list.data?.hasNext ? (
+          <div className="admin-actions">
+            <Action secondary disabled={page === 1} onClick={() => setPage(page - 1)}>
+              {t.booking.previousPage}
+            </Action>
+            <Action secondary disabled={!list.data?.hasNext} onClick={() => setPage(page + 1)}>
+              {t.booking.nextPage}
+            </Action>
+          </div>
+        ) : null}
+      </section>
       {canManage && selected ? (
         <Modal
+          className="admin-detail"
           title={selected.completionHoldAt ? t.workspaceUi.releaseHold : t.booking.placeHold}
           onClose={() => {
             if (!change.isPending) setSelected(null);
@@ -84,6 +92,6 @@ export function BookingCompletionsPage() {
           </Form>
         </Modal>
       ) : null}
-    </>
+    </div>
   );
 }

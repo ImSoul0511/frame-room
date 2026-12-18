@@ -1,4 +1,16 @@
 export const adminAuthEnglish = {
+  portal: 'Admin Portal',
+  inspectReport: 'Inspect report',
+  inspectReview: 'Inspect review',
+  submitted: 'Submitted',
+  contentType: 'Content type',
+  status: 'Status',
+  content: 'Reported content',
+  reportNotes: 'Reporter notes',
+  history: 'Decision history',
+  noHistory: 'No decisions recorded.',
+  noAccounts: 'No administrators to display.',
+  reportTypes: { portfolio: 'Portfolio', portfolio_image: 'Portfolio image', review: 'Review' },
   eligibility:
     'Choose a verified account with no public photographer profile, current studio membership or active booking.',
   available: 'This username is available.',
@@ -9,7 +21,19 @@ export const adminAuthEnglish = {
     'This account will lose access to administration. Its existing non-administrative roles will become available again.',
 };
 
-export const adminAuthVietnamese = {
+export const adminAuthVietnamese: typeof adminAuthEnglish = {
+  portal: 'Cổng quản trị',
+  inspectReport: 'Xem báo cáo',
+  inspectReview: 'Xem đánh giá',
+  submitted: 'Ngày gửi',
+  contentType: 'Loại nội dung',
+  status: 'Trạng thái',
+  content: 'Nội dung bị báo cáo',
+  reportNotes: 'Ghi chú của người báo cáo',
+  history: 'Lịch sử quyết định',
+  noHistory: 'Chưa có quyết định nào.',
+  noAccounts: 'Không có quản trị viên để hiển thị.',
+  reportTypes: { portfolio: 'Bộ ảnh', portfolio_image: 'Ảnh trong bộ ảnh', review: 'Đánh giá' },
   eligibility:
     'Chọn tài khoản đã xác minh, không có hồ sơ nhiếp ảnh gia công khai, không thuộc studio và không có lịch chụp đang xử lý.',
   available: 'Tên người dùng này có thể sử dụng.',
