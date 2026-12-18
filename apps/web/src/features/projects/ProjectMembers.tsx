@@ -13,10 +13,12 @@ import { loadSessionClient } from '../../lib/session-client';
 export function ProjectMembers({
   projectId,
   canManage,
+  locked = false,
   compact = false,
 }: {
   projectId: string;
   canManage: boolean;
+  locked?: boolean;
   compact?: boolean;
 }) {
   const t = useStrings();
@@ -25,7 +27,7 @@ export function ProjectMembers({
   const path = `/v1/creative-projects/${projectId}/members`;
   const candidatePath = `/v1/creative-projects/${projectId}/member-candidates`;
   const queryKey = ['api', session?.user.id ?? 'public', path];
-  const members = useApi<ProjectMember[]>(path);
+  const members = useApi<ProjectMember[]>(path, true, 30_000);
   const memberIds = [...new Set(members.data?.map(({ userId }) => userId))].sort();
   const avatars = useQuery({
     queryKey: [...queryKey, 'avatars', memberIds],
@@ -57,7 +59,9 @@ export function ProjectMembers({
     );
     setAccount('');
     setSelectedId(undefined);
-    await client.invalidateQueries({ queryKey });
+    await client.invalidateQueries({
+      predicate: ({ queryKey }) => String(queryKey[2]).startsWith('/v1/creative-projects'),
+    });
   });
   const remove = useTask(async (member: ProjectMember) => {
     await api(`${path}/${member.userId}`, { method: 'DELETE' });
@@ -65,13 +69,15 @@ export function ProjectMembers({
       current?.filter((item) => item.userId !== member.userId),
     );
     setMemberToRemove(undefined);
-    await client.invalidateQueries({ queryKey });
+    await client.invalidateQueries({
+      predicate: ({ queryKey }) => String(queryKey[2]).startsWith('/v1/creative-projects'),
+    });
   });
   return (
     <section className="panel project-members">
       <div className="project-members-heading">
         <h2>{t.project.members}</h2>
-        {compact && canManage ? (
+        {compact && canManage && !locked ? (
           <button
             className="button-link"
             type="button"
@@ -82,10 +88,10 @@ export function ProjectMembers({
           </button>
         ) : null}
       </div>
-      {!compact || showForm ? (
+      {!locked && (!compact || showForm) ? (
         <p className="muted">{canManage ? t.project.membersHint : t.project.memberAccess}</p>
       ) : null}
-      {canManage && showForm ? (
+      {canManage && !locked && showForm ? (
         <Form
           onSubmit={() => {
             if (selectedId && !add.isPending) add.mutate(selectedId);
@@ -142,9 +148,11 @@ export function ProjectMembers({
                   ? t.project.owner
                   : member.role === 'manager'
                     ? t.studio.manager
-                    : t.project.member}
+                    : member.role === 'pending'
+                      ? t.project.pendingInvite
+                      : t.project.member}
               </span>
-              {canManage && member.role === 'member' ? (
+              {canManage && (member.role === 'member' || member.role === 'pending') ? (
                 <Action
                   secondary
                   disabled={remove.isPending}
@@ -153,7 +161,7 @@ export function ProjectMembers({
                     setMemberToRemove(member);
                   }}
                 >
-                  {t.project.removeMember}
+                  {member.role === 'pending' ? t.project.revoke : t.project.removeMember}
                 </Action>
               ) : null}
             </div>
@@ -162,16 +170,22 @@ export function ProjectMembers({
       </ul>
       {memberToRemove ? (
         <Modal
-          title={t.project.removeMember}
+          title={memberToRemove.role === 'pending' ? t.project.revoke : t.project.removeMember}
           onClose={() => {
             if (!remove.isPending) setMemberToRemove(undefined);
           }}
         >
-          <p>{t.project.removeMemberConfirm.replace('{name}', memberToRemove.displayName)}</p>
+          <p>
+            {(memberToRemove.role === 'pending'
+              ? t.project.revokeConfirm
+              : t.project.removeMemberConfirm
+            ).replace('{name}', memberToRemove.displayName)}
+          </p>
+          {locked && memberToRemove.role === 'member' && <p>{t.project.removed}</p>}
           <Feedback error={remove.error} />
           <div className="row wrap">
             <Action pending={remove.isPending} onClick={() => remove.mutate(memberToRemove)}>
-              {t.project.removeMember}
+              {memberToRemove.role === 'pending' ? t.project.revoke : t.project.removeMember}
             </Action>
             <Action
               secondary

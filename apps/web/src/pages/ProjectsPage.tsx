@@ -2,7 +2,8 @@ import type { Studio } from '../lib/types';
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { projectInputSchema, type CreativeProject } from '@frameroom/shared';
-import { dateTime, post } from '../lib/api';
+import type { ProjectInvitation } from '@frameroom/shared';
+import { dateTime, post, patch } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { bookingStatusLabel } from '../features/booking/booking-status';
 import {
@@ -44,12 +45,34 @@ export function ProjectsPage({ studio }: { studio?: Studio }) {
     true,
     30000,
   );
+  const incoming = useApi<ProjectInvitation[]>(
+    '/v1/me/project-invitations',
+    !studio && !archived,
+    30000,
+  );
+  const respond = useTask(async ({ id, accept }: { id: string; accept: boolean }) => {
+    await patch('/v1/me/project-invitations/' + id, { accept });
+    await Promise.all([incoming.refetch(), projects.refetch()]);
+  });
   const { session, profile } = useAuth();
   const [order, setOrder] = useState('updated');
   const visible = (projects.data ?? []).filter((p) => !studio || belongsToStudio(p, studio.id));
   const sorted = sortProjects(visible, order, language, projects.dataUpdatedAt);
-  const invitations = visible.flatMap(({ id, title, sentInvitation }) =>
-    sentInvitation ? [{ id, title, ...sentInvitation }] : [],
+  const invitations = visible.flatMap(({ id, title, ownerId, projectBookings, sentInvitation }) =>
+    projectBookings && ownerId === session?.user.id
+      ? projectBookings
+          .filter((b) => b.status === 'pending')
+          .map((b) => ({
+            id,
+            title,
+            booking: b.id,
+            recipientName: b.name,
+            serviceName: b.serviceName,
+            scheduledStart: b.scheduledStart,
+          }))
+      : sentInvitation
+        ? [{ id, title, booking: '', ...sentInvitation }]
+        : [],
   );
   const studios = useApi<Studio[]>(
     '/v1/me/studios',
@@ -85,6 +108,35 @@ export function ProjectsPage({ studio }: { studio?: Studio }) {
   );
   return (
     <div className="projects-index">
+      {!studio && !archived && (
+        <>
+          <Feedback error={incoming.error ?? respond.error} />
+          {incoming.data?.map((i) => (
+            <section key={i.id} className="panel row wrap">
+              <div>
+                <strong>{i.title}</strong>
+                <p>
+                  {t.project.invitedBy} {i.inviter}
+                </p>
+                {i.locked && <p>{t.errors.roster_locked}</p>}
+              </div>
+              <Action
+                disabled={respond.isPending || i.locked}
+                onClick={() => respond.mutate({ id: i.id, accept: true })}
+              >
+                {t.project.joinProject}
+              </Action>
+              <Action
+                secondary
+                disabled={respond.isPending}
+                onClick={() => respond.mutate({ id: i.id, accept: false })}
+              >
+                {t.project.declineInvite}
+              </Action>
+            </section>
+          ))}
+        </>
+      )}
       <PageHeading
         title={t.project.title}
         subtitle={t.project.subtitle}
@@ -121,30 +173,38 @@ export function ProjectsPage({ studio }: { studio?: Studio }) {
         <section className="sent-invitations" aria-labelledby="sent-invitations-heading">
           <h2 id="sent-invitations-heading">{t.booking.sentInvitations}</h2>
           <ul>
-            {invitations.map(({ id, title, serviceName, recipientName, scheduledStart }) => (
-              <li key={id}>
-                <div>
-                  <Link to={projectPath(id)}>
-                    <strong>{title}</strong>
-                  </Link>
-                  <p>{[recipientName, serviceName].filter(Boolean).join(' · ')}</p>
-                  <time dateTime={scheduledStart}>
-                    {dateTime(scheduledStart, language, SHOOT_TIME_ZONE)}
-                  </time>
-                </div>
-                <Status status="pending" />
-                {Date.parse(scheduledStart) > projects.dataUpdatedAt && (
-                  <div className="row wrap">
-                    <Link className="button-link" to={`${projectPath(id)}?invitation=edit`}>
-                      {t.booking.editInvitation}
+            {invitations.map(
+              ({ id, title, booking, serviceName, recipientName, scheduledStart }) => (
+                <li key={booking || id}>
+                  <div>
+                    <Link to={projectPath(id) + (booking ? '?booking=' + booking : '')}>
+                      <strong>{title}</strong>
                     </Link>
-                    <Link className="text-button" to={`${projectPath(id)}?invitation=withdraw`}>
-                      {t.booking.withdrawInvitation}
-                    </Link>
+                    <p>{[recipientName, serviceName].filter(Boolean).join(' · ')}</p>
+                    <time dateTime={scheduledStart}>
+                      {dateTime(scheduledStart, language, SHOOT_TIME_ZONE)}
+                    </time>
                   </div>
-                )}
-              </li>
-            ))}
+                  <Status status="pending" />
+                  {Date.parse(scheduledStart) > projects.dataUpdatedAt && (
+                    <div className="row wrap">
+                      <Link
+                        className="button-link"
+                        to={`${projectPath(id)}?invitation=edit${booking ? '&booking=' + booking : ''}`}
+                      >
+                        {t.booking.editInvitation}
+                      </Link>
+                      <Link
+                        className="text-button"
+                        to={`${projectPath(id)}?invitation=withdraw${booking ? '&booking=' + booking : ''}`}
+                      >
+                        {t.booking.withdrawInvitation}
+                      </Link>
+                    </div>
+                  )}
+                </li>
+              ),
+            )}
           </ul>
         </section>
       ) : null}
@@ -235,7 +295,10 @@ export function ProjectsPage({ studio }: { studio?: Studio }) {
                       <span aria-hidden="true">→</span>
                     </div>
                   </Link>
-                  {archived && <ProjectArchiveAction id={p.id} archived />}
+                  {(p.canManageProject ?? p.ownerId === session?.user.id) &&
+                    (archived || p.bookingStatus === 'completed') && (
+                      <ProjectArchiveAction id={p.id} archived={archived} />
+                    )}
                 </li>
               );
             })}

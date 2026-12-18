@@ -159,6 +159,8 @@ export function ConversationActions({
             </>
           ) : (
             <BookingForm
+              providerId={providerId ?? undefined}
+              providerType={conversation.studioId ? 'studio' : 'photographer'}
               project={project.data}
               inquiry={slot}
               service={service}

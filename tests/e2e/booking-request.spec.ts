@@ -92,6 +92,122 @@ async function prepare(page: Page, language = 'vi') {
   return submissions;
 }
 
+test('locked roster shows provider status and allows only eligible project requests', async ({
+  page,
+}) => {
+  const submissions = await prepare(page, 'en');
+  const projectId = '77777777-7777-4777-8777-777777777777';
+  const other = '88888888-8888-4888-8888-888888888888';
+  const booking = '99999999-9999-4999-8999-999999999999';
+  const roster = [
+    { providerId, providerType: 'photographer', name: 'Lan', available: true },
+    { providerId: other, providerType: 'photographer', name: 'Minh', available: true },
+  ];
+  const history = [
+    {
+      ...roster[1],
+      id: booking,
+      status: 'completed',
+      scheduledStart: '2026-05-10T00:00:00Z',
+      serviceName: 'Portraits',
+    },
+  ];
+  const project = {
+    id: projectId,
+    ownerId: userId,
+    title: 'City light',
+    idea: 'Afternoon',
+    roster,
+    projectBookings: history,
+    rosterLockedAt: '2026-03-01T00:00:00Z',
+    referencePaths: [],
+    bookingId: booking,
+    bookingStatus: 'completed',
+    canAccessBooking: true,
+    pendingPhotographers: 0,
+  };
+  await page.route('**/v1/creative-projects/' + projectId, (route) =>
+    route.fulfill({ json: { data: project } }),
+  );
+  await page.route('**/v1/creative-projects', (route) =>
+    route.fulfill({ json: { data: [project] } }),
+  );
+  await page.route('**/v1/bookings/' + booking + '/workspace*', (route) =>
+    route.fulfill({
+      json: {
+        data: {
+          booking: {
+            id: booking,
+            projectId,
+            status: 'completed',
+            serviceName: 'Portraits',
+            scheduledStart: history[0].scheduledStart,
+            scheduledEnd: '2026-05-10T02:00:00Z',
+            totalPrice: 1000,
+          },
+          isClient: true,
+          project,
+          briefs: [],
+          photographers: [],
+          resources: [],
+          images: [],
+          deliveries: [],
+          selections: [],
+          proofing: { quota: 2, revisions: 1 },
+        },
+      },
+    }),
+  );
+  await page.addInitScript(() =>
+    localStorage.setItem('frameroom.theme', location.hash === '#light' ? 'light' : 'dark'),
+  );
+  for (const theme of ['light', 'dark'])
+    for (const width of [1280, 375]) {
+      await page.setViewportSize({ width, height: 820 });
+      await page.goto('/projects/' + projectId + '?viewport=' + width + '#' + theme);
+      await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+      const panel = page.locator('.project-roster');
+      await expect(panel.getByText('Team locked')).toBeVisible();
+      await expect(panel.getByText('Minh')).toBeVisible();
+      await expect(panel.locator('.status-completed')).toBeVisible();
+      await expect(panel.getByRole('link', { name: 'Book a shoot' })).toHaveCount(1);
+      await expect(page.getByRole('button', { name: 'Invite member' })).toHaveCount(0);
+      await expect(panel.getByRole('link', { name: 'View booking' })).toHaveAttribute(
+        'href',
+        new RegExp('booking=' + booking),
+      );
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        width,
+      );
+      await panel.screenshot({ path: '.artifacts/prj03-' + theme + '-' + width + '.png' });
+    }
+  await page.locator('.project-roster').getByRole('link', { name: 'Book a shoot' }).click();
+  await page.getByRole('link', { name: /Two-hour shoot.*Package/ }).click();
+  await page.getByLabel('Starts', { exact: true }).fill('2040-01-01T09:00');
+  const send = page.getByRole('button', { name: 'Send booking invitation' });
+  await send.click();
+  await expect.poll(() => submissions.length).toBe(1);
+  expect(submissions[0].projectId).toBe(projectId);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  history.push({ ...history[0], ...roster[0], id: quoteId });
+  await page.reload();
+  await expect(page.getByText(/already has a booking/)).toBeVisible();
+  await expect(send).toBeDisabled();
+  await expect(page.getByRole('link', { name: 'View booking' })).toHaveAttribute(
+    'href',
+    '/projects/' + projectId + '?booking=' + quoteId,
+  );
+  history.pop();
+  project.roster = [roster[1]];
+  await page.reload();
+  await expect(page.getByText(/outside the locked team/)).toBeVisible();
+  await expect(send).toBeDisabled();
+  project.rosterLockedAt = '';
+  project.pendingPhotographers = 1;
+  await page.reload();
+  await expect(page.getByText(/Wait for pending photographers/)).toBeVisible();
+  await expect(send).toBeDisabled();
+});
 test('missing dates show required markers, inline errors and a focused summary', async ({
   page,
 }) => {
@@ -137,6 +253,13 @@ test('package duration fixes the end across midnight regardless of quantity', as
   await start.fill('2040-12-31T23:45');
   await expect(end).toHaveValue('2041-01-01T01:45');
   await page.getByRole('button', { name: 'Gửi lời mời đặt lịch', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Chốt đội ngũ dự án?' });
+  await expect(dialog).toBeVisible();
+  expect(submissions).toHaveLength(0);
+  await dialog.getByRole('button', { name: 'Quay lại' }).click();
+  await expect(start).toHaveValue('2040-12-31T23:45');
+  await page.getByRole('button', { name: 'Gửi lời mời đặt lịch' }).click();
+  await dialog.getByRole('button', { name: 'Chốt và tạo booking' }).click();
   await expect.poll(() => submissions.length).toBe(1);
   expect(submissions[0]).toMatchObject({
     serviceId,
@@ -185,7 +308,9 @@ test('sent invitations can be edited and withdrawn only while pending', async ({
     id: projectId,
     ownerId: userId,
     title: 'Bộ ảnh mùa đông',
-    bookingId,
+    bookingId: serviceId,
+    rosterLockedAt: '2026-03-01T00:00:00Z',
+    canAccessBooking: true,
     referencePaths: [],
   };
   const booking = {
@@ -219,27 +344,34 @@ test('sent invitations can be edited and withdrawn only while pending', async ({
       scheduledEnd: booking.scheduledEnd,
     },
   };
-  await page.route('**/v1/creative-projects', (route) =>
-    route.fulfill({
-      json: {
-        data: [
-          {
-            ...project,
-            sentInvitation:
-              booking.status === 'pending'
-                ? {
-                    serviceName: terms.name,
-                    recipientName: 'Minh',
-                    scheduledStart: booking.scheduledStart,
-                  }
-                : null,
-          },
-        ],
+  const detail = () => ({
+    ...project,
+    projectBookings: [
+      {
+        id: serviceId,
+        providerId: hourlyServiceId,
+        providerType: 'photographer',
+        name: 'Lan',
+        serviceName: 'Other shoot',
+        scheduledStart: booking.scheduledStart,
+        status: 'confirmed',
       },
-    }),
+      {
+        id: booking.id,
+        providerId,
+        providerType: 'photographer',
+        name: 'Minh',
+        serviceName: terms.name,
+        scheduledStart: booking.scheduledStart,
+        status: booking.status,
+      },
+    ],
+  });
+  await page.route('**/v1/creative-projects', (route) =>
+    route.fulfill({ json: { data: [detail()] } }),
   );
   await page.route(`**/v1/creative-projects/${projectId}`, (route) =>
-    route.fulfill({ json: { data: project } }),
+    route.fulfill({ json: { data: detail() } }),
   );
   await page.route(`**/v1/bookings/${bookingId}/workspace?view=brief`, (route) =>
     route.fulfill({
@@ -284,7 +416,10 @@ test('sent invitations can be edited and withdrawn only while pending', async ({
     notes: 'Ảnh màu',
     photoCount: 20,
   });
-  await expect(page.locator('.booking-summary')).toContainText('Ảnh màu');
+  await expect(page.locator('.booking-brief')).toContainText('Ảnh màu');
+  await page.getByRole('button', { name: 'Chỉnh lời mời' }).click();
+  await expect(dialog.getByLabel('Yêu cầu bàn giao')).toHaveValue('Ảnh màu');
+  expect(new URL(page.url()).searchParams.get('booking')).toBe(bookingId);
   await page.goto('/projects');
   await sent.getByRole('link', { name: 'Thu hồi lời mời' }).click();
   await expect(dialog).toBeVisible();
@@ -299,7 +434,7 @@ test('sent invitations can be edited and withdrawn only while pending', async ({
   await expect(page.locator('.project-list-link')).toContainText(project.title);
   await expect(sent).toHaveCount(0);
   booking.status = 'confirmed';
-  await page.goto(`/projects/${projectId}?invitation=withdraw`);
+  await page.goto(`/projects/${projectId}?invitation=withdraw&booking=${bookingId}`);
   await expect(page.locator('.project-heading .status-confirmed')).toBeVisible();
   await expect(dialog).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Thu hồi lời mời' })).toHaveCount(0);
@@ -359,6 +494,7 @@ test('sending an invitation opens its project with a pending booking', async ({ 
   await expect(page.getByLabel(/^Ý tưởng/)).toHaveValue('Ánh sáng tự nhiên');
   await expect(page.getByLabel('Bắt đầu', { exact: true })).toHaveValue('2040-01-01T10:00');
   await page.getByRole('button', { name: 'Gửi lời mời đặt lịch' }).click();
+  await page.getByRole('button', { name: 'Chốt và tạo booking' }).click();
   await expect(page).toHaveURL(`/projects/${projectId}?tab=details`);
   await expect(page.getByRole('tab', { name: 'Thông tin dự án', exact: true })).toHaveAttribute(
     'aria-selected',
@@ -395,6 +531,7 @@ test('hourly quotes use the quoted quantity and slot links only select the start
   expect(submissions).toHaveLength(0);
   await start.fill('2040-01-01T10:00');
   await submit.click();
+  await page.getByRole('button', { name: 'Lock team and create booking' }).click();
   await expect.poll(() => submissions.length).toBe(1);
   expect(submissions[0]).toMatchObject({ quoteId, scheduledEnd: '2040-01-01T06:00:00.000Z' });
 

@@ -260,6 +260,38 @@ a.project-identity:focus-visible strong {
     grid-template-columns: minmax(0, 2.25fr) minmax(15.5rem, 1fr);
   }
 }
+.project-roster {
+  margin-block: 1rem;
+  padding: var(--project-panel-padding);
+  overflow-wrap: anywhere;
+}
+.project-roster h2,
+.project-roster ul {
+  margin: 0;
+  padding: 0;
+}
+.project-roster li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+  padding-block: 0.8rem;
+  border-top: 1px solid var(--fr-line);
+}
+.project-roster li > div {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+.project-roster small {
+  display: block;
+}
+.project-roster li:last-child {
+  padding-bottom: 0;
+}
+.project-roster [aria-current] {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
 @media (max-width: 760px) {
   .project-workspace > .project-heading {
     overflow: visible;

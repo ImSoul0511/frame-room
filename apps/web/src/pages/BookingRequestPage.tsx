@@ -27,13 +27,21 @@ export function BookingRequestPage() {
   const isQuote = idSchema.safeParse(conversationId).success && idSchema.safeParse(quoteId).success;
   const quotes = useApi<PrivateQuote[]>(`/v1/conversations/${conversationId}/quotes`, isQuote);
   if (isQuote) {
+    if (validProject && !project.data) return <QueryState query={project} />;
     if (!quotes.data) return <QueryState query={quotes} />;
     const quote = quotes.data[0];
     if (quote?.id !== quoteId || quote.bookingId) return <p role="alert">{t.errors.not_found}</p>;
     return (
       <div className="narrow-page">
         <PageHeading title={t.workspaceUi.newBooking} subtitle={quote.terms.name} />
-        <BookingForm key={quote.id} service={quote.terms} quote={quote} />
+        <BookingForm
+          project={project.data}
+          providerId={quote.providerId}
+          providerType={quote.providerType}
+          key={quote.id}
+          service={quote.terms}
+          quote={quote}
+        />
       </div>
     );
   }
@@ -75,6 +83,8 @@ export function BookingRequestPage() {
       />
       <BookingForm
         key={`${service.id}:${project.data?.id ?? ''}:${params.get('start') ?? ''}`}
+        providerId={providerId ?? undefined}
+        providerType={providerType === 'studio' ? 'studio' : 'photographer'}
         service={service}
         project={project.data}
         initialStart={params.get('start') ?? undefined}

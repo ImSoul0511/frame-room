@@ -36,8 +36,8 @@ async function prepare(page: Page, actorId = ownerId) {
             },
           },
         });
-      members = [owner, member];
-      return route.fulfill({ json: { data: member } });
+      members = [owner, { ...member, role: 'pending' }];
+      return route.fulfill({ json: { data: members[1] } });
     }
     if (path === `${projectPath}/members/${memberId}` && request.method() === 'DELETE') {
       members = [owner];
@@ -69,6 +69,57 @@ async function prepare(page: Page, actorId = ownerId) {
   return requests;
 }
 
+test('pending project invitations cannot open a project until accepted', async ({ page }) => {
+  await mockSession(page, memberId);
+  let accepted = false;
+  await page.route('**/v1/**', (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === projectPath && !accepted)
+      return route.fulfill({
+        status: 404,
+        json: {
+          error: {
+            code: 'NOT_FOUND',
+            details: [{ reason: 'project_not_found' }],
+            message: 'Missing',
+          },
+        },
+      });
+    if (path === '/v1/me/project-invitations/' + groupId)
+      accepted = route.request().postDataJSON().accept;
+    const project = {
+      id: projectId,
+      title: 'Garden shoot',
+      idea: 'Light',
+      ownerId,
+      bookingId: null,
+      referencePaths: [],
+      selectedArtifactIds: [],
+      version: 1,
+    };
+    const data =
+      path === '/v1/me'
+        ? { id: memberId, displayName: 'Linh', roles: ['photographer'] }
+        : path === '/v1/me/project-invitations' && !accepted
+          ? [{ id: groupId, title: project.title, inviter: 'Minh' }]
+          : path === projectPath
+            ? project
+            : path === '/v1/creative-projects' && accepted
+              ? [project]
+              : [];
+    return route.fulfill({ json: { data } });
+  });
+  await page.goto('/projects/' + projectId);
+  await expect(page.locator('.project-workspace')).toHaveCount(0);
+  await expect(page.getByRole('alert').first()).toBeVisible();
+  await page.goto('/projects');
+  await expect(page.locator('a[href="/projects/' + projectId + '"]')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Tham gia', exact: true }).click();
+  await expect.poll(() => accepted).toBe(true);
+  await page.goto('/projects/' + projectId);
+  await expect(page.locator('.project-workspace')).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Cài đặt dự án' })).toHaveCount(0);
+});
 test('client keeps personal navigation without studio tools or a profile switch', async ({
   page,
 }) => {
@@ -137,7 +188,7 @@ test('existing projects show details and manage members without the creative for
   await page.getByRole('tab', { name: 'Cài đặt dự án', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Thành viên dự án', exact: true })).toBeVisible();
   await expect(page.locator('.project-member-list')).toContainText('Chủ dự án');
-  await expect(page.getByRole('button', { name: 'Gỡ thành viên', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Thu hồi lời mời', exact: true })).toHaveCount(0);
 
   const account = page.getByRole('combobox', {
     name: 'Tên, tên tài khoản hoặc email *',
@@ -148,7 +199,7 @@ test('existing projects show details and manage members without the creative for
   await account.press('ArrowDown');
   await account.press('Enter');
   await expect(page.locator('.project-member-list')).not.toContainText('@linh');
-  await page.getByRole('button', { name: 'Thêm thành viên', exact: true }).click();
+  await page.getByRole('button', { name: 'Mời thành viên', exact: true }).click();
   await expect(page.locator('.project-member-list')).toContainText('@linh');
   await page.reload();
   await page.getByRole('tab', { name: 'Cài đặt dự án', exact: true }).click();
@@ -156,16 +207,16 @@ test('existing projects show details and manage members without the creative for
 
   for (const width of [1280, 375]) {
     await page.setViewportSize({ width, height: 900 });
-    await expect(page.getByRole('button', { name: 'Thêm thành viên', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Mời thành viên', exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
       true,
     );
     await page.screenshot({ path: `.artifacts/project-settings-${width}.png`, fullPage: true });
   }
-  await page.getByRole('button', { name: 'Gỡ thành viên', exact: true }).click();
+  await page.getByRole('button', { name: 'Thu hồi lời mời', exact: true }).click();
   const modal = page.getByRole('dialog');
-  await expect(modal).toContainText('Gỡ Linh khỏi dự án?');
-  await modal.getByRole('button', { name: 'Gỡ thành viên', exact: true }).click();
+  await expect(modal).toContainText('Thu hồi lời mời gửi đến Linh?');
+  await modal.getByRole('button', { name: 'Thu hồi lời mời', exact: true }).click();
   await expect(modal).toHaveCount(0);
   await expect(page.locator('.project-member-list')).not.toContainText('@linh');
   expect(requests.some((request) => /ai-jobs|assistant|artifacts|\/chat/.test(request))).toBe(
@@ -182,7 +233,7 @@ test('project owners can add a member by email', async ({ page }) => {
     exact: true,
   });
   await account.fill(' Linh@Example.Test ');
-  const add = page.getByRole('button', { name: 'Thêm thành viên', exact: true });
+  const add = page.getByRole('button', { name: 'Mời thành viên', exact: true });
   await expect(add).toBeDisabled();
   const suggestion = page.getByRole('option', { name: /Linh/ });
   await expect(suggestion).not.toContainText('example.test');
@@ -202,7 +253,7 @@ test('a search without eligible suggestions keeps member access intact', async (
   });
   await input.fill('missing');
   await expect(page.getByText('Không tìm thấy tài khoản có thể thêm.')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Thêm thành viên', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Mời thành viên', exact: true })).toBeDisabled();
   await expect(input).toHaveValue('missing');
   await expect(page.locator('.project-member')).toHaveCount(1);
 });
@@ -215,8 +266,8 @@ test('members can view existing project information without management controls'
   await expect(page.locator('.project-heading .status')).toHaveText('Chưa đặt lịch');
   await expect(page.locator('.project-member')).toHaveCount(2);
   await expect(page.getByRole('tab', { name: 'Cài đặt dự án', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Thêm thành viên', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Gỡ thành viên', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Mời thành viên', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Thu hồi lời mời', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Xóa dự án', exact: true })).toHaveCount(0);
 
   const chat = page.getByRole('link', { name: 'Trao đổi nhóm dự án', exact: true });
@@ -303,6 +354,10 @@ test('studio project links keep group chat, booking, archive and restore in the 
   for (const expected of [true, false]) {
     await page.goto(project + '?tab=settings');
     await page.locator('[role=tabpanel] section.panel').last().getByRole('button').last().click();
+    await page
+      .getByRole('dialog')
+      .getByRole('button', { name: expected ? 'Lưu trữ dự án' : 'Khôi phục dự án' })
+      .click();
     await expect(page).toHaveURL(base + '?tab=projects' + (expected ? '&archived=true' : ''));
     expect(archived).toBe(expected);
     await expect(page.locator('.studio-identity')).toContainText('Amber');
