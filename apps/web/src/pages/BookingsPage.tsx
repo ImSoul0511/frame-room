@@ -81,7 +81,12 @@ export function BookingsPage({
         title={requests ? t.studio.requests : t.workspaceUi.bookings}
         subtitle={requests ? undefined : t.design.calendarDescription}
       />
-      {!studio && list.isSuccess ? <BookingCalendar bookings={bookings} /> : null}
+      {!requests &&
+        (studio ? (
+          <BookingCalendar studioId={studio.id} readOnly={studio.role !== 'manager'} />
+        ) : list.isSuccess ? (
+          <BookingCalendar bookings={bookings} />
+        ) : null)}
       {!requests && (
         <div className="booking-status-filter">
           <Select label={t.site.bookingStatus} value={status} onChange={setStatus}>

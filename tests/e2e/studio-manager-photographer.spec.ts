@@ -254,7 +254,7 @@ test('a sole studio manager creates a photographer profile without losing manage
       heading: ['Test Studio'],
     });
   await expect(page.locator('.studio-profile-header')).toHaveCount(0);
-  await expect(page.getByRole('link', { name: /Preview public profile/ })).toHaveAttribute(
+  await expect(page.getByRole('link', { name: 'Public profile', exact: true })).toHaveAttribute(
     'target',
     '_blank',
   );
