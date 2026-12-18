@@ -29,10 +29,11 @@ const sampleFile = `d.drive_url is null and d.mime_type in ('image/jpeg','image/
 
 export function listSampleBookings(tx: Transaction, userId: string) {
   return tx.rows(
-    `select b.id,b.service_name,b.scheduled_start,c.display_name as client_name,
+    `select b.id,project.id as project_id,project.title as project_title,b.service_name,b.scheduled_start,c.display_name as client_name,
        c.user_name as client_user_name,c.avatar_path as client_avatar_path,
        photos.photo_count,photos.requests
      from bookings b join profiles c on c.id=b.client_id
+     left join creative_projects project on project.id=b.project_id and project.deleted_at is null and private.can_read_project_details(project.id)
      join photographers p on p.user_id=$1
      cross join lateral (
        select count(*)::int as photo_count,
@@ -56,7 +57,6 @@ export function listSampleBookings(tx: Transaction, userId: string) {
        and private.can_read_booking(b.id) and private.provider_side(b.id)
        and (b.photographer_id=p.id or exists (
          select 1 from booking_attendance a where a.booking_id=b.id and a.photographer_id=p.id))
-       and photos.photo_count>0
      order by b.scheduled_start desc,b.id`,
     [userId],
   );
@@ -174,5 +174,13 @@ export async function changeSample(
     status,
     ...copy,
   });
+  if (status !== 'copied') {
+    await tx.execute(
+      `insert into notifications(recipient_id,booking_id,event)
+      select case when $3='pending' then b.client_id else ph.user_id end,b.id,'photoPermission_'||$3
+      from bookings b join photographers ph on ph.id=$2 where b.id=$1`,
+      [b.id, photographerId, status],
+    );
+  }
   return { status, ...copy };
 }

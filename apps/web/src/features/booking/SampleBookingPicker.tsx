@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { Action, Feedback, Field, Modal, QueryState, Select } from '../../components/ui';
+import { Action, Feedback, Modal, QueryState, Select } from '../../components/ui';
 import { UserAvatar } from '../../components/UserAvatar';
 import { dateTime, post } from '../../lib/api';
 import { useApi, useTask } from '../../lib/hooks';
@@ -15,6 +15,8 @@ const listPath = '/v1/me/portfolio-bookings';
 const statuses = ['pending', 'approved', 'declined', 'copied'] as const;
 type SampleBooking = {
   id: string;
+  projectId?: string | null;
+  projectTitle?: string | null;
   serviceName: string;
   clientName: string;
   clientUserName: string;
@@ -51,11 +53,13 @@ export function sampleImages(workspace: Workspace) {
 }
 
 function ShootSummary({ shoot }: { shoot: SampleBooking }) {
+  const { permissions: p } = useStrings();
   return (
     <div className="sample-summary">
       <UserAvatar name={shoot.clientName} avatarPath={shoot.clientAvatarPath} />
       <div>
-        <strong>{shoot.clientName}</strong> <span className="muted">@{shoot.clientUserName}</span>
+        <h3>{shoot.projectTitle || p.unlinked}</h3>
+        <span>{shoot.clientName}</span> <span className="muted">@{shoot.clientUserName}</span>
         <div>
           {shoot.serviceName} ·{' '}
           <time dateTime={shoot.scheduledStart}>{formatTime(shoot.scheduledStart)}</time>
@@ -65,38 +69,64 @@ function ShootSummary({ shoot }: { shoot: SampleBooking }) {
   );
 }
 
-function ShootList({ onPick }: { onPick: (id: string, create: boolean) => void }) {
-  const { permissions: p, workspaceUi: ui, all } = useStrings();
+type Filters = { project: string; status: string; create: boolean };
+function ShootList({
+  onPick,
+  filters,
+  change,
+}: {
+  onPick: (id: string, create: boolean) => void;
+  filters: Filters;
+  change: (value: Filters) => void;
+}) {
+  const { permissions: p, workspaceUi: ui } = useStrings();
   const bookings = useApi<SampleBooking[]>(listPath, true, 30000);
-  const [create, setCreate] = useState(false);
-  const [query, setQuery] = useState('');
-  const [status, setStatus] = useState('');
-  const candidates = bookings.data?.filter((b) =>
+  const { project, status, create } = filters;
+  const projects = new Map((bookings.data ?? []).map((b) => [b.projectId ?? b.id, b]));
+  const scoped = bookings.data?.filter((b) => !project || (b.projectId ?? b.id) === project);
+  const candidates = scoped?.filter((b) =>
     create ? b.requests.length < b.photoCount : b.requests.length > 0,
   );
   const matches = candidates?.filter(
-    (b) =>
-      (create || !status || b.requests.some((r) => r.status === status)) &&
-      [b.serviceName, b.clientName, '@' + b.clientUserName].some((text) =>
-        text.toLowerCase().includes(query.trim().toLowerCase()),
-      ),
+    (b) => create || !status || b.requests.some((r) => r.status === status),
   );
   return (
     <>
       <div className="row wrap" role="group" aria-label={ui.sampleTitle}>
-        <Action secondary={create} onClick={() => setCreate(false)}>
+        <Action secondary={create} onClick={() => change({ ...filters, create: false })}>
           {p.history}
         </Action>
-        <Action secondary={!create} onClick={() => setCreate(true)}>
+        <Action secondary={!create} onClick={() => change({ ...filters, create: true })}>
           {p.new}
         </Action>
       </div>
       <p className="muted">{create ? ui.sampleEligibility : ui.sampleHint}</p>
       <div className="sample-filters">
-        <Field label={p.search} value={query} onChange={setQuery} />
+        <Select
+          label={p.search}
+          searchPlaceholder={p.find}
+          emptySearchText={p.noMatch}
+          value={project}
+          onChange={(project) => change({ ...filters, project })}
+        >
+          <option value="">{p.allProjects}</option>
+          {Array.from(projects, ([key, b]) => (
+            <option key={key} value={key}>
+              {(b.projectTitle || p.unlinked) +
+                ' · ' +
+                b.clientName +
+                ' · ' +
+                formatTime(b.scheduledStart)}
+            </option>
+          ))}
+        </Select>
         {!create && (
-          <Select label={p.status} value={status} onChange={setStatus}>
-            <option value="">{all}</option>
+          <Select
+            label={p.status}
+            value={status}
+            onChange={(status) => change({ ...filters, status })}
+          >
+            <option value="">{p.all}</option>
             {statuses.map((key) => (
               <option key={key} value={key}>
                 {p[key]}
@@ -105,17 +135,26 @@ function ShootList({ onPick }: { onPick: (id: string, create: boolean) => void }
           </Select>
         )}
       </div>
+      {!create && (
+        <small role="status" className="muted">
+          {p.help[status as keyof typeof p.help] ?? p.help.all}
+        </small>
+      )}
       <QueryState
         query={bookings}
         empty={!matches?.length}
         emptyMessage={
-          candidates?.length
-            ? p.noMatch
-            : !bookings.data?.length
-              ? ui.sampleEmpty
-              : create
-                ? p.noMore
-                : p.empty
+          !scoped?.some((b) => b.photoCount)
+            ? project
+              ? p.noPhotos
+              : ui.sampleEmpty
+            : candidates?.length
+              ? p.noMatch
+              : !bookings.data?.length
+                ? ui.sampleEmpty
+                : create
+                  ? p.noMore
+                  : p.empty
         }
       />
       {!bookings.error &&
@@ -177,6 +216,7 @@ export function SampleBookingPicker({
 type Stage = 'list' | 'select' | 'review' | 'history';
 function SampleDialog({ bookingId, close }: { bookingId?: string; close: () => void }) {
   const { permissions: p, workspaceUi: ui, back, cancel, errors } = useStrings();
+  const [filters, setFilters] = useState<Filters>({ project: '', status: '', create: false });
   const [stage, setStage] = useState<Stage>(bookingId ? 'select' : 'list');
   const [id, setId] = useState(bookingId);
   const [selected, setSelected] = useState<string[]>([]);
@@ -246,6 +286,8 @@ function SampleDialog({ bookingId, close }: { bookingId?: string; close: () => v
       <div className="sample-manager">
         {stage === 'list' ? (
           <ShootList
+            filters={filters}
+            change={setFilters}
             onPick={(next, create) => {
               setId(next);
               setStage(create ? 'select' : 'history');
