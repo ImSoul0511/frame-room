@@ -1,6 +1,6 @@
 import { Link, useSearchParams } from 'react-router-dom';
 import { idSchema, type CreativeProject, type PrivateQuote } from '@frameroom/shared';
-import { PageHeading, QueryState } from '../components/ui';
+import { QueryState } from '../components/ui';
 import { BookingForm } from '../features/booking/BookingForm';
 import { useApi } from '../lib/hooks';
 import { currency } from '../lib/api';
@@ -32,8 +32,8 @@ export function BookingRequestPage() {
     const quote = quotes.data[0];
     if (quote?.id !== quoteId || quote.bookingId) return <p role="alert">{t.errors.not_found}</p>;
     return (
-      <div className="narrow-page">
-        <PageHeading title={t.workspaceUi.newBooking} subtitle={quote.terms.name} />
+      <div className="booking-request-page">
+        <h1>{t.workspaceUi.newBooking}</h1>
         <BookingForm
           project={project.data}
           providerId={quote.providerId}
@@ -51,13 +51,10 @@ export function BookingRequestPage() {
   const service = provider.data.services.find((entry) => entry.id === params.get('service'));
   if (!service && !params.has('service'))
     return (
-      <div className="narrow-page">
-        <PageHeading
-          title={t.workspaceUi.newBooking}
-          subtitle={provider.data.provider.displayName}
-        />
+      <div className="booking-request-page">
+        <h1>{t.workspaceUi.newBooking}</h1>
         <section className="profile-section">
-          <h2>{t.profileUi.services}</h2>
+          <h2>{provider.data.provider.displayName}</h2>
           {provider.data.services.length === 0 && <p>{t.profileUi.noServices}</p>}
           {provider.data.services.map((item) => {
             const next = new URLSearchParams(params);
@@ -76,13 +73,11 @@ export function BookingRequestPage() {
     );
   if (!service) return <p role="alert">{t.errors.not_found}</p>;
   return (
-    <div className="narrow-page">
-      <PageHeading
-        title={t.workspaceUi.newBooking}
-        subtitle={`${provider.data.provider.displayName} · ${service.name}`}
-      />
+    <div className="booking-request-page">
+      <h1>{t.workspaceUi.newBooking}</h1>
       <BookingForm
         key={`${service.id}:${project.data?.id ?? ''}:${params.get('start') ?? ''}`}
+        providerName={provider.data.provider.displayName}
         providerId={providerId ?? undefined}
         providerType={providerType === 'studio' ? 'studio' : 'photographer'}
         service={service}

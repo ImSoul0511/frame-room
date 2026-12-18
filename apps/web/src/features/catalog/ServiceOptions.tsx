@@ -36,9 +36,7 @@ export function ServiceOptions({
         <h2>{t.studio.addOn}</h2>
         <AddOnEditor key={service.id} serviceId={service.id} />
       </section>
-      <details className="service-retire">
-        <summary>{t.packages.manage}</summary>
-        <p>{t.packages.consequence}</p>
+      <div className="service-retire">
         <Action
           secondary
           onClick={() => {
@@ -48,17 +46,20 @@ export function ServiceOptions({
         >
           {t.packages.remove}
         </Action>
-      </details>
+      </div>
       {confirm && (
         <Modal
+          className="service-delete-dialog"
           title={t.packages.remove}
           closeDisabled={remove.isPending}
           onClose={() => setConfirm(false)}
         >
-          <strong>{service.name}</strong>
+          <p>
+            <strong>{service.name}</strong>
+          </p>
           <p>{t.packages.consequence}</p>
           <Feedback error={remove.error} />
-          <div className="row wrap">
+          <div className="row wrap modal-confirm-actions">
             <Action secondary disabled={remove.isPending} onClick={() => setConfirm(false)}>
               {t.cancel}
             </Action>

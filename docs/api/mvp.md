@@ -92,11 +92,17 @@ Deadlines do not lock late submissions. Existing round, attendance and approval
 requirements still apply.
 
 The scheduled start closes shoot brief changes, schedule changes and mutual
-cancellation requests. A schedule check cancels pending bookings at the start,
-and confirmed bookings 24 hours after the scheduled end if the provider has yet
-to confirm the shoot. Confirming the shoot moves the booking to `in_progress`
-and enables preview uploads. Active project chat also supports proofing and
-delivery.
+cancellation requests. A schedule check cancels unanswered pending bookings at
+the start. With `20261218000600_unrestricted_shoot_confirmation.sql`, confirmed
+bookings no longer expire after 24 hours. The provider can confirm a finished
+shoot at any time while the booking is `confirmed`. This moves the booking to
+`in_progress` and enables preview uploads without changing the agreed schedule
+or deadlines. Publishing previews still requires the scheduled start. Active
+project chat also supports proofing and delivery.
+
+Booking workspace briefs include a nullable `revisionReason`. Only the booking
+client and authorized provider managers receive the latest recorded reason for
+that exact version. This field does not expose the underlying event log.
 
 In an editable proofing round, the provider can upload image files or attach a
 shared Google Drive folder using `PATCH /v1/bookings/:id/gallery-drive`. The
@@ -123,6 +129,16 @@ client. Empty and stale drafts cannot be published. Legacy reselection opens
 immediately. A review-only submission needs a new photo or album note, or
 explicit approval with `{ round, imageIds: [], approve: true }`. Group edits
 remain available to providers for current-round photos throughout proofing.
+
+For a positive-quota `select` package the client may submit
+`{ round: 1, imageIds: [], skipRetouch: true }` to `POST /v1/bookings/:id/selections`
+instead of requesting edits. This approves the first round and moves directly
+to delivery preparation. The workspace returns `gallery.skippedRetouch` and
+keeps previews visible. The waiver cannot include picks, notes or a separate
+approval. It does not apply to print, album or subsequent review rounds.
+Delivery uploads may mix archives and photos. Each file is registered separately
+for the current round. Only individual JPEG, PNG and WebP files can be requested
+for portfolio use after completion.
 
 For a positive-quota `select` package, the submitted first-round selection is the
 retouch list. Later feedback leaves that list intact. In a draft revision,
@@ -191,6 +207,12 @@ notifications as `{ items, hasMore }`, with `page` (default 1), `pageSize`
 (default 10, maximum 50), and `unread` (`true` or `false`). The existing
 `GET /v1/me/notifications` array response remains available for the header.
 
+Pending project invitations appear in the list, pages and summary as
+`projectInvitation` with the invitation ID, `projectTitle` and `inviter`.
+The invitation itself supplies the notice. Reading it stores a receipt in
+`notifications` without changing membership or responding to the invitation.
+Answered or revoked invitations and deleted projects leave the inbox.
+
 Project archiving requires migration `20261215000100_project_archives.sql`.
 `GET /v1/creative-projects` returns current projects by default. Pass
 `?archived=true` to list the caller's archived projects. Filtering precedes the
@@ -204,9 +226,16 @@ the requested flag. They leave project access, membership, history, delivery
 files and other users' lists unchanged.
 
 Project deletion requires migration `20261125000200_soft_delete_projects.sql`.
-The owner or a manager of the owning studio may delete a project. Projects linked to a booking or with a
-queued or running AI job are rejected with a conflict. Deletion hides the project
-and its associated content from project access; records and stored files remain.
+The owner or a manager of the owning studio may soft-delete a project with no
+bookings or only rejected bookings. Any other booking across the project or
+a queued or running AI job blocks deletion. Project access ends for all members.
+Records and stored files remain.
+
+For a provider whose visible bookings are all rejected, the same DELETE route
+removes only their own list entry. It uses the per-user visibility record from
+`20261215000100_project_archives.sql`. Rejected entries appear in neither list.
+The client retains the project and booking history. A later booking is visible
+again. Other project members have read-only settings.
 
 Project membership uses `20261203000100_project_members.sql` and
 `20261218000100_project_invitations.sql`. GET `/v1/creative-projects/:id/members`
@@ -226,6 +255,17 @@ Owners and owning studio managers can POST `{ term }` to `/v1/creative-projects/
 to get eligible accounts by display name, username or full verified email. The
 suggestions include account IDs, usernames, display names and avatar paths.
 
+With `20261219000100_project_studio_invitations.sql`, personal project owners
+can also look up a visible studio by name or username and POST `{ studioId }`
+to the members endpoint. Results identify providers by `providerType` and
+`providerId`. A studio invitation targets its creator if still an eligible
+manager, otherwise the longest-serving eligible manager. The recipient sees
+`studioName` in the invitation. Only that current manager gains project details
+and group access on acceptance. The studio and the manager's personal profile
+can be invited independently. DELETE `/v1/creative-projects/:id/studios/:studioId`
+revokes or removes the studio before the first booking. The compatibility
+field `pendingPhotographers` counts both pending photographers and studios.
+
 Migration `20261218000400_project_roster.sql` changes the relationship to one
 project with many bookings. Project list and detail return `rosterLockedAt`,
 `pendingPhotographers`, `roster` and `projectBookings`. Only the owner sees
@@ -237,14 +277,14 @@ one, newest first in each group. Use the individual booking ID for all changes.
 Private quotes include `providerType` and `providerId` for project selection.
 
 Only the project owner can book. The first successful insert fixes the set
-of accepted photographer members plus the directly selected provider.
+of accepted photographers and studios plus the directly selected provider.
 Invitations require acceptance before membership begins. Studio staff changes
 do not change that provider set. Booking errors use HTTP 409 for pending
-photographer invitations (`roster_pending`), an outside or departed provider
+photographer or studio invitations (`roster_pending`), an outside or departed provider
 (`roster_ineligible`) and a second effective contract (`provider_already_booked`).
 Only cancellation or rejection releases a provider for another request.
 New invitations and acceptance after locking return `roster_locked`.
-Removal, decline and revocation remain available. The existing Shoot Brief
+Individual member removal, decline and revocation remain available. The existing Shoot Brief
 version workflow continues independently on each booking.
 
 Migration `20261218000300_package_search.sql` adds the read-only
@@ -388,6 +428,21 @@ Apply the completion migration before starting the worker or using the live
 completion screens. Account bookings are under `/bookings`. Existing
 `/bookings/live` links remain available. The administrator queue is at
 `/admin/booking-completions`.
+
+The Booking disputes screen retains the same URL. Held bookings sort first.
+Only system administrators receive the hold and release history in
+`interventions`, including the reason and timestamp. Read-only viewers still
+receive the booking state. Report list and detail responses include a derived
+`awaitingVerification` flag on open reports with a deferred decision. The report
+queue remains limited to the latest 100 rows.
+
+### Portfolio image order
+
+Verified portfolio managers can call `POST /v1/portfolio-images/:id/cover`
+with `{}` or `POST /v1/portfolio-images/:id/move` with a `direction` of
+`earlier` or `later`. Both return 204 on success. The first visible photo is
+the cover. Moving a photo updates the order under the album lock. Neither
+operation changes ownership, moderation visibility or stored bytes.
 
 ## Selected defaults and compatibility
 

@@ -293,50 +293,7 @@ export function NumberField({
     </div>
   );
 }
-export function DateField({
-  label,
-  value,
-  onChange,
-  required = Boolean(onChange),
-  error,
-}: {
-  label: string;
-  value: string;
-  onChange?: (v: string) => void;
-  required?: boolean;
-  error?: string;
-}) {
-  const id = useId();
-  return (
-    <div className="native-field">
-      <label htmlFor={id}>
-        {label}
-        {required ? (
-          <span className="required-marker" aria-hidden="true">
-            {' '}
-            *
-          </span>
-        ) : null}
-      </label>
-      <input
-        id={id}
-        type="datetime-local"
-        aria-label={label}
-        required={required}
-        value={value}
-        readOnly={!onChange}
-        onChange={onChange ? (e) => onChange(e.target.value) : undefined}
-        aria-invalid={error ? true : undefined}
-        aria-describedby={error ? `${id}-error` : undefined}
-      />
-      {error ? (
-        <small id={`${id}-error`} role="alert">
-          {error}
-        </small>
-      ) : null}
-    </div>
-  );
-}
+export { DateField } from './DateField';
 export function GenreSelect({
   value,
   onChange,
@@ -546,6 +503,7 @@ export function Modal({
     <dialog
       ref={ref}
       onCancel={(event) => {
+        if (event.target !== event.currentTarget) return;
         event.stopPropagation();
         event.preventDefault();
         if (!closeDisabled) onClose();
@@ -553,7 +511,7 @@ export function Modal({
       aria-labelledby={id}
       className={className ? `modal ${className}` : 'modal'}
     >
-      <div className="row between">
+      <div className="row between modal-header">
         <h2 id={id}>{title}</h2>
         <button
           type="button"

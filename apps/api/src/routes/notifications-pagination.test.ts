@@ -5,6 +5,8 @@ import { ApiError } from '../lib/errors.js';
 import type { Database, Transaction } from '../repositories/database.js';
 
 const actor = '11111111-1111-4111-8111-111111111111';
+const pendingRecipient =
+  'i.user_id=$1 and (i.studio_id is null or private.is_manager(i.studio_id)) and i.response is null';
 const rows = vi.fn();
 const one = vi.fn();
 const execute = vi.fn();
@@ -43,6 +45,21 @@ afterEach(async () => {
 });
 
 describe('GET /v1/me/notifications/pages', () => {
+  it('includes project invitation context without revealing the private project ID', async () => {
+    const invite = {
+      ...notice(1),
+      event: 'projectInvitation',
+      projectTitle: 'Garden shoot',
+      inviter: 'Minh',
+    };
+    rows.mockResolvedValue([invite]);
+    const response = await app().inject({
+      url: '/v1/me/notifications/pages?unread=true',
+      headers: { authorization: 'Bearer test' },
+    });
+    expect(response.json().data.items).toEqual([invite]);
+    expect(rows.mock.calls[0][0]).toContain(pendingRecipient);
+  });
   it('paginates and filters for the authenticated recipient', async () => {
     rows.mockResolvedValue([notice(1), notice(2), notice(3)]);
     const response = await app().inject({
@@ -81,6 +98,24 @@ describe('GET /v1/me/notifications/pages', () => {
   });
 });
 
+it('marks one invitation read only for its invited account', async () => {
+  one.mockResolvedValue({
+    ...notice(1),
+    event: 'projectInvitation',
+    readAt: '2026-12-01T10:00:00Z',
+  });
+  const response = await app().inject({
+    method: 'PATCH',
+    url: '/v1/me/notifications/' + notice(1).id,
+    headers: { authorization: 'Bearer test' },
+  });
+  expect(response.statusCode).toBe(200);
+  expect(one).toHaveBeenCalledWith(expect.stringContaining(pendingRecipient + ' and i.id=$2'), [
+    actor,
+    notice(1).id,
+  ]);
+});
+
 describe('GET /v1/me/notifications/summary', () => {
   it('returns the global unread count and a short preview in one query', async () => {
     const summary = { items: [notice(1)], unreadCount: 120 };
@@ -92,8 +127,11 @@ describe('GET /v1/me/notifications/summary', () => {
     expect(response.json().data).toEqual(summary);
     expect(one).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('limit 5'), [actor]);
     const sql = one.mock.calls[0][0] as string;
-    expect(sql).toMatch(/recipient_id=\$1[\s\S]*?and read_at is null/);
-    expect(sql.match(/event not in \('newInvitation','invitationUpdated'\)/g)).toHaveLength(2);
+    expect(sql).toContain('from inbox where read_at is null');
+    expect(sql).toContain("event not in ('newInvitation','invitationUpdated')");
+    expect(sql).toContain(pendingRecipient);
+    expect(sql).toContain('c.deleted_at is null');
+    expect(sql).toContain('n.recipient_id=i.user_id');
     expect(sql).toContain("sm.role='manager'");
     expect(sql).toContain('ph.user_id=$1');
   });
@@ -108,9 +146,12 @@ describe('PATCH /v1/me/notifications/read-all', () => {
     });
     expect(response.statusCode).toBe(204);
     expect(execute).toHaveBeenCalledExactlyOnceWith(
-      'update notifications set read_at=now() where recipient_id=$1 and read_at is null',
+      expect.stringContaining(
+        'update notifications set read_at=now() where recipient_id=$1 and read_at is null',
+      ),
       [actor],
     );
+    expect(execute.mock.calls[0][0]).toContain(pendingRecipient);
   });
 
   it('requires authentication before updating notifications', async () => {

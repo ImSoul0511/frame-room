@@ -250,6 +250,14 @@ describe('feature projections', () => {
       { items: [{ id: 'notice', readAt: expect.any(String) }], hasMore: true },
     ],
     [
+      '/v1/admin/reports',
+      [{ id: 'r', status: 'open' }],
+      '/v1/admin/reports/r/decisions',
+      { decision: 'deferred', reason: 'Check the evidence' },
+      'POST',
+      [{ id: 'r', status: 'open', awaitingVerification: true, outcome: null }],
+    ],
+    [
       '/v1/admin/reports/r',
       { report: { id: 'r', status: 'open' } },
       '/v1/admin/reports/r/decisions',

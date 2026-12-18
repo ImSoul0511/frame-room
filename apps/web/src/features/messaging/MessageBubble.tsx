@@ -4,6 +4,7 @@ import { dateTime } from '../../lib/api';
 import { InlineImage } from '../../components/InlineImage';
 import { UserAvatar } from '../../components/UserAvatar';
 import type { Message } from './types';
+import { ServiceAttachment } from './ServiceAttachment';
 
 export function MessageBubble({
   message,
@@ -68,15 +69,7 @@ export function MessageBubble({
                   : text}
               </p>
             ) : null}
-            {serviceLink && !pendingStatus ? (
-              <Link
-                target={studioId ? '_blank' : undefined}
-                rel="noopener noreferrer"
-                to={serviceLink[1]}
-              >
-                {t.messaging.viewService}
-              </Link>
-            ) : null}
+            {serviceLink && !pendingStatus ? <ServiceAttachment path={serviceLink[1]} /> : null}
             {message.bookingId ? (
               <Link to={`${studioId ? '/studio/' + studioId : ''}/bookings/${message.bookingId}`}>
                 {bookingInvitation ? t.messaging.viewBooking : t.booking.title}

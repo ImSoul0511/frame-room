@@ -51,7 +51,10 @@ export function NotificationBell() {
         aria-controls="notification-preview"
         onClick={() => {
           if (!profile) navigate('/auth?next=%2Fnotifications');
-          else setOpen((value) => !value);
+          else {
+            if (!open) void summary.refetch({ cancelRefetch: false });
+            setOpen((value) => !value);
+          }
         }}
       >
         <svg

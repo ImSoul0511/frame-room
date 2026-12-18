@@ -3,6 +3,48 @@
   color: var(--fr-ink);
 }
 
+.project-invite-count {
+  display: inline-block;
+  margin-inline-start: 6px;
+  min-width: 1.35rem;
+  padding: 0 0.35rem;
+  border-radius: 1rem;
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  font-size: 0.75rem;
+  line-height: 1.35rem;
+}
+.project-invites li[data-target] {
+  background: var(--fr-soft);
+  border-radius: inherit;
+}
+.project-invites li {
+  scroll-margin-block: 6rem 1rem;
+}
+.project-invites li p {
+  color: var(--fr-muted);
+  margin: 0.2rem 0 0;
+}
+.project-invites li button {
+  min-height: 40px;
+}
+@media (max-width: 540px) {
+  .projects-index > .tabs {
+    gap: 0.75rem;
+    justify-content: space-between;
+  }
+  .projects-index > .tabs button {
+    white-space: normal;
+  }
+  .project-invites li .row {
+    width: 100%;
+    padding-inline-end: 1.25rem;
+  }
+  .project-invites li button {
+    flex: 1 0 auto;
+  }
+}
+
 .projects-toolbar {
   display: flex;
   align-items: center;

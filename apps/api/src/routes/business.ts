@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { createUIMessageStreamResponse, toUIMessageStream } from 'ai';
 import { v7 as uuidv7 } from 'uuid';
 import * as schemas from '@frameroom/shared';
-import { studioProfessionalSql } from '../repositories/catalog.js';
+import { inbox, readAll, readOne } from '../repositories/notifications.js';
 import type { Transaction } from '../repositories/database.js';
 import { authenticateVerified } from '../lib/auth.js';
 import { ApiError, requireCondition } from '../lib/errors.js';
@@ -14,7 +14,12 @@ import {
   type ApiModule,
   type RouteMethod,
 } from '../plugins/route.js';
-import { changeSample, listSampleBookings, sampleAction } from '../services/portfolio-samples.js';
+import {
+  changeSample,
+  listSampleBookings,
+  sampleAction,
+  portfolioSampleSources,
+} from '../services/portfolio-samples.js';
 import { createPortfolioUploadVerifier } from '../lib/portfolio-upload.js';
 import { assertProviderOwnership } from '../services/catalog.js';
 import * as bookings from '../services/bookings.js';
@@ -257,7 +262,9 @@ function registerBusiness(app: FastifyInstance, deps: ApiDependencies) {
     ),
   );
 
-  route('GET', '/v1/me/portfolio-bookings', empty, (c, tx) => listSampleBookings(tx, c.userId));
+  route('GET', '/v1/me/portfolio-bookings', empty, (c, tx) =>
+    listSampleBookings(tx, c.userId, schemas.idSchema.optional().parse(c.query.studioId)),
+  );
   route(
     'GET',
     '/v1/bookings',
@@ -362,23 +369,19 @@ function registerBusiness(app: FastifyInstance, deps: ApiDependencies) {
   route('PATCH', '/v1/bookings/:id/cancellation', schemas.cancellationResponseSchema, (c, tx, i) =>
     bookings.decideCancellation(tx, c.params.id, c.userId, i.accept),
   );
-  const visibleNotifications = `recipient_id=$1 and (event not in ('newInvitation','invitationUpdated') or ${studioProfessionalSql('$1')})`;
   route('GET', '/v1/me/notifications', empty, (c, tx) =>
-    tx.rows(
-      `select * from notifications where ${visibleNotifications} order by created_at desc,id desc limit 100`,
-      [c.userId],
-    ),
+    tx.rows(`${inbox} select * from inbox order by created_at desc,id desc limit 100`, [c.userId]),
   );
   route('GET', '/v1/me/notifications/summary', empty, (c, tx) =>
     tx.one(
-      `select
-        (select count(*)::int from notifications where ${visibleNotifications} and read_at is null)
+      `${inbox} select
+        (select count(*)::int from inbox where read_at is null)
           as unread_count,
         coalesce((
           select jsonb_agg(recent order by recent.created_at desc, recent.id desc)
           from (
-            select id, booking_id, studio_id, event, due_at, created_at, read_at
-            from notifications where ${visibleNotifications}
+            select id, booking_id, studio_id, event, due_at, created_at, read_at, project_title, inviter
+            from inbox
             order by created_at desc, id desc limit 5
           ) recent
         ), '[]'::jsonb) as items`,
@@ -402,6 +405,8 @@ function registerBusiness(app: FastifyInstance, deps: ApiDependencies) {
           bookingId: schemas.idSchema.nullable(),
           studioId: schemas.idSchema.nullable(),
           event: z.string(),
+          projectTitle: z.string().nullish(),
+          inviter: z.string().nullish(),
           dueAt: z.string().nullable().optional(),
           createdAt: z.string(),
           readAt: z.string().nullable(),
@@ -416,11 +421,13 @@ function registerBusiness(app: FastifyInstance, deps: ApiDependencies) {
           bookingId: string | null;
           studioId: string | null;
           event: string;
+          projectTitle: string | null;
+          inviter: string | null;
           dueAt: string | null;
           createdAt: string;
           readAt: string | null;
         }>(
-          `select id,booking_id,studio_id,event,due_at,created_at,read_at from notifications where ${visibleNotifications} and ($2::boolean = false or read_at is null) order by created_at desc,id desc limit $3 offset $4`,
+          `${inbox} select id,booking_id,studio_id,event,due_at,created_at,read_at,project_title,inviter from inbox where ($2::boolean = false or read_at is null) order by created_at desc,id desc limit $3 offset $4`,
           [
             actor.id,
             query.unread === 'true',
@@ -435,18 +442,11 @@ function registerBusiness(app: FastifyInstance, deps: ApiDependencies) {
     'PATCH',
     '/v1/me/notifications/read-all',
     empty,
-    (c, tx) =>
-      tx.execute(
-        'update notifications set read_at=now() where recipient_id=$1 and read_at is null',
-        [c.userId],
-      ),
+    (c, tx) => tx.execute(readAll, [c.userId]),
     { status: 204 },
   );
   route('PATCH', '/v1/me/notifications/:id', empty, (c, tx) =>
-    tx.one(
-      'update notifications set read_at=coalesce(read_at,now()) where id=$1 and recipient_id=$2 returning *',
-      [c.params.id, c.userId],
-    ),
+    tx.one(readOne, [c.userId, c.params.id]),
   );
   route('GET', '/v1/me/message-activity', empty, (_c, tx) => conversations.messageActivity(tx));
   route('GET', '/v1/conversations', empty, (c, tx) =>
@@ -570,7 +570,13 @@ function registerBusiness(app: FastifyInstance, deps: ApiDependencies) {
     empty,
     async (c, tx) => {
       const { studioId, view } = workspaceQuery.parse(c.query);
-      const result = await bookings.workspace(tx, c.params.id, c.userId, view === 'brief');
+      const result = await bookings.workspace(
+        tx,
+        c.params.id,
+        c.userId,
+        view === 'brief',
+        studioId,
+      );
       if (studioId) {
         requireCondition(
           result.booking.studioId === studioId && result.isProvider && !result.isClient,
@@ -758,7 +764,16 @@ function registerBusiness(app: FastifyInstance, deps: ApiDependencies) {
           409,
           'stale_version',
         );
-      requireCondition(gallery.retouch === Boolean(i.originalImageId), 422, 'invalid_selection');
+      if (gallery.retouch && !i.originalImageId) {
+        // Drive selections have filenames, not gallery image IDs to replace.
+        const selected = await tx.optional(
+          'select image_id from gallery_selections where gallery_id=$1 and round=1 limit 1',
+          [gallery.id],
+        );
+        requireCondition(!selected, 422, 'invalid_selection');
+      } else {
+        requireCondition(gallery.retouch === Boolean(i.originalImageId), 422, 'invalid_selection');
+      }
       if (i.originalImageId) {
         requireCondition(
           i.round === gallery.round &&
@@ -970,6 +985,11 @@ function registerBusiness(app: FastifyInstance, deps: ApiDependencies) {
           'update deliveries set drive_url=$4,file_name=$5 where booking_id=$1 and selection_round=$2 and id=$3 and drive_url is not null returning *',
           [...key, input.url, name],
         );
+      const existing = await tx.optional(
+        'select id from deliveries where booking_id=$1 and selection_round=$2 and drive_url is not null limit 1',
+        [b.id, round],
+      );
+      requireCondition(!existing, 409, 'stale_version');
       return tx.one(
         'insert into deliveries(booking_id,selection_round,drive_url,file_name) values($1,$2,$3,$4) returning *',
         [b.id, round, input.url, name],
@@ -1062,6 +1082,18 @@ function registerBusiness(app: FastifyInstance, deps: ApiDependencies) {
       );
     },
   );
+  route('DELETE', '/v1/bookings/:id/deliveries/:deliveryId', empty, async (c, tx) => {
+    const { b, round } = await deliveryTarget(tx, c.params.id, {});
+    const removed = await tx.optional(
+      'delete from deliveries where booking_id=$1 and selection_round=$2 and id=$3 and drive_url is null returning id',
+      [b.id, round, c.params.deliveryId],
+    );
+    requireCondition(removed, 404, 'not_found');
+    return removed;
+  });
+  route('GET', '/v1/me/portfolios/:id/approved-photos', empty, (c, tx) =>
+    portfolioSampleSources(tx, c.userId, c.params.id),
+  );
   const verifySample = createPortfolioUploadVerifier(env);
   route('POST', '/v1/bookings/:id/deliveries/:deliveryId/portfolio', sampleAction, (c, tx, input) =>
     changeSample(tx, c.params.id, c.params.deliveryId, c.userId, input, {
@@ -1153,8 +1185,11 @@ function registerBusiness(app: FastifyInstance, deps: ApiDependencies) {
   );
   route('GET', '/v1/admin/reports', empty, async (_c, tx) => {
     await requireAdminRead(tx);
-    return tx.rows(`select id, target_type, reason, status, outcome, created_at
-      from content_reports order by created_at desc limit 100`);
+    return tx.rows(`select id, target_type, target_id, reason, status, outcome, created_at,
+      status='open' and exists (
+        select 1 from private.moderation_events e where e.report_id=r.id and e.action='deferred'
+      ) as awaiting_verification
+      from content_reports r order by created_at desc,id desc limit 100`);
   });
   route('GET', '/v1/admin/reports/:id', empty, (c, tx) =>
     moderation.getReport(tx, c.params.id, (path) => media.url('portfolio-images', path)),

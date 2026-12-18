@@ -51,3 +51,48 @@
     aspect-ratio: 4 / 3;
   }
 }
+.portfolio-upload-item {
+  position: relative;
+  min-width: 0;
+}
+.portfolio-upload-thumbnails .portfolio-remove-item {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 2;
+  width: 1.5rem;
+  height: 1.5rem;
+  padding: 0;
+  border-radius: 50%;
+  background: #202126;
+  color: white;
+  border: 1px solid white;
+  font-size: 1rem;
+  line-height: 1;
+}
+
+.portfolio-upload-actions {
+  align-items: stretch;
+  gap: 0.65rem;
+}
+.portfolio-upload-actions > button,
+.portfolio-upload-actions > .file-picker > label {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-height: 2.75rem;
+  margin: 0;
+  padding: 0.6rem 0.85rem;
+  border-radius: var(--fr-radius-control);
+  font-family: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.4;
+  text-align: center;
+}
+.portfolio-upload-actions > .file-picker > label {
+  height: 100%;
+}

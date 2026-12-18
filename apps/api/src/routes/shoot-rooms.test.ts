@@ -438,6 +438,7 @@ describe('gallery proofing and selections (106b)', () => {
           kind: 'optional',
           value: originalImageId === IMAGE_1_ID ? { caption: 'original.jpg' } : undefined,
         });
+      else queue.push({ kind: 'optional', value: { imageId: IMAGE_1_ID } });
       if (originalImageId === IMAGE_1_ID)
         queue.push({ kind: 'optional', value: { id: IMAGE_2_ID } });
       return app.inject({
@@ -460,6 +461,35 @@ describe('gallery proofing and selections (106b)', () => {
       2,
       IMAGE_1_ID,
     ]);
+  });
+  it('accepts direct retouch uploads when Drive picks have no local original to replace', async () => {
+    const app = createTestApp();
+    verifyMock.mockResolvedValueOnce({ width: 1280, height: 853 });
+    queue.push(
+      { kind: 'one', value: { allowed: true } },
+      {
+        kind: 'one',
+        value: { ...sampleBooking('proofing'), serviceSnapshot: { proofingMode: 'select' } },
+      },
+      { kind: 'one', value: { allowed: true } },
+      { kind: 'optional', value: { id: GALLERY_ID, round: 2 } },
+      { kind: 'optional', value: undefined },
+      { kind: 'optional', value: { id: IMAGE_2_ID } },
+    );
+    const response = await app.inject({
+      method: 'POST',
+      url: `/v1/bookings/${BOOKING_ID}/gallery-images`,
+      headers: { authorization: 'Bearer provider' },
+      payload: {
+        storagePath: `${BOOKING_ID}/round-2/revision.webp`,
+        round: 2,
+        caption: 'revision.jpg',
+      },
+    });
+    expect(response.statusCode).toBe(201);
+    expect(response.json().data.id).toBe(IMAGE_2_ID);
+    expect(verifyMock).toHaveBeenCalled();
+    expect(executedSql.at(-1)?.sql).toContain('insert into gallery_images');
   });
   it('attaches a Drive folder only in an editable round and saves the customer’s selected filenames', async () => {
     const app = createTestApp();

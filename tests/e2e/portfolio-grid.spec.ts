@@ -28,6 +28,100 @@ test.beforeEach(async ({ page }) => {
   await page.route(`${authOrigin}/**`, (route) => route.abort());
 });
 
+test('viewer crosses the seven-photo preview boundary in album order', async ({ page }) => {
+  const images = Array.from({ length: 9 }, (_, i) => ({
+    id: 'p' + i,
+    sortOrder: i,
+    caption: 'Photo ' + i,
+    width: 100,
+    height: 100,
+    url: `data:image/png;base64,${pixel}`,
+    tags: [],
+  }));
+  await page.route('**/v1/**', (route) => {
+    const url = new URL(route.request().url());
+    const selected = url.searchParams.get('photoId');
+    const subset = selected
+      ? [...images]
+          .sort((a, b) => Number(b.id === selected) - Number(a.id === selected))
+          .slice(0, 7)
+      : images;
+    const data =
+      url.pathname === '/v1/portfolios/album'
+        ? {
+            portfolio: {
+              id: 'album',
+              title: 'Album',
+              ownerName: 'Lan',
+              ownerType: 'photographer',
+              photographerId: userId,
+            },
+            images: subset,
+          }
+        : url.pathname === '/v1/me'
+          ? { id: userId, displayName: 'Lan', roles: ['client'] }
+          : [];
+    return route.fulfill({ json: { data } });
+  });
+  await page.goto('/portfolios/album/photos/p6');
+  const viewer = page.getByRole('dialog');
+  await expect(viewer).toContainText('7 / 9');
+  for (const index of [7, 8, 0]) {
+    await page.keyboard.press('ArrowRight');
+    await expect(page).toHaveURL('/portfolios/album/photos/p' + index);
+    await expect(viewer).toContainText(`${index + 1} / 9`);
+  }
+});
+
+test('public album viewer preserves photo links and browser back', async ({ page }) => {
+  const album = {
+    id: 'album',
+    title: 'Album',
+    description: '',
+    genre: 'portrait',
+    status: 'published',
+    ownerType: 'photographer',
+    ownerName: 'Lan',
+    photographerId: userId,
+    studioId: null,
+  };
+  const images = ['one', 'two'].map((id) => ({
+    id,
+    url: `data:image/png;base64,${pixel}`,
+    caption: id,
+    width: 100,
+    height: 100,
+    tags: [],
+  }));
+  await page.route('**/v1/**', (route) => {
+    const path = new URL(route.request().url()).pathname;
+    const data =
+      path === '/v1/portfolios/album'
+        ? { portfolio: album, images }
+        : path === '/v1/me'
+          ? { id: userId, displayName: 'Lan', roles: ['client'] }
+          : [];
+    return route.fulfill({ json: { data } });
+  });
+  await page.goto('/portfolios/album');
+  await page.getByRole('button', { name: 'one', exact: true }).click();
+  await expect(page).toHaveURL('/portfolios/album/photos/one');
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL('/portfolios/album');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto('/portfolios/album/photos/one');
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.screenshot({ path: '.artifacts/portfolio-photo-viewer-mobile.png' });
+  await page.getByRole('dialog').getByRole('button', { name: 'Đóng', exact: true }).click();
+  await page.getByRole('link', { name: 'two', exact: true }).click();
+  await expect(page).toHaveURL('/portfolios/album/photos/two');
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.getByRole('dialog').getByRole('button', { name: 'Đóng', exact: true }).click();
+  await expect(page).toHaveURL('/portfolios/album/photos/one');
+});
+
 test('studio switching scopes work and checks membership per studio', async ({ page }) => {
   await page.routeWebSocket('ws://localhost:5173/**', () => {});
   const first = '22222222-2222-4222-8222-222222222222';
@@ -413,7 +507,7 @@ test('portfolio covers recover and a batch upload retries only the failed attach
   );
   const upload = page.getByRole('dialog', { name: 'Thêm ảnh' });
   await expect(upload.getByLabel('Mô tả ảnh')).toHaveCount(0);
-  await upload.getByRole('button', { name: 'mot.png' }).click();
+  await upload.getByRole('button', { name: 'mot.png', exact: true }).click();
   await upload.getByLabel('Mô tả ảnh').fill('Ảnh bìa tự động');
   await upload.getByRole('button', { name: 'Tải ảnh đã chọn' }).click();
   await expect(upload.getByRole('alert')).toBeVisible();
@@ -517,22 +611,30 @@ test('mobile creation keeps one draft across partial uploads and allows album an
   }, pixel);
   await page.locator('.portfolio-picker').dispatchEvent('drop', { dataTransfer: transfer });
   await transfer.dispose();
-  await expect(page.locator('.portfolio-upload-thumbnails button')).toHaveCount(2);
-  await page.getByRole('button', { name: 'first.png' }).click();
+  await expect(page.locator('.portfolio-upload-thumbnails button[aria-pressed]')).toHaveCount(2);
+  await page.getByLabel('Thêm ảnh', { exact: true }).setInputFiles({
+    name: 'remove.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(pixel, 'base64'),
+  });
+  await page.getByRole('button', { name: 'Bỏ khỏi lựa chọn: remove.png' }).click();
+  await expect(page.locator('.portfolio-upload-thumbnails button[aria-pressed]')).toHaveCount(2);
+  await page.getByRole('button', { name: 'first.png', exact: true }).click();
   await page.getByLabel('Mô tả ảnh').fill('Khôi phục');
   await page.getByRole('button', { name: 'Chép mô tả sang ảnh chưa có mô tả (1)' }).click();
-  await page.getByRole('button', { name: 'retry.png' }).click();
+  await page.getByRole('button', { name: 'retry.png', exact: true }).click();
   await expect(page.getByLabel('Mô tả ảnh')).toHaveValue('Khôi phục');
   await page.getByLabel('Mô tả ảnh').fill('Riêng ảnh thứ hai');
   await expect(page.getByRole('button', { name: /Chép mô tả/ })).toHaveCount(0);
   await page.reload();
   await expect(page.getByLabel('Tên bộ ảnh')).toHaveValue('Tháng mười hai');
-  await expect(page.locator('.portfolio-upload-thumbnails button')).toHaveCount(2);
-  await page.getByRole('button', { name: 'first.png' }).click();
+  await expect(page.locator('.portfolio-upload-thumbnails button[aria-pressed]')).toHaveCount(2);
+  await page.getByRole('button', { name: 'first.png', exact: true }).click();
   await expect(page.getByLabel('Mô tả ảnh')).toHaveValue('Khôi phục');
-  await page.getByRole('button', { name: 'first.png' }).click();
+  await page.getByRole('button', { name: 'first.png', exact: true }).click();
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: testInfo.outputPath('new-album-mobile.png'), fullPage: true });
+  await page.getByRole('button', { name: 'Tạo bản nháp và tải ảnh' }).scrollIntoViewIfNeeded();
   await expect(page.getByRole('button', { name: 'Tạo bản nháp và tải ảnh' })).toBeInViewport({
     ratio: 1,
   });

@@ -57,6 +57,11 @@ html:has(.photo-viewer[open]) {
   max-height: 25svh;
   overflow-y: auto;
 }
+.photo-viewer-bar a {
+  color: #fff;
+  text-decoration: underline;
+  overflow-wrap: anywhere;
+}
 .photo-viewer-bar b {
   margin-right: 1rem;
   font-variant-numeric: tabular-nums;
@@ -167,4 +172,34 @@ html:has(.photo-viewer[open]) {
   background: #090a0d;
   border-radius: 1rem;
   padding: 0.25rem;
+}
+
+.photo-viewer-annotation {
+  position: relative;
+  min-width: 100%;
+  min-height: 100%;
+}
+.photo-viewer-pan .photo-viewer-annotation img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  cursor: crosshair;
+}
+.photo-viewer-annotation-pin {
+  position: absolute;
+  translate: -50% -50%;
+  display: grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  color: white;
+  background: #354568;
+  border: 2px solid white;
+  border-radius: 50%;
+  pointer-events: none;
+  font-size: 0.8125rem;
+}
+
+.photo-viewer-tools .marker-visibility {
+  position: static;
 }

@@ -161,6 +161,173 @@ async function verify() {
     );
   }
   process.stdout.write('Legacy backfill and seven two-session roster checks passed\n');
+  await verifyShootConfirmation();
+  await verifyCompletionHold();
+}
+
+// Load the production completion functions into the same throwaway cluster.
+// The minimal auth fixtures distinguish the admin, participant and worker calls.
+async function verifyCompletionHold() {
+  await a.query(`
+    create or replace function auth.uid() returns uuid language sql as $$
+      select nullif(current_setting('fixture.actor',true),'')::uuid
+    $$;
+    create function private.is_admin() returns boolean language sql as $$
+      select coalesce(current_setting('fixture.admin',true)='yes',false)
+    $$;
+    create function public.uuid_generate_v7() returns uuid language sql as $$ select gen_random_uuid() $$;
+    create table profiles(id uuid primary key);
+    create table shoot_rooms(id uuid primary key, booking_id uuid, status text);
+    create table room_messages(room_id uuid, sender_id uuid, text text, type text);
+    alter table bookings add column version int default 1;
+    ${migration('migrations/20261120000100_booking_completion.sql')}
+  `);
+  const { id } = (
+    await a.query("select id from bookings where status='pending' order by id limit 1")
+  ).rows[0];
+  await a.query('insert into profiles values($1)', [owner]);
+  await a.query("select set_config('fixture.actor',$1,false)", [owner]);
+  await a.query("insert into shoot_rooms values(gen_random_uuid(),$1,'open')", [id]);
+  for (const status of ['confirmed', 'in_progress', 'proofing', 'delivered'])
+    await a.query('update bookings set status=$2 where id=$1', [id, status]);
+  const events = async () =>
+    (
+      await a.query(
+        `select event,reason,remaining_ms,round(extract(epoch from due_at-occurred_at)*1000)::int as duration
+      from private.booking_completion_events where booking_id=$1 order by occurred_at`,
+        [id],
+      )
+    ).rows;
+  assert.equal((await events())[0].duration, 604800000);
+  const change = (hold, version) =>
+    a.query("select * from public.frameroom_set_completion_hold($1,$2,$3,'  reviewed  ')", [
+      id,
+      hold,
+      version,
+    ]);
+  await assert.rejects(change(true, 1), /forbidden/);
+  await a.query("set fixture.admin='yes'");
+  const held = (await change(true, 1)).rows[0];
+  assert.equal(held.completion_due_at, null);
+  assert.ok(held.completion_remaining_ms > 0);
+  const worker = async () =>
+    (await b.query('select public.frameroom_complete_due_bookings() as n')).rows[0].n;
+  assert.equal(await worker(), 0);
+  await assert.rejects(change(false, 1), /stale_version/);
+  await change(false, held.version);
+  const log = await events();
+  assert.deepEqual(
+    log.map((row) => row.event),
+    ['started', 'held', 'resumed'],
+  );
+  assert.equal(log[1].reason, 'reviewed');
+  assert.equal(log[2].duration, held.completion_remaining_ms);
+  assert.equal(await worker(), 0);
+  await a.query("update bookings set completion_due_at=now()-interval '1 second' where id=$1", [
+    id,
+  ]);
+  assert.equal(await worker(), 1);
+  assert.equal(await worker(), 0);
+  assert.equal((await events()).at(-1).event, 'auto_completed');
+  assert.equal(
+    (await a.query('select status from shoot_rooms where booking_id=$1', [id])).rows[0].status,
+    'closed',
+  );
+  process.stdout.write(
+    '168-hour deadline, hold, resume and one-time automatic completion passed\n',
+  );
+}
+
+// Exercise the actual trigger against a disposable table. No application credentials.
+async function verifyShootConfirmation() {
+  await a.query(`
+    create schema auth;
+    create function auth.uid() returns uuid language sql as $$ select gen_random_uuid() $$;
+    create temporary table shoot_windows (
+      id int primary key, status text default 'confirmed',
+      scheduled_start timestamptz, scheduled_end timestamptz, quantity int, agreed_brief_version int
+    );
+    insert into shoot_windows(id,scheduled_start,scheduled_end) values
+      (1, now()+interval '1 hour', now()+interval '2 hours'),
+      (2, now()-interval '1 hour', now()+interval '1 hour'),
+      (3, now()-interval '3 hours', now()-interval '1 hour'),
+      (4, now()-interval '27 hours', now()-interval '25 hours');
+    ${migration('migrations/20261218000500_early_shoot_completion.sql')}
+    ${migration('migrations/20261218000600_unrestricted_shoot_confirmation.sql')}
+    create trigger verify_window before update on shoot_windows
+      for each row execute function private.guard_booking_production();
+  `);
+  const finish = (id) => a.query("update shoot_windows set status='in_progress' where id=$1", [id]);
+  const dates = 'select id,scheduled_start,scheduled_end from shoot_windows order by id';
+  const before = (await a.query(dates)).rows;
+  await finish(1);
+  await assert.rejects(
+    a.query('update shoot_windows set quantity=2 where id=2'),
+    /booking_started/,
+  );
+  await assert.rejects(
+    a.query("update shoot_windows set status='cancelled' where id=2"),
+    /booking_started/,
+  );
+  await finish(2);
+  await finish(3);
+  await finish(4);
+  assert.deepEqual((await a.query(dates)).rows, before);
+  assert.deepEqual(
+    (await a.query('select id from shoot_windows where status=$1 order by id', ['in_progress']))
+      .rows,
+    [{ id: 1 }, { id: 2 }, { id: 3 }, { id: 4 }],
+  );
+  // Run the real expiry job against isolated tables, then restore the roster fixtures.
+  await assert.rejects(a.query('select public.frameroom_update_booking_schedule()'), /forbidden/);
+  await a.query(`
+    begin;
+    create or replace function auth.uid() returns uuid language sql as $$ select null::uuid $$;
+    alter table public.bookings rename to roster_bookings;
+    create table public.bookings(id int primary key,status text,scheduled_start timestamptz,
+      scheduled_end timestamptz,version int default 1,client_id uuid,photographer_id uuid,
+      studio_id uuid,service_snapshot jsonb,quantity int,agreed_brief_version int);
+    create trigger guard_booking_production before update on public.bookings
+      for each row execute function private.guard_booking_production();
+    create table public.schedule_entries(booking_id int);
+    create table public.shoot_rooms(id int,booking_id int,status text);
+    create table public.room_messages(room_id int,text text,type text);
+    create table private.booking_events(booking_id int,event text,details jsonb);
+    create table public.booking_cancellations(booking_id int,status text,decided_at timestamptz);
+    create table public.galleries(booking_id int,status text,round int);
+    create table public.notifications(recipient_id uuid, booking_id int,event text,due_at timestamptz,
+      unique(booking_id,recipient_id,event,due_at));
+    create table public.studio_members(user_id uuid,studio_id uuid,role text);
+    create table public.booking_team(photographer_id uuid, booking_id int);
+    insert into public.bookings(id,status,scheduled_start,scheduled_end,client_id)
+      select id,case when id=3 then 'pending' else 'confirmed' end,scheduled_start,scheduled_end,gen_random_uuid()
+      from shoot_windows;
+    insert into public.shoot_rooms select id,id,'open' from public.bookings;
+    insert into public.schedule_entries select id from public.bookings;
+    select public.frameroom_update_booking_schedule();
+    select public.frameroom_update_booking_schedule();
+  `);
+  assert.deepEqual(
+    (await a.query("select id from public.bookings where status='cancelled'")).rows,
+    [{ id: 3 }],
+  );
+  assert.deepEqual(
+    (await a.query("select booking_id from public.shoot_rooms where status='closed'")).rows,
+    [{ booking_id: 3 }],
+  );
+  assert.equal(
+    (await a.query('select * from public.schedule_entries where booking_id=4')).rowCount,
+    1,
+  );
+  assert.equal((await a.query('select * from private.booking_events')).rowCount, 1);
+  assert.equal(
+    (await a.query('select * from public.notifications where booking_id=1')).rowCount,
+    1,
+  );
+  await a.query('rollback');
+  process.stdout.write(
+    'Unrestricted shoot confirmation, pending expiry, reminders and schedule preservation passed\n',
+  );
 }
 let started = false;
 try {

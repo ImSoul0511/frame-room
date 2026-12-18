@@ -1,3 +1,6 @@
+import { ApprovedPhotoPicker, type ApprovedPhoto } from '../features/booking/ApprovedPhotoPicker';
+import { isPhotoCaptionTooLong } from '../features/catalog/photo-metadata';
+import { AlbumPhotoCarousel } from '../features/catalog/AlbumPhotoCarousel';
 import { BackControl } from '../components/BackControl';
 import {
   readAlbumDraft,
@@ -55,6 +58,8 @@ function CreateAlbum({ draftKey, initialOwner }: { draftKey: string; initialOwne
   const [info, setInfo] = useState({ title: '', description: '', genre: 'portrait' });
   const [created, setCreated] = useState<Portfolio>();
   const selection = usePortfolioSelection();
+  const [approvedPhotos, setApprovedPhotos] = useState<ApprovedPhoto[]>([]);
+  const copied = useRef(new Set<string>());
   const [publish, setPublish] = useState(false);
   const [ready, setReady] = useState(false);
   const [savedLocally, setSavedLocally] = useState(false);
@@ -78,6 +83,8 @@ function CreateAlbum({ draftKey, initialOwner }: { draftKey: string; initialOwne
         setOwner(draft.owner);
         setInfo(draft.info);
         setCreated(draft.created);
+        setApprovedPhotos(draft.approvedPhotos ?? []);
+        copied.current = new Set(draft.copiedDeliveryIds ?? []);
         setSubmissionId(draft.submissionId);
         restore.current(draft.photos, draft.saved);
       })
@@ -104,7 +111,11 @@ function CreateAlbum({ draftKey, initialOwner }: { draftKey: string; initialOwne
         submissionId,
       ));
     setCreated(portfolio);
+    let remainingPhotos = snapshotPhotos(drafts);
+    let savedPhotos = saved;
     const checkpoint = (photos: AlbumDraft['photos'], saved: number) => {
+      remainingPhotos = photos;
+      savedPhotos = saved;
       void saveAlbumDraft(draftKey, {
         owner,
         info,
@@ -112,12 +123,28 @@ function CreateAlbum({ draftKey, initialOwner }: { draftKey: string; initialOwne
         photos,
         saved,
         submissionId,
+        approvedPhotos,
+        copiedDeliveryIds: [...copied.current],
       }).catch(() => setStorageError(true));
     };
     checkpoint(snapshotPhotos(drafts), saved);
     if (hasPhotos && !(await selection.submit(portfolio.id, checkpoint))) return;
+    for (const photo of approvedPhotos) {
+      if (copied.current.has(photo.deliveryId)) continue;
+      await post(
+        '/v1/bookings/' + photo.bookingId + '/deliveries/' + photo.deliveryId + '/portfolio',
+        {
+          action: 'copy',
+          portfolioId: portfolio.id,
+          studioId: studio || undefined,
+          photo: photo.info,
+        },
+      );
+      copied.current.add(photo.deliveryId);
+      checkpoint(remainingPhotos, savedPhotos);
+    }
     if (!mounted.current) return;
-    if (publish && (hasPhotos || saved > 0))
+    if (publish && (hasPhotos || saved > 0 || approvedPhotos.length > 0))
       await patch('/v1/portfolios/' + portfolio.id, { ...input.data, status: 'published' });
     finished.current = true;
     await saveAlbumDraft(draftKey).catch(() => setStorageError(true));
@@ -130,14 +157,25 @@ function CreateAlbum({ draftKey, initialOwner }: { draftKey: string; initialOwne
       );
   });
   const pending = create.isPending;
-  const dirty = Boolean(info.title || info.description || drafts.length || created);
+  const dirty = Boolean(
+    info.title || info.description || drafts.length || approvedPhotos.length || created,
+  );
   useEffect(() => {
     if (!ready || pending || finished.current) return;
     let active = true;
     const save = saveAlbumDraft(
       draftKey,
       dirty
-        ? { owner, info, created, photos: snapshotPhotos(drafts), saved, submissionId }
+        ? {
+            owner,
+            info,
+            created,
+            photos: snapshotPhotos(drafts),
+            saved,
+            submissionId,
+            approvedPhotos,
+            copiedDeliveryIds: [...copied.current],
+          }
         : undefined,
     );
     void save
@@ -153,7 +191,19 @@ function CreateAlbum({ draftKey, initialOwner }: { draftKey: string; initialOwne
     return () => {
       active = false;
     };
-  }, [ready, draftKey, dirty, owner, info, created, drafts, saved, submissionId, pending]);
+  }, [
+    ready,
+    draftKey,
+    dirty,
+    owner,
+    info,
+    created,
+    drafts,
+    saved,
+    submissionId,
+    pending,
+    approvedPhotos,
+  ]);
   useEffect(() => {
     if (!pending && !(dirty && storageError)) return;
     const warn = (event: BeforeUnloadEvent) => {
@@ -171,6 +221,8 @@ function CreateAlbum({ draftKey, initialOwner }: { draftKey: string; initialOwne
     setCreated(undefined);
     setSubmissionId(crypto.randomUUID());
     setPublish(false);
+    setApprovedPhotos([]);
+    copied.current.clear();
     create.reset();
   }
   if (!ready)
@@ -179,7 +231,11 @@ function CreateAlbum({ draftKey, initialOwner }: { draftKey: string; initialOwne
         {t.pending}
       </p>
     );
-  const disabled = !input.success || (!created && !validOwner) || selection.invalid;
+  const disabled =
+    !input.success ||
+    (!created && !validOwner) ||
+    selection.invalid ||
+    approvedPhotos.some((photo) => photo.info && isPhotoCaptionTooLong(photo.info.caption));
   return (
     <div className="portfolio-create">
       <PageHeading
@@ -202,138 +258,168 @@ function CreateAlbum({ draftKey, initialOwner }: { draftKey: string; initialOwne
             if (!create.isPending && !disabled) create.mutate();
           }}
         >
-          <div
-            className="portfolio-picker"
-            onDragOver={(event) => {
-              event.preventDefault();
-              event.dataTransfer.dropEffect = pending ? 'none' : 'copy';
-              event.currentTarget.classList.toggle('is-dragging', !pending);
-            }}
-            onDragLeave={(event) => {
-              if (!event.currentTarget.contains(event.relatedTarget as Node | null))
+          <section className="composition-media">
+            <div
+              className="portfolio-picker"
+              onDragOver={(event) => {
+                event.preventDefault();
+                event.dataTransfer.dropEffect = pending ? 'none' : 'copy';
+                event.currentTarget.classList.toggle('is-dragging', !pending);
+              }}
+              onDragLeave={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget as Node | null))
+                  event.currentTarget.classList.remove('is-dragging');
+              }}
+              onDrop={(event) => {
+                event.preventDefault();
                 event.currentTarget.classList.remove('is-dragging');
-            }}
-            onDrop={(event) => {
-              event.preventDefault();
-              event.currentTarget.classList.remove('is-dragging');
-              if (!pending && event.dataTransfer.files.length)
-                selection.addFiles(Array.from(event.dataTransfer.files));
-            }}
-          >
-            <FilePicker
-              label={t.portfolio.upload}
-              multiple
-              disabled={pending}
-              onFiles={selection.addFiles}
-            />
-            {!hasPhotos ? (
-              <span className="muted">
-                <span className="portfolio-drag-hint">{t.site.dropPhotos} · </span>
-                {t.portfolio.fileHint}
-              </span>
-            ) : (
-              <strong>
-                {created ? t.site.pendingFiles + ' · ' : ''}
-                {selection.drafts.length} {t.profileUi.photos}
-              </strong>
-            )}
-          </div>
-          {created ? (
-            <strong>
-              {created.title} · {t.portfolio.draft}
-            </strong>
-          ) : (
-            <fieldset disabled={create.isPending} className="portfolio-album-fields">
-              {needsStudios && (studios.isPending || studios.error) ? (
-                <QueryState query={studios} />
-              ) : null}
-              {needsStudios && studios.isSuccess && (managers.length > 0 || owner) ? (
-                !personal && managers.length === 1 && selectedStudio ? (
-                  <strong>{selectedStudio.name}</strong>
-                ) : (
-                  <Select
-                    label={t.nav.studio}
-                    required={!personal}
-                    value={selectedStudio?.id ?? (studio ? 'unavailable' : '')}
-                    onChange={setOwner}
-                  >
-                    {studio && !selectedStudio ? (
-                      <option disabled value="unavailable">
-                        {t.portfolio.unavailableOwner}
-                      </option>
-                    ) : null}
-                    <option value="" disabled={!personal}>
-                      {personal ? t.portfolio.own : t.nav.studio}
-                    </option>
-                    {managers.map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.name}
-                      </option>
-                    ))}
-                  </Select>
-                )
-              ) : null}
-              {!personal && studios.isSuccess && !managers.length ? (
-                <p role="alert">{t.portfolio.unavailableOwner}</p>
-              ) : null}
-              <AlbumFields value={info} onChange={setInfo} />
-            </fieldset>
-          )}
-          <PortfolioSelection
-            allowCover={!created}
-            hideCount
-            selection={selection}
-            pending={create.isPending}
-          />
-          <Feedback error={create.error} />
-          {(hasPhotos || saved > 0) && (
-            <label className="checkbox-row">
-              <input
-                type="checkbox"
-                checked={publish}
-                disabled={pending}
-                onChange={(e) => setPublish(e.target.checked)}
-              />
-              {t.site.publishAfter}
-            </label>
-          )}
-          <div className="row wrap">
-            <Action type="submit" pending={create.isPending} disabled={disabled}>
-              {publish && (hasPhotos || saved > 0) && !selection.failed
-                ? t.site.publish
-                : selection.failed
-                  ? t.portfolio.retryUpload
-                  : hasPhotos
-                    ? created
-                      ? t.portfolio.uploadSelection
-                      : t.portfolio.createWithPhotos
-                    : created
-                      ? t.portfolio.openDraft
-                      : t.portfolio.createDraft}
-            </Action>
-            {created && hasPhotos && !create.isPending ? (
-              <Link
-                to={
-                  studio
-                    ? `/studio/${studio}/portfolio/${created.id}`
-                    : `/portfolios/${created.id}?edit=1`
-                }
-                replace
-              >
-                {t.portfolio.openDraft}
-              </Link>
-            ) : null}
-          </div>
-          {dirty && !pending && (
-            <div className="row wrap">
-              <small role="status">
-                {storageError ? t.site.draftError : savedLocally ? t.site.localDraft : t.pending}
-              </small>
-              <button className="text-button" type="button" onClick={discard}>
-                {t.site.discardDraft}
-              </button>
+                if (!pending && event.dataTransfer.files.length)
+                  selection.addFiles(Array.from(event.dataTransfer.files));
+              }}
+            >
+              <div className="portfolio-source-actions">
+                <FilePicker
+                  label={t.portfolio.upload}
+                  multiple
+                  disabled={pending}
+                  onFiles={selection.addFiles}
+                />
+                <ApprovedPhotoPicker
+                  hidePreview
+                  studioId={studio || undefined}
+                  value={approvedPhotos}
+                  onChange={setApprovedPhotos}
+                  disabled={pending}
+                />
+              </div>
+              {!hasPhotos ? (
+                <span className="muted">
+                  <span className="portfolio-drag-hint">{t.site.dropPhotos} · </span>
+                  {t.portfolio.fileHint}
+                </span>
+              ) : (
+                <strong>
+                  {created ? t.site.pendingFiles + ' · ' : ''}
+                  {selection.drafts.length} {t.profileUi.photos}
+                </strong>
+              )}
             </div>
-          )}
+            <AlbumPhotoCarousel
+              allowCover={!created}
+              selection={selection}
+              approvedPhotos={approvedPhotos}
+              onApprovedChange={setApprovedPhotos}
+              studioId={studio || undefined}
+              pending={pending}
+            />
+            <PortfolioSelection
+              hideThumbnails
+              hideFields
+              allowCover={!created}
+              hideCount
+              selection={selection}
+              pending={create.isPending}
+            />
+          </section>
+          <section className="composition-settings">
+            {created ? (
+              <strong>
+                {created.title} · {t.portfolio.draft}
+              </strong>
+            ) : (
+              <fieldset disabled={create.isPending} className="portfolio-album-fields">
+                {needsStudios && (studios.isPending || studios.error) ? (
+                  <QueryState query={studios} />
+                ) : null}
+                {needsStudios && studios.isSuccess && (managers.length > 0 || owner) ? (
+                  !personal && managers.length === 1 && selectedStudio ? (
+                    <strong>{selectedStudio.name}</strong>
+                  ) : (
+                    <Select
+                      label={t.nav.studio}
+                      required={!personal}
+                      value={selectedStudio?.id ?? (studio ? 'unavailable' : '')}
+                      onChange={(next) => {
+                        setOwner(next);
+                        setApprovedPhotos([]);
+                        copied.current.clear();
+                      }}
+                    >
+                      {studio && !selectedStudio ? (
+                        <option disabled value="unavailable">
+                          {t.portfolio.unavailableOwner}
+                        </option>
+                      ) : null}
+                      <option value="" disabled={!personal}>
+                        {personal ? t.portfolio.own : t.nav.studio}
+                      </option>
+                      {managers.map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {item.name}
+                        </option>
+                      ))}
+                    </Select>
+                  )
+                ) : null}
+                {!personal && studios.isSuccess && !managers.length ? (
+                  <p role="alert">{t.portfolio.unavailableOwner}</p>
+                ) : null}
+                <AlbumFields value={info} onChange={setInfo} />
+              </fieldset>
+            )}
+
+            <Feedback error={create.error} />
+            {(hasPhotos || saved > 0 || approvedPhotos.length > 0) && (
+              <label className="checkbox-row">
+                <input
+                  type="checkbox"
+                  checked={publish}
+                  disabled={pending}
+                  onChange={(e) => setPublish(e.target.checked)}
+                />
+                {t.site.publishAfter}
+              </label>
+            )}
+            <div className="row wrap">
+              <Action type="submit" pending={create.isPending} disabled={disabled}>
+                {publish &&
+                (hasPhotos || saved > 0 || approvedPhotos.length > 0) &&
+                !selection.failed
+                  ? t.site.publish
+                  : selection.failed
+                    ? t.portfolio.retryUpload
+                    : hasPhotos
+                      ? created
+                        ? t.portfolio.uploadSelection
+                        : t.portfolio.createWithPhotos
+                      : created
+                        ? t.portfolio.openDraft
+                        : t.portfolio.createDraft}
+              </Action>
+              {created && hasPhotos && !create.isPending ? (
+                <Link
+                  to={
+                    studio
+                      ? `/studio/${studio}/portfolio/${created.id}`
+                      : `/portfolios/${created.id}?edit=1`
+                  }
+                  replace
+                >
+                  {t.portfolio.openDraft}
+                </Link>
+              ) : null}
+            </div>
+            {dirty && !pending && (
+              <div className="row wrap">
+                <small role="status">
+                  {storageError ? t.site.draftError : savedLocally ? t.site.localDraft : t.pending}
+                </small>
+                <Action secondary onClick={discard}>
+                  {t.site.discardDraft}
+                </Action>
+              </div>
+            )}
+          </section>
         </Form>
       </section>
     </div>

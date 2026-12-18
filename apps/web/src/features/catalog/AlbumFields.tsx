@@ -22,15 +22,12 @@ export function AlbumFields({
         error={value.title.trim().length > 120 ? t.errors.invalid_input : undefined}
       />
       <GenreSelect value={value.genre} onChange={(genre) => onChange({ ...value, genre })} />
-      <details className="portfolio-description" open={value.description ? true : undefined}>
-        <summary>{t.portfolio.description}</summary>
-        <Area
-          label={t.portfolio.description}
-          value={value.description}
-          onChange={(description) => onChange({ ...value, description })}
-          error={value.description.trim().length > 2000 ? t.errors.invalid_input : undefined}
-        />
-      </details>
+      <Area
+        label={t.portfolio.description}
+        value={value.description}
+        onChange={(description) => onChange({ ...value, description })}
+        error={value.description.trim().length > 2000 ? t.errors.invalid_input : undefined}
+      />
     </>
   );
 }

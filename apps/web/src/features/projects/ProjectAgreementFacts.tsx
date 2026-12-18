@@ -1,3 +1,4 @@
+import './project-agreement.css';
 import { Icon } from '@astryxdesign/core/Icon';
 import type { BriefContent } from '@frameroom/shared';
 import type { SVGProps } from 'react';
@@ -26,69 +27,107 @@ export function ProjectAgreementFacts({
   start,
   end,
   people,
+  changes,
 }: {
   scope: NonNullable<BriefContent['requirements']>;
   start?: string;
   end?: string;
   people?: number;
+  changes?: Record<string, string>;
 }) {
   const t = useStrings();
   const genre = t.genreLabels[scope.genre];
   const details = [
-    { label: t.workspaceUi.genre, value: genre, icon: CameraIcon },
-    { label: t.workspaceUi.location, value: scope.location, icon: LocationIcon },
-    { label: t.booking.start, value: start, icon: 'calendar' as const },
-    { label: t.booking.end, value: end, icon: 'calendar' as const },
-    { label: t.workspaceUi.shootSize, value: people },
-  ].filter(({ value }) => value != null && value !== '');
+    { key: 'genre', label: t.workspaceUi.genre, value: genre, icon: CameraIcon },
+    { key: 'location', label: t.workspaceUi.location, value: scope.location, icon: LocationIcon },
+    { key: 'scheduledStart', label: t.booking.start, value: start, icon: 'calendar' as const },
+    { key: 'scheduledEnd', label: t.booking.end, value: end, icon: 'calendar' as const },
+    { key: 'people', label: t.workspaceUi.shootSize, value: people },
+  ].filter(({ value, key }) => (value != null && value !== '') || changes?.[key] !== undefined);
   const metrics = [
-    { label: t.workspaceUi.photos, value: scope.photoCount },
-    { label: t.workspaceUi.retouched, value: scope.retouchedCount },
-    { label: t.workspaceUi.revisions, value: scope.revisionLimit },
+    { key: 'photoCount', label: t.workspaceUi.photos, value: scope.photoCount },
+    { key: 'retouchedCount', label: t.workspaceUi.retouched, value: scope.retouchedCount },
+    { key: 'revisionLimit', label: t.workspaceUi.revisions, value: scope.revisionLimit },
   ].filter(({ value }) => value != null);
 
   return (
-    <>
-      <h4>{t.workspaceUi.shootDetails}</h4>
-      {details.length > 0 && (
-        <dl className="project-agreement-info">
-          {details.map(({ label, value, icon }) => (
-            <div key={label}>
-              <dt>
-                {icon && <Icon icon={icon} size="sm" />}
-                {label}
-              </dt>
-              <dd>{value}</dd>
-            </div>
-          ))}
-        </dl>
-      )}
-      {metrics.length > 0 && <h4>{t.workspaceUi.deliveryDetails}</h4>}
-      {metrics.length > 0 && (
-        <dl className="project-agreement-metrics">
-          {metrics.map(({ label, value }) => (
-            <div key={label}>
-              <dt>{label}</dt>
-              <dd>{value}</dd>
-            </div>
-          ))}
-        </dl>
-      )}
-      <h4>{t.workspaceUi.additionalNotes}</h4>
-      <dl className="project-agreement-crew">
-        <dt>{t.workspaceUi.crew}</dt>
-        <dd className="project-description">
-          {!scope.crew || /^(không có|none)$/i.test(scope.crew.trim())
-            ? t.workspaceUi.noCrew
-            : scope.crew}
-        </dd>
-        {scope.notes && (
-          <>
-            <dt>{t.workspaceUi.notes}</dt>
-            <dd className="project-description">{scope.notes}</dd>
-          </>
+    <div className="project-agreement-sections">
+      <section className="project-agreement-section">
+        <h4>{t.workspaceUi.shootDetails}</h4>
+        {details.length > 0 && (
+          <dl className="project-agreement-info">
+            {details.map(({ key, label, value, icon }) => (
+              <div key={label}>
+                <dt>
+                  {icon && <Icon icon={icon} size="sm" />}
+                  {label}
+                </dt>
+                <dd>
+                  {changes?.[key] !== undefined ? (
+                    <>
+                      <del>{changes[key] || '—'}</del> → <ins>{value ?? '—'}</ins>
+                    </>
+                  ) : (
+                    value
+                  )}
+                </dd>
+              </div>
+            ))}
+          </dl>
         )}
-      </dl>
-    </>
+      </section>
+      {metrics.length > 0 && (
+        <section className="project-agreement-section">
+          <h4>{t.workspaceUi.deliveryDetails}</h4>
+          <dl className="project-agreement-metrics">
+            {metrics.map(({ key, label, value }) => (
+              <div key={label}>
+                <dt>{label}</dt>
+                <dd>
+                  {changes?.[key] !== undefined ? (
+                    <>
+                      <del>{changes[key] || '—'}</del> → <ins>{value}</ins>
+                    </>
+                  ) : (
+                    value
+                  )}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      )}
+      <section className="project-agreement-section">
+        <h4>{t.workspaceUi.additionalNotes}</h4>
+        <dl className="project-agreement-crew">
+          <dt>{t.workspaceUi.crew}</dt>
+          <dd className="project-description">
+            {changes?.crew !== undefined ? (
+              <>
+                <del>{changes.crew || '—'}</del> → <ins>{scope.crew || '—'}</ins>
+              </>
+            ) : !scope.crew || /^(không có|none)$/i.test(scope.crew.trim()) ? (
+              t.workspaceUi.noCrew
+            ) : (
+              scope.crew
+            )}
+          </dd>
+          {(scope.notes || changes?.notes !== undefined) && (
+            <>
+              <dt>{t.workspaceUi.notes}</dt>
+              <dd className="project-description">
+                {changes?.notes !== undefined ? (
+                  <>
+                    <del>{changes.notes || '—'}</del> → <ins>{scope.notes || '—'}</ins>
+                  </>
+                ) : (
+                  scope.notes
+                )}
+              </dd>
+            </>
+          )}
+        </dl>
+      </section>
+    </div>
   );
 }

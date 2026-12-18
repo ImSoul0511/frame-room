@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { proofingStage, shootConfirmationWindowMs, type Booking } from '@frameroom/shared';
+import { proofingStage, type Booking } from '@frameroom/shared';
 import type { Workspace } from '../../lib/types';
 import { patch, post } from '../../lib/api';
 import { useApi, useTask } from '../../lib/hooks';
@@ -28,7 +28,6 @@ export function BookingControls({
   const t = useStrings();
   const b = w.booking;
   const beforeShoot = now < Date.parse(b.scheduledStart);
-  const scheduledEnd = Date.parse(b.scheduledEnd);
   const hasPreviews =
     Boolean(w.images?.length) ||
     w.driveSources?.some((source) => source.round === w.gallery?.round);
@@ -67,11 +66,7 @@ export function BookingControls({
     {
       to: 'in_progress',
       label: t.workspaceUi.confirmShootCompleted,
-      allowed:
-        b.status === 'confirmed' &&
-        w.isProvider &&
-        now >= scheduledEnd &&
-        now < scheduledEnd + shootConfirmationWindowMs,
+      allowed: b.status === 'confirmed' && w.isProvider,
     },
     {
       to: 'proofing',
@@ -126,34 +121,39 @@ export function BookingControls({
               (!photoDeliveryOnly || isPhotoAction(c.to)) &&
               (!hidePhotoActions || !isPhotoAction(c.to)),
           )
-          .map((c) => (
-            <Action
-              key={c.to}
-              secondary={c.to === 'rejected' || c.to === 'cancelled'}
-              pending={change.isPending}
-              disabled={
-                (c.to === 'proofing' && (uploadsPending || !hasPreviews)) ||
-                (c.to === 'delivered' && uploadsPending)
-              }
-              onClick={() => {
-                if (c.to === 'rejected' || c.to === 'cancelled') setDecision(c.to);
-                else change.mutate(c.to);
-              }}
-            >
-              {c.label}
-            </Action>
-          ))}
+          .map((c) =>
+            c.to === 'proofing' && b.studioId && w.canManage ? (
+              <AssignmentForm
+                key={c.to}
+                workspace={w}
+                mode="attendance"
+                actionLabel={c.label}
+                actionDisabled={uploadsPending || !hasPreviews || change.isPending}
+                onRecorded={() => change.mutateAsync('proofing')}
+              />
+            ) : (
+              <Action
+                key={c.to}
+                secondary={c.to === 'rejected' || c.to === 'cancelled'}
+                pending={change.isPending}
+                disabled={
+                  (c.to === 'proofing' && (uploadsPending || !hasPreviews)) ||
+                  (c.to === 'delivered' && uploadsPending)
+                }
+                onClick={() => {
+                  if (c.to === 'rejected' || c.to === 'cancelled') setDecision(c.to);
+                  else change.mutate(c.to);
+                }}
+              >
+                {c.label}
+              </Action>
+            ),
+          )}
         {!photoDeliveryOnly &&
         b.studioId &&
         w.canManage &&
         ['confirmed', 'in_progress'].includes(b.status) ? (
           <AssignmentForm workspace={w} mode="reassign" />
-        ) : null}
-        {!photoDeliveryOnly &&
-        b.studioId &&
-        w.canManage &&
-        ['in_progress', 'proofing'].includes(b.status) ? (
-          <AssignmentForm workspace={w} mode="attendance" />
         ) : null}
         {!photoDeliveryOnly &&
         beforeShoot &&
@@ -184,9 +184,15 @@ export function BookingControls({
 function AssignmentForm({
   workspace: { booking: b, briefs, resources: reserved },
   mode,
+  actionLabel,
+  actionDisabled,
+  onRecorded,
 }: {
   workspace: Workspace;
   mode: 'confirm' | 'reassign' | 'attendance';
+  actionLabel?: string;
+  actionDisabled?: boolean;
+  onRecorded?: () => Promise<unknown>;
 }) {
   const t = useStrings();
   const [selected, setSelected] = useState<string[] | null>(null);
@@ -219,8 +225,10 @@ function AssignmentForm({
       const team = { photographerIds: ids, version };
       if (mode === 'confirm')
         await post(`${path}/accept`, { ...team, resourceIds, briefId: briefs[0].id });
-      else if (attendance) await post(`${path}/attendance`, { photographerIds: ids });
-      else await post(`${path}/team`, { ...team, resourceIds, reason });
+      else if (attendance) {
+        await post(`${path}/attendance`, { photographerIds: ids });
+        await onRecorded?.();
+      } else await post(`${path}/team`, { ...team, resourceIds, reason });
       await queryClient.invalidateQueries({
         predicate: ({ queryKey }) =>
           matchesWorkspace(queryKey[2], b.id) ||
@@ -246,7 +254,8 @@ function AssignmentForm({
   return (
     <>
       <Action
-        secondary={mode !== 'confirm'}
+        secondary={mode !== 'confirm' && !onRecorded}
+        disabled={actionDisabled}
         onClick={() => {
           setSelected(null);
           setVersion(b.version);
@@ -256,7 +265,7 @@ function AssignmentForm({
           setOpen(true);
         }}
       >
-        {label}
+        {actionLabel ?? label}
       </Action>
       {open ? (
         <Modal

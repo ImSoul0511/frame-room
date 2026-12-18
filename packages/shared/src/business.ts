@@ -301,7 +301,7 @@ export const galleryImageInputSchema = portfolioImageInputSchema.merge(photoTarg
 export const projectInputSchema = z.object({
   studioId: idSchema.optional(),
   title: shortText,
-  idea: z.string().trim().min(1).max(4000),
+  idea: z.string().trim().max(4000).default(''),
 });
 export const briefContentSchema = z.object({
   title: shortText,
@@ -337,7 +337,7 @@ export const briefContentSchema = z.object({
 export const projectPatchSchema = z.object({
   selectedArtifactIds: z.array(idSchema).max(12).optional(),
   title: shortText.optional(),
-  idea: z.string().trim().min(1).max(4000).optional(),
+  idea: z.string().trim().max(4000).optional(),
   brief: briefContentSchema.optional(),
   referencePaths: z.array(z.string().max(500)).max(12).optional(),
 });
@@ -403,15 +403,19 @@ export const projectSchema = projectInputSchema.extend({
   updatedAt: z.string(),
 });
 export const projectMemberSchema = z.object({
+  providerId: idSchema.nullish(),
+  providerType: z.enum(['photographer', 'studio']).nullish(),
+  available: z.boolean().optional(),
   userId: idSchema,
   userName: z.string(),
   displayName: z.string(),
-  role: z.enum(['owner', 'manager', 'member', 'pending']),
+  role: z.enum(['owner', 'manager', 'member', 'pending', 'booked']),
 });
 export const projectInvitationSchema = z.object({
   id: idSchema,
   title: z.string(),
   inviter: z.string(),
+  studioName: z.string().nullish(),
   locked: z.boolean().optional(),
 });
 export type ProjectInvitation = z.infer<typeof projectInvitationSchema>;
@@ -423,6 +427,7 @@ export const projectMemberSearchInputSchema = z.object({
 });
 export const projectMemberInputSchema = z
   .object({
+    studioId: idSchema.optional(),
     userId: idSchema.optional(),
     userName: profileInputSchema.shape.userName.optional(),
     email: lookupEmailSchema.optional(),
@@ -451,7 +456,7 @@ export const initialBookingInputSchema = bookingRequestFields
   .extend({
     projectId: idSchema.optional(),
     brief: briefContentSchema.extend({
-      concept: z.string().trim().min(1).max(4000),
+      concept: z.string().trim().max(4000),
       requirements: briefContentSchema.shape.requirements.unwrap(),
     }),
   })
@@ -608,8 +613,6 @@ export function driveFolderId(url: string) {
   return new URL(url).pathname.match(/\/(?:folders|d)\/([\w-]+)/)?.[1] ?? '';
 }
 
-export const shootConfirmationWindowMs = 24 * 60 * 60 * 1000;
-
 export function isValidSelectionCount(
   count: number,
   { mode, quota }: { mode?: 'select' | 'print' | 'album'; quota: number },
@@ -622,6 +625,7 @@ export function isValidSelectionCount(
 }
 
 export const selectionInputSchema = z.object({
+  skipRetouch: z.boolean().optional(),
   round: z.number().int().positive().optional(),
   approve: z.boolean().optional(),
   imageIds: z.array(idSchema).max(10000),

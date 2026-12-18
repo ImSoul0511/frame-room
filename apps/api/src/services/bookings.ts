@@ -19,9 +19,9 @@ import {
   type Service,
 } from '@frameroom/shared';
 import type { Transaction } from '../repositories/database.js';
-import { booking, manageProvider, project } from './access.js';
+import { booking, manageProvider, project, providerSide } from './access.js';
 import { requireCondition } from '../lib/errors.js';
-import { isRetouch, proofingTerms } from './collaboration.js';
+import { isRetouch, proofingTerms, skippedRetouchSql } from './collaboration.js';
 import { bookingEvent } from './booking-event.js';
 import { portfolioSamples } from './portfolio-samples.js';
 import { postBookingInvitation } from './conversations.js';
@@ -72,6 +72,13 @@ export async function createBooking(
           `select s.* from services s where id=$1 and is_active and deleted_at is null and private.provider_visible(photographer_id,studio_id) for share`,
           [input.serviceId],
         );
+  if (s.photographerId) {
+    const confirmed = await tx.optional(
+      "select id from bookings where project_id=$1 and status='confirmed' and photographer_id is distinct from $2 limit 1",
+      [p.id, s.photographerId],
+    );
+    requireCondition(!confirmed, 409, 'roster_ineligible');
+  }
   const own = await tx.one<{ own: boolean }>('select private.owns_provider($1,$2) as own', [
     s.photographerId,
     s.studioId,
@@ -110,6 +117,13 @@ export async function createBooking(
     422,
     'invalid_input',
   );
+  if (s.photographerId) {
+    const conflict = await tx.optional(
+      "select id from schedule_entries where photographer_id=$1 and during && tstzrange($2,$3,'[)') limit 1",
+      [s.photographerId, new Date(start).toISOString(), new Date(end).toISOString()],
+    );
+    requireCondition(!conflict, 409, 'slot_overlap');
+  }
   const result = await tx.one<Booking & { serviceSnapshot?: BookingScope }>(
     `insert into bookings(client_id,project_id,service_id,owner_type,photographer_id,studio_id,assigned_photographer_id,scheduled_start,scheduled_end,total_price,service_name,service_snapshot,note,quote_id,quantity)
     values($1,$2,$3,$4,$5,$6,$5,$7,$8,$9,$10,$11,$12,$13,$14) returning *`,
@@ -220,6 +234,28 @@ export async function transition(
   id: string,
   input: z.infer<typeof transitionInputSchema>,
 ) {
+  if (input.to === 'proofing' || input.to === 'delivered') {
+    const current = await booking(tx, id, true);
+    if (current.studioId) {
+      await providerSide(tx, id);
+      await tx.execute(
+        `insert into booking_attendance(booking_id,photographer_id)
+         select $1,t.photographer_id from booking_team t
+         where t.booking_id=$1 and not exists
+           (select 1 from booking_attendance a where a.booking_id=$1)
+         on conflict do nothing`,
+        [id],
+      );
+      if (current.assignedPhotographerId)
+        await tx.execute(
+          `insert into booking_attendance(booking_id,photographer_id)
+           select $1,$2 where not exists
+             (select 1 from booking_attendance where booking_id=$1)
+           on conflict do nothing`,
+          [id, current.assignedPhotographerId],
+        );
+    }
+  }
   return tx.one<Booking>('select * from public.frameroom_transition($1,$2,$3,$4,$5,$6,$7,$8)', [
     id,
     input.to,
@@ -713,9 +749,16 @@ const completionColumns =
 
 export async function listCompletions(tx: Transaction, page: number) {
   const rows = await tx.rows<BookingCompletion>(
-    `select ${completionColumns} from bookings where status='delivered'
+    `select ${completionColumns},
+     case when private.is_admin() then (
+       select jsonb_agg(jsonb_build_object('id',e.id,'event',e.event,'occurredAt',e.occurred_at,'reason',e.reason)
+         order by e.occurred_at desc,e.id desc)
+       from private.booking_completion_events e
+       where e.booking_id=bookings.id and e.event in ('held','resumed')
+     ) end as interventions
+     from bookings where status='delivered'
      and (completion_due_at is not null or completion_hold_at is not null)
-     order by id desc limit 51 offset $1`,
+     order by (completion_hold_at is not null) desc, id desc limit 51 offset $1`,
     [(page - 1) * 50],
   );
   return { items: rows.slice(0, 50), hasNext: rows.length > 50 };
@@ -962,7 +1005,13 @@ export async function approveBrief(
   );
   return updated;
 }
-export async function workspace(tx: Transaction, id: string, userId: string, briefOnly = false) {
+export async function workspace(
+  tx: Transaction,
+  id: string,
+  userId: string,
+  briefOnly = false,
+  studioScope?: string,
+) {
   const b = await booking(tx, id);
   const p = await tx.one<CreativeProject>(
     'select *, $2::uuid as booking_id from creative_projects where id=$1',
@@ -992,10 +1041,11 @@ export async function workspace(tx: Transaction, id: string, userId: string, bri
     status: string;
     round: number;
     revisionRequestedAt: string | null;
-  }>("select * from galleries where booking_id=$1 and (status<>'draft' or round>1 or $2)", [
-    id,
-    isProvider.value,
-  ]);
+    skippedRetouch: boolean;
+  }>(
+    `select g.*, ($3::boolean and ${skippedRetouchSql}) as skipped_retouch from galleries g where booking_id=$1 and (status<>'draft' or round>1 or $2)`,
+    [id, isProvider.value, isRetouch(b)],
+  );
   const hiddenRound = gallery?.status === 'draft' && !isProvider.value ? gallery.round : null;
   return {
     booking: b,
@@ -1016,8 +1066,14 @@ export async function workspace(tx: Transaction, id: string, userId: string, bri
     canManage: canManage.value,
     isClient: b.clientId === userId,
     briefs: await tx.rows(
-      'select * from brief_versions where booking_id=$1 order by version desc',
-      [id],
+      `select v.*, (select p.display_name from profiles p where p.id=v.created_by) as author_name, case when $2::boolean then (
+         select e.details->>'reason' from private.booking_events e
+         where e.booking_id=v.booking_id and e.event='brief_revision_requested'
+           and e.details->>'briefId'=v.id::text
+         order by e.created_at desc,e.id desc limit 1
+       ) end as revision_reason
+       from brief_versions v where v.booking_id=$1 order by v.version desc`,
+      [id, b.clientId === userId || canManage.value],
     ),
     cancellation:
       b.status === 'confirmed' && Date.parse(b.scheduledStart) > Date.now()
@@ -1089,16 +1145,9 @@ export async function workspace(tx: Transaction, id: string, userId: string, bri
             `select i.*, case when j.status='ready' or i.similarity_group_key like 'manual:%' then i.similarity_group_key end as similarity_group_key
            from gallery_images i
            left join private.gallery_group_jobs j on j.gallery_id=i.gallery_id and j.proof_round=i.proof_round
-           where i.gallery_id=$1 and i.proof_round is distinct from $3::int and ($2::boolean=false or i.proof_round>1 or exists (
-             select 1 from gallery_selections s where s.gallery_id=i.gallery_id and s.round=1 and s.image_id=i.id
-           )) order by i.proof_round desc,i.created_at,i.id`,
-            [
-              gallery.id,
-              isRetouch(b) &&
-                (gallery.round > 1 ||
-                  ['selection_submitted', 'finalized'].includes(gallery.status)),
-              hiddenRound,
-            ],
+           where i.gallery_id=$1 and i.proof_round is distinct from $2::int
+           order by i.proof_round desc,i.created_at,i.id`,
+            [gallery.id, hiddenRound],
           )
         : [],
     selections:
@@ -1110,7 +1159,7 @@ export async function workspace(tx: Transaction, id: string, userId: string, bri
         : [],
     portfolioSamples:
       !briefOnly && b.status === 'completed'
-        ? await portfolioSamples(tx, b, userId, isProvider.value)
+        ? await portfolioSamples(tx, b, userId, isProvider.value, studioScope)
         : null,
     deliveries:
       !briefOnly && (isProvider.value || ['delivered', 'completed'].includes(b.status))

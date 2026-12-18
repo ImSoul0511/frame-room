@@ -211,13 +211,26 @@ test('studio reassignment keeps reservations and blocks a conflicting retry', as
           isAvailable: writes.length === 0,
         },
         { id: memberId, displayName: 'Linh', isAssigned: false, isAvailable: true },
+        {
+          id: 'busy',
+          displayName: 'Đã có lịch',
+          isAssigned: false,
+          isAvailable: false,
+          conflicts: [{ start: '2030-06-01T08:00:00Z', end: '2030-06-01T09:00:00Z' }],
+        },
       ];
     if (path.endsWith('/team') && request.method() === 'POST') {
       writes.push(request.postDataJSON());
       if (writes.length === 1)
         return route.fulfill({
           status: 409,
-          json: { error: { code: 'CONFLICT', details: [{ reason: 'slot_overlap' }] } },
+          json: {
+            error: {
+              code: 'CONFLICT',
+              message: 'Schedule conflict',
+              details: [{ reason: 'slot_overlap' }],
+            },
+          },
         });
       data = { id: bookingId, status: 'confirmed', version: 4 };
     }
@@ -228,11 +241,13 @@ test('studio reassignment keeps reservations and blocks a conflicting retry', as
   await page.getByRole('button', { name: label }).click();
   const modal = page.getByRole('dialog');
   const submit = modal.getByRole('button', { name: label });
+  await expect(modal.getByLabel(/Đã có lịch/)).toBeDisabled();
   await expect(modal.getByLabel(/Room A/)).toBeChecked();
   await modal.getByLabel(/Camera B/).check();
   await modal.locator('textarea').fill('Bổ sung thiết bị');
   await submit.click();
   await expect.poll(() => writes.length).toBe(1);
+  await expect(modal.getByRole('alert')).toContainText('Có lịch trùng');
   await expect(modal.locator('.booking-assignment small').first()).toBeVisible();
   await expect(submit).toBeDisabled();
   await modal.getByLabel(/An/).uncheck();

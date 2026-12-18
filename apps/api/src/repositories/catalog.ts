@@ -1354,6 +1354,41 @@ export async function findPortfolioImageOwnership(
   );
 }
 
+export async function setPortfolioCover(tx: Transaction, portfolioId: string, imageId: string) {
+  await tx.execute('select id from portfolios where id=$1 for update', [portfolioId]);
+  await tx.execute(
+    `with ordered as (
+       select id, row_number() over (order by (id=$2::uuid) desc, sort_order, created_at, id) - 1 as position
+       from portfolio_images where portfolio_id=$1 and not is_hidden
+     ) update portfolio_images pi set sort_order=ordered.position from ordered where pi.id=ordered.id`,
+    [portfolioId, imageId],
+  );
+}
+
+export async function movePortfolioImage(
+  tx: Transaction,
+  portfolioId: string,
+  imageId: string,
+  direction: 'earlier' | 'later',
+) {
+  await tx.execute('select id from portfolios where id=$1 for update', [portfolioId]);
+  const images = await tx.rows<{ id: string }>(
+    `select id from portfolio_images where portfolio_id=$1 and not is_hidden
+     order by sort_order, created_at, id`,
+    [portfolioId],
+  );
+  const index = images.findIndex((image) => image.id === imageId);
+  const other = index + (direction === 'earlier' ? -1 : 1);
+  if (index < 0 || other < 0 || other >= images.length) return;
+  [images[index], images[other]] = [images[other], images[index]];
+  await tx.execute(
+    `update portfolio_images pi set sort_order=(ordered.position - 1)::integer
+     from unnest($2::uuid[]) with ordinality as ordered(id,position)
+     where pi.portfolio_id=$1 and pi.id=ordered.id and not pi.is_hidden`,
+    [portfolioId, images.map((image) => image.id)],
+  );
+}
+
 export async function editPortfolioImageDetails(
   tx: Transaction,
   imageId: string,

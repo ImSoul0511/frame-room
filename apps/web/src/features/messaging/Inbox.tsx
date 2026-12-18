@@ -8,6 +8,7 @@ import { UserAvatar } from '../../components/UserAvatar';
 import { useAuth } from '../../lib/auth';
 import { useApi } from '../../lib/hooks';
 import { useStrings } from '../../lib/i18n';
+import { dateTime } from '../../lib/api';
 import { useMessageReadState } from './readState';
 import {
   conversationKind,
@@ -18,7 +19,6 @@ import {
   type useInbox,
 } from './inbox-data';
 import { AssistantAvatar, AssistantThread } from '../assistant/AssistantThread';
-import { useAssistantHistory } from '../assistant/assistant-history';
 import './messaging.css';
 
 const Thread = lazy(() =>
@@ -54,8 +54,8 @@ export function Inbox({
   const tab = requestedTab === 'studio' && !showStudioTab ? 'personal' : requestedTab;
   const work = tab === 'work';
   const [studioFilter, setStudioFilter] = useState('');
+  const [search, setSearch] = useState('');
   const [assistantOpen, setAssistantOpen] = useState(false);
-  const { messages: assistantMessages } = useAssistantHistory();
   const showingAssistant = tab === 'personal' && assistantOpen && !active;
   const studios = useApi<Studio[]>(
     '/v1/me/studios',
@@ -71,17 +71,25 @@ export function Inbox({
   const entries = (tab === 'studio' && studioFilter ? (scoped.data ?? []) : list.data).filter(
     (item) =>
       conversationTab(item) === tab &&
-      (tab !== 'studio' || !studioFilter || item.studioId === studioFilter),
+      (tab !== 'studio' || !studioFilter || item.studioId === studioFilter) &&
+      (!search.trim() ||
+        [item.title, item.projectTitle, item.providerName, item.clientName, item.studioName].some(
+          (value) => value?.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()),
+        )),
   );
   const rows: { conversation: Conversation | null; messageAt: number }[] = entries.map((item) => ({
     conversation: item,
     messageAt: Date.parse(item.latestMessageAt ?? '') || 0,
   }));
-  if (tab === 'personal') {
-    const latest = assistantMessages.filter((message) => message.role !== 'error').at(-1);
-    rows.push({ conversation: null, messageAt: latest?.sentAt ?? 0 });
-  }
   rows.sort((a, b) => b.messageAt - a.messageAt);
+  if (tab === 'personal') rows.unshift({ conversation: null, messageAt: 0 });
+  const unreadTabs = new Set(
+    list.data
+      .filter(
+        (item) => item.latestIncomingMessageId && seen[item.id] !== item.latestIncomingMessageId,
+      )
+      .map(conversationTab),
+  );
   const tabs = {
     personal: t.messaging.personal,
     studio: t.messaging.studioInbox,
@@ -98,15 +106,20 @@ export function Inbox({
     undefined,
     30_000,
   );
-  const projectsWithRooms = new Set(entries.map((item) => item.projectId));
+  const projectsWithRooms = new Set(list.data.map((item) => item.projectId));
   const workspaceLinks = work
-    ? (projects.data ?? []).filter((project) => !projectsWithRooms.has(project.id))
+    ? (projects.data ?? []).filter(
+        (project) =>
+          !projectsWithRooms.has(project.id) &&
+          project.title.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()),
+      )
     : [];
   const conversations = tab === 'studio' && studioFilter ? scoped : list;
   const isPending = conversations.isPending || (work && projects.isPending);
   const hasError = Boolean(conversations.error || (work && projects.error));
   const defaultTeamId =
     work &&
+    !search.trim() &&
     !selection.id &&
     !selection.showWorkList &&
     !isPending &&
@@ -146,8 +159,24 @@ export function Inbox({
                 }}
               >
                 {tabs[option]}
+                {unreadTabs.has(option) && (
+                  <span
+                    className="message-unread-dot"
+                    role="img"
+                    aria-label={t.messaging.unreadMessages}
+                  />
+                )}
               </button>
             ))}
+        </div>
+        <div className="inbox-search">
+          <input
+            type="search"
+            aria-label={t.explore.search}
+            placeholder={t.explore.search}
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+          />
         </div>
         {tab === 'studio' && (managed.length > 1 || studioFilter) && (
           <div className="inbox-studio-filter">
@@ -239,15 +268,22 @@ export function Inbox({
                   }
                   className="messenger-avatar"
                 />
-                <span className="messenger-conversation-name">
-                  {entry.projectTitle ?? peer}
-                  {entry.kind === 'project_group' && (
-                    <small>
-                      {t.workspaceUi.projectGroup} · {entry.studioName ?? t.messaging.personal}
-                    </small>
-                  )}
-                  {(entry.projectTitle || entry.canReplyAsStudio) && (
-                    <small>{entry.studioId ? entry.providerName : peer}</small>
+                <span className="messenger-conversation-copy">
+                  <span className="messenger-conversation-name">
+                    {entry.projectTitle ?? peer}
+                    {entry.kind === 'project_group' && (
+                      <small>
+                        {t.workspaceUi.projectGroup} · {entry.studioName ?? t.messaging.personal}
+                      </small>
+                    )}
+                    {(entry.projectTitle || entry.canReplyAsStudio) && (
+                      <small>{entry.studioId ? entry.providerName : peer}</small>
+                    )}
+                  </span>
+                  {entry.latestMessageAt && (
+                    <time className="messenger-conversation-time" dateTime={entry.latestMessageAt}>
+                      {dateTime(entry.latestMessageAt)}
+                    </time>
                   )}
                 </span>
                 {entry.latestIncomingMessageId &&

@@ -136,7 +136,7 @@ for (const role of ['admin_viewer', 'system_admin']) {
     await expect
       .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
       .toBe(true);
-    await page.getByRole('link', { name: 'Hoàn tất lịch chụp' }).click();
+    await page.getByRole('link', { name: 'Tranh chấp lịch chụp' }).click();
     await expect(page.getByRole('heading', { name: 'Ảnh chân dung' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Tạm giữ do tranh chấp' })).toHaveCount(
       viewer ? 0 : 1,
@@ -358,6 +358,7 @@ test('admin booking completion list places and releases versioned holds', async 
     completionDueAt: createdAt,
     completionHoldAt: null as string | null,
     completionRemainingMs: null as number | null,
+    interventions: [] as { id: string; event: string; reason: string; occurredAt: string }[],
   };
   const mutations: unknown[] = [];
   await page.route('**/v1/admin/booking-completions?page=1', (route) =>
@@ -372,10 +373,19 @@ test('admin booking completion list places and releases versioned holds', async 
       version: booking.version + 1,
       completionHoldAt: body.hold ? createdAt : null,
       completionRemainingMs: body.hold ? 3600000 : null,
+      interventions: [
+        {
+          id: String(booking.version),
+          event: body.hold ? 'held' : 'resumed',
+          reason: body.reason,
+          occurredAt: createdAt,
+        },
+        ...booking.interventions,
+      ],
     };
     return route.fulfill({ json: { data: booking } });
   });
-  await page.getByRole('link', { name: 'Hoàn tất lịch chụp' }).click();
+  await page.getByRole('link', { name: 'Tranh chấp lịch chụp' }).click();
   const row = page.locator('.admin-booking-record');
   const detail = page.getByRole('dialog');
   for (const [index, action] of ['Tạm giữ do tranh chấp', 'Gỡ tạm giữ'].entries()) {
@@ -388,6 +398,11 @@ test('admin booking completion list places and releases versioned holds', async 
       'data-hold',
       String(index === 0),
     );
+    if (index === 0) {
+      await row.locator('summary').click();
+      await expect(row.locator('.admin-history')).toContainText('Checked booking evidence');
+      await page.screenshot({ path: '.artifacts/recovery-disputes.png', fullPage: true });
+    }
   }
   expect(mutations).toEqual([
     { hold: true, version: 2, reason: 'Checked booking evidence' },

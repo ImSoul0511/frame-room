@@ -1,0 +1,52 @@
+.date-field-control {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.date-field-control > input[type='text'] {
+  width: 100%;
+  min-width: 0;
+  padding-inline-end: 3rem;
+  font-variant-numeric: tabular-nums;
+}
+.date-field-picker-button {
+  position: absolute;
+  inset-inline-end: 0.5rem;
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  padding: 0;
+  border: 0;
+  border-radius: 0.5rem;
+  background: transparent;
+  color: var(--fr-ink);
+  cursor: pointer;
+}
+.date-field-picker-button:hover {
+  background: var(--fr-soft);
+}
+.date-field-picker-button:focus-visible {
+  outline: 2px solid var(--fr-accent);
+  outline-offset: 2px;
+}
+.date-field-control > .date-field-native {
+  position: absolute;
+  inset-inline-end: 0;
+  bottom: 0;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.date-field-control > input[type='text']:disabled {
+  cursor: default;
+  opacity: 1;
+  color: var(--fr-muted);
+  -webkit-text-fill-color: var(--fr-muted);
+  background: var(--fr-soft);
+}

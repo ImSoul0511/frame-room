@@ -45,8 +45,13 @@ function ProjectMessageRedirect({ projectId }: { projectId: string }) {
     <Navigate
       replace
       to={inboxUrl({
-        id: thread.data.find((item) => !booking || item.bookingId === booking)?.id,
+        id: booking
+          ? thread.data.find((item) => item.bookingId === booking)?.id
+          : thread.data.length === 1
+            ? thread.data[0].id
+            : undefined,
         kind: 'project',
+        showWorkList: true,
       })}
     />
   );

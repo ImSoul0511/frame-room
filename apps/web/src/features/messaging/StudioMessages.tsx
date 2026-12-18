@@ -6,6 +6,8 @@ import { useStrings } from '../../lib/i18n';
 import type { Studio } from '../../lib/types';
 import { ConversationThread } from './ConversationThread';
 import { useInboxConversations } from './inbox-data';
+import { conversationTab } from './inbox-data';
+import { needsProjectRoomChoice } from './project-room-choice';
 import './messaging.css';
 
 export function StudioMessages({ studio }: { studio: Studio }) {
@@ -25,11 +27,12 @@ export function StudioMessages({ studio }: { studio: Studio }) {
   );
   const directPath = `/v1/conversations?scope=direct&studio=${studio.id}`;
   const clients = useInboxConversations(directPath, manager);
+  const personal = useInboxConversations('/v1/conversations?scope=direct');
   const lookupClient = Boolean(
     manager &&
     !project &&
     conversation &&
-    [clients, team, rooms].every(
+    [clients, team, rooms, personal].every(
       (query) => query.isSuccess && !query.data.some((item) => item.id === conversation),
     ),
   );
@@ -37,7 +40,7 @@ export function StudioMessages({ studio }: { studio: Studio }) {
     `${directPath}&id=${encodeURIComponent(conversation ?? '')}`,
     lookupClient,
   );
-  const queries = manager ? [team, rooms, clients] : [team, rooms];
+  const queries = manager ? [team, rooms, clients, personal] : [team, rooms, personal];
   if (project) queries.push(selectedRoom);
   if (lookupClient) queries.push(selectedClient);
   const entries = [
@@ -56,31 +59,71 @@ export function StudioMessages({ studio }: { studio: Studio }) {
     (item) =>
       (item.studioId ?? item.projectStudioId) === studio.id && item.clientId !== session?.user.id,
   );
-  const active = entries.find((item) =>
+  const personalEntries = personal.isSuccess
+    ? personal.data.filter((item) => conversationTab(item) === 'personal')
+    : [];
+  const allEntries = [...entries, ...personalEntries];
+  const singleRoom =
+    entries.filter((item) => item.bookingId && item.projectId === project).length === 1;
+  const chooseProjectRoom = needsProjectRoomChoice(entries, project, booking);
+  const active = allEntries.find((item) =>
     project
-      ? item.bookingId && item.projectId === project && (!booking || booking === item.bookingId)
+      ? item.bookingId &&
+        item.projectId === project &&
+        (booking ? booking === item.bookingId : singleRoom)
       : item.id === conversation,
   );
+  const requestedTab = params.get('inboxTab');
+  const tab = active
+    ? conversationTab(active)
+    : requestedTab === 'personal' || requestedTab === 'studio' || requestedTab === 'work'
+      ? requestedTab
+      : 'work';
+  const filtered = allEntries.filter((item) => conversationTab(item) === tab);
   return (
     <div className={`messenger-layout ${active ? 'has-active-conversation' : ''}`}>
       <aside className="messenger-sidebar">
         <header className="messenger-sidebar-header">
           <h2>{t.workspaceUi.messages}</h2>
         </header>
+        <div className="inbox-filters" role="group" aria-label={t.messaging.conversations}>
+          {(['personal', 'studio', 'work'] as const)
+            .filter((option) => option !== 'studio' || manager)
+            .map((option) => (
+              <button
+                key={option}
+                type="button"
+                aria-pressed={tab === option}
+                onClick={() => setParams({ tab: 'messages', inboxTab: option })}
+              >
+                {option === 'personal'
+                  ? t.messaging.personal
+                  : option === 'studio'
+                    ? t.messaging.studioInbox
+                    : t.messaging.workGroups}
+              </button>
+            ))}
+        </div>
         {queries.map((query, index) => query.error && <QueryState key={index} query={query} />)}
         {!active && (project || conversation) && queries.every((query) => query.isSuccess) ? (
-          <p className="inbox-list-empty" role="alert">
-            {t.errors.not_found}
+          <p className="inbox-list-empty" role={chooseProjectRoom ? 'status' : 'alert'}>
+            {chooseProjectRoom ? t.messaging.selectConversation : t.errors.not_found}
           </p>
         ) : (
-          !entries.length &&
+          !filtered.length &&
           queries.every((query) => query.isSuccess) && (
-            <p className="inbox-list-empty">{t.messaging.noStudioConversations}</p>
+            <p className="inbox-list-empty">
+              {tab === 'personal'
+                ? t.messaging.noDirect
+                : tab === 'work'
+                  ? t.messaging.noWorkGroups
+                  : t.messaging.noStudioConversations}
+            </p>
           )
         )}
         {queries.some((query) => query.isPending) && <p role="status">{t.pending}</p>}
         <nav className="messenger-conversations" aria-label={t.messaging.conversations}>
-          {entries.map((item) => {
+          {filtered.map((item) => {
             const name = item.title || item.projectTitle || item.clientName || item.providerName;
             return (
               <button
@@ -127,7 +170,7 @@ export function StudioMessages({ studio }: { studio: Studio }) {
           userId={session.user.id}
           currentUserName={profile?.displayName ?? t.messaging.you}
           currentUserAvatarPath={profile?.avatarPath}
-          onBack={() => setParams({ tab: 'messages' })}
+          onBack={() => setParams({ tab: 'messages', inboxTab: tab })}
         />
       ) : (
         <div className="messenger-empty-selection">{t.messaging.conversations}</div>

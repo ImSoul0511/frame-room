@@ -25,6 +25,7 @@ import { isOptimisticId } from '../../lib/optimistic-cache';
 import { ConversationActions } from './ConversationActions';
 import { ConversationHistory } from './ConversationHistory';
 import { MessageComposer } from './MessageComposer';
+import { ServiceAttachment } from './ServiceAttachment';
 import { markInboxItemSeen, useMessageReadState } from './readState';
 import { mergeMessage } from './message-history';
 import { refreshInbox } from './inbox-data';
@@ -104,6 +105,8 @@ export function ConversationThread({
     () => client.getQueryData<typeof initialDraft>(draftKey) ?? initialDraft,
   );
   const { text, storagePath: attachment, submissionId, image } = draft;
+  const serviceLink = text.match(/\n(\/services\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i);
+  const visibleText = serviceLink ? text.slice(0, serviceLink.index) : text;
   const [saveFailed, setSaveFailed] = useState(false);
   useEffect(() => {
     const ok = writeTabDraft(
@@ -217,9 +220,25 @@ export function ConversationThread({
     }
     send.mutate(input);
   };
+  const uploadController = useRef<AbortController | null>(null);
+  useEffect(() => () => uploadController.current?.abort(), []);
   const file = useTask(async (image: File) => {
-    const result = await upload(image, isRoom ? 'room-files' : 'conversation-files', id);
-    updateDraft({ storagePath: result.storagePath, image });
+    const controller = new AbortController();
+    uploadController.current = controller;
+    try {
+      const result = await upload(
+        image,
+        isRoom ? 'room-files' : 'conversation-files',
+        id,
+        undefined,
+        { signal: controller.signal },
+      );
+      if (!controller.signal.aborted) updateDraft({ storagePath: result.storagePath, image });
+    } catch (error) {
+      if (!controller.signal.aborted) throw error;
+    } finally {
+      if (uploadController.current === controller) uploadController.current = null;
+    }
   });
   const isClient = conversation.clientId === userId;
   const latestQuote = quotes.data?.[0];
@@ -368,7 +387,11 @@ export function ConversationThread({
               ? t.messaging.replyingAsStudio.replace('{studio}', () => conversation.providerName)
               : undefined
           }
-          text={text}
+          text={visibleText}
+          packagePreview={
+            serviceLink ? <ServiceAttachment path={serviceLink[1]} draft /> : undefined
+          }
+          onRemovePackage={serviceLink ? () => updateDraft({ text: visibleText }) : undefined}
           attachment={attachment}
           image={file.isPending || file.isError ? file.variables : image}
           isSending={Boolean(outgoing?.sending)}
@@ -402,8 +425,11 @@ export function ConversationThread({
               </button>
             )
           }
-          onTextChange={(value) => updateDraft({ text: value })}
+          onTextChange={(value) =>
+            updateDraft({ text: value + (serviceLink ? `\n${serviceLink[1]}` : '') })
+          }
           onRemoveAttachment={() => {
+            uploadController.current?.abort();
             file.reset();
             updateDraft({ storagePath: null, image: undefined });
           }}

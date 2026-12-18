@@ -13,7 +13,7 @@ import { matchesWorkspace } from './use-booking-workspace';
 export { SampleBookingPicker };
 
 type Decision =
-  | { action: 'approve' | 'decline'; photographerId: string }
+  | { action: 'approve' | 'decline'; photographerId: string; studioId?: string }
   | { action: 'copy'; portfolioId?: string };
 
 export function PortfolioSamples({ workspace: w }: { workspace: Workspace }) {
@@ -24,7 +24,8 @@ export function PortfolioSamples({ workspace: w }: { workspace: Workspace }) {
   const [portfolioId, setPortfolioId] = useState('');
   const samples = w.portfolioSamples;
   const eligible = Boolean(samples?.photographerId && w.isProvider);
-  const canCopy = eligible && samples?.requests.some((r) => r.status === 'approved');
+  const canCopy =
+    eligible && samples?.requests.some((r) => r.status === 'approved' || r.status === 'copied');
   const albums = useApi<Portfolio[]>('/v1/me/portfolios', Boolean(canCopy));
   const path = '/v1/bookings/' + w.booking.id;
   const task = useTask(async ({ ids, decision }: { ids: string[]; decision: Decision }) => {
@@ -33,7 +34,9 @@ export function PortfolioSamples({ workspace: w }: { workspace: Workspace }) {
       for (const id of ids) {
         const result = await post<{ portfolioId?: string }>(
           path + '/deliveries/' + id + '/portfolio',
-          decision.action === 'copy' ? { ...decision, portfolioId: draft } : decision,
+          decision.action === 'copy'
+            ? { ...decision, portfolioId: draft, studioId: samples?.studioId }
+            : decision,
         );
         if (result.portfolioId) {
           draft = result.portfolioId;
@@ -44,7 +47,8 @@ export function PortfolioSamples({ workspace: w }: { workspace: Workspace }) {
       await client.invalidateQueries({
         predicate: (q) =>
           matchesWorkspace(q.queryKey[2], w.booking.id) ||
-          q.queryKey[2] === '/v1/me/portfolio-bookings',
+          (typeof q.queryKey[2] === 'string' &&
+            q.queryKey[2].startsWith('/v1/me/portfolio-bookings')),
       });
       if (draft) await refreshPortfolio(client, draft);
     }
@@ -56,7 +60,9 @@ export function PortfolioSamples({ workspace: w }: { workspace: Workspace }) {
   if (!photos.length && !eligible) return null;
   const states = new Map(samples.requests.map((r) => [r.deliveryId, r.status]));
   const canRequest = photos.some((f) => !states.has(f.id));
-  const approved = photos.filter((f) => states.get(f.id) === 'approved').map((f) => f.id);
+  const approved = photos
+    .filter((f) => states.get(f.id) === 'approved' || states.get(f.id) === 'copied')
+    .map((f) => f.id);
   return (
     <section className="portfolio-samples">
       <h3>{ui.sampleTitle}</h3>
@@ -76,7 +82,12 @@ export function PortfolioSamples({ workspace: w }: { workspace: Workspace }) {
           >
             <option value="">{ui.sampleNew}</option>
             {albums.data
-              ?.filter((a) => a.ownerType === 'photographer' && a.status === 'draft')
+              ?.filter(
+                (a) =>
+                  (samples?.studioId
+                    ? a.studioId === samples.studioId
+                    : a.ownerType === 'photographer') && a.status === 'draft',
+              )
               .map((a) => (
                 <option value={a.id} key={a.id}>
                   {a.title}
@@ -106,61 +117,75 @@ export function PortfolioSamples({ workspace: w }: { workspace: Workspace }) {
           <div key={file.id} className="sample-photo">
             <SamplePhoto file={file} />
             <div>
-              <strong>{file.fileName}</strong>
-              {requests.map(({ photographerId, displayName, status, portfolioId: target }) => (
-                <div key={photographerId}>
-                  {status === 'pending' && w.isClient ? (
-                    <>
-                      <p>{ui.sampleReview.replace('{name}', displayName)}</p>
-                      <div className="row wrap">
-                        <Action
-                          disabled={task.isPending}
-                          onClick={() => act({ action: 'approve', photographerId })}
-                        >
-                          {ui.sampleApprove}
-                        </Action>
-                        <Action
-                          secondary
-                          disabled={task.isPending}
-                          onClick={() => act({ action: 'decline', photographerId })}
-                        >
-                          {ui.sampleDecline}
-                        </Action>
-                      </div>
-                    </>
-                  ) : (
-                    <p>
-                      {w.isClient && displayName + ' · '}
-                      {status === 'declined'
-                        ? ui.sampleDeclined
-                        : status === 'pending'
-                          ? ui.sampleWaiting
-                          : status === 'copied'
-                            ? ui.sampleCopied
-                            : ui.sampleApproved}
-                    </p>
-                  )}
-                  {eligible && status === 'approved' && (
-                    <Action
-                      pending={task.isPending && task.variables?.ids.includes(file.id)}
-                      disabled={task.isPending}
-                      onClick={() => act({ action: 'copy', portfolioId: portfolioId || undefined })}
-                    >
-                      {ui.sampleCopy}
-                    </Action>
-                  )}
-                  {eligible && target && (
-                    <Link
-                      className="text-button"
-                      target={studioId ? '_blank' : undefined}
-                      rel="noopener noreferrer"
-                      to={'/portfolios/' + target + '?edit=1'}
-                    >
-                      {t.portfolio.openDraft}
-                    </Link>
-                  )}
-                </div>
-              ))}
+              <strong title={file.fileName}>{file.fileName}</strong>
+              {requests.map(
+                ({
+                  photographerId,
+                  studioId: requestStudioId,
+                  displayName,
+                  status,
+                  portfolioId: target,
+                }) => (
+                  <div key={photographerId}>
+                    {status === 'pending' && w.isClient ? (
+                      <>
+                        <p>{ui.sampleReview.replace('{name}', displayName)}</p>
+                        <div className="row wrap">
+                          <Action
+                            disabled={task.isPending}
+                            onClick={() =>
+                              act({ action: 'approve', photographerId, studioId: requestStudioId })
+                            }
+                          >
+                            {ui.sampleApprove}
+                          </Action>
+                          <Action
+                            secondary
+                            disabled={task.isPending}
+                            onClick={() =>
+                              act({ action: 'decline', photographerId, studioId: requestStudioId })
+                            }
+                          >
+                            {ui.sampleDecline}
+                          </Action>
+                        </div>
+                      </>
+                    ) : (
+                      <p>
+                        {w.isClient && displayName + ' · '}
+                        {status === 'declined'
+                          ? ui.sampleDeclined
+                          : status === 'pending'
+                            ? ui.sampleWaiting
+                            : status === 'copied'
+                              ? ui.sampleCopied
+                              : ui.sampleApproved}
+                      </p>
+                    )}
+                    {eligible && (status === 'approved' || status === 'copied') && (
+                      <Action
+                        pending={task.isPending && task.variables?.ids.includes(file.id)}
+                        disabled={task.isPending}
+                        onClick={() =>
+                          act({ action: 'copy', portfolioId: portfolioId || undefined })
+                        }
+                      >
+                        {ui.sampleCopy}
+                      </Action>
+                    )}
+                    {eligible && target && (
+                      <Link
+                        className="text-button"
+                        target={studioId ? '_blank' : undefined}
+                        rel="noopener noreferrer"
+                        to={'/portfolios/' + target + '?edit=1'}
+                      >
+                        {t.portfolio.openDraft}
+                      </Link>
+                    )}
+                  </div>
+                ),
+              )}
             </div>
           </div>
         );

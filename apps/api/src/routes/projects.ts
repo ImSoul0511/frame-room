@@ -22,6 +22,7 @@ import {
   addProjectMember,
   answerInvitation,
   listProjectMembers,
+  removeProjectStudio,
   removeProjectMember,
   searchProjectMemberCandidates,
 } from '../services/project-members.js';
@@ -40,7 +41,7 @@ export const projectsModule: ApiModule = {
       handler: ({ actor, transaction }) =>
         transaction((tx) =>
           tx.rows<ProjectInvitation>(
-            `select i.id,c.title,c.roster_locked_at is not null as locked,p.display_name as inviter from private.project_invitations i join creative_projects c on c.id=i.project_id join profiles p on p.id=i.invited_by where i.user_id=$1 and i.response is null and c.deleted_at is null order by i.created_at desc`,
+            `select i.id,c.title,(select name from studios where id=i.studio_id) as studio_name,c.roster_locked_at is not null as locked,p.display_name as inviter from private.project_invitations i join creative_projects c on c.id=i.project_id join profiles p on p.id=i.invited_by where i.user_id=$1 and (i.studio_id is null or private.is_manager(i.studio_id)) and i.response is null and c.deleted_at is null order by i.created_at desc`,
             [actor.id],
           ),
         ),
@@ -103,6 +104,17 @@ export const projectsModule: ApiModule = {
         transaction((tx) => removeProjectMember(tx, actor.id, params.id, params.userId)),
     });
     defineRoute(app, deps, {
+      method: 'DELETE',
+      url: '/v1/creative-projects/:id/studios/:studioId',
+      summary: 'Revoke a studio invitation or remove an accepted studio before booking.',
+      access: 'verified',
+      params: params.extend({ studioId: idSchema }),
+      response: z.object({ deleted: z.literal(true) }),
+      errors: [409],
+      handler: ({ actor, params, transaction }) =>
+        transaction((tx) => removeProjectStudio(tx, actor.id, params.id, params.studioId)),
+    });
+    defineRoute(app, deps, {
       method: 'PATCH',
       url: '/v1/creative-projects/:id/archive',
       summary: 'Archive a completed project or restore it in the caller’s own list.',
@@ -117,7 +129,7 @@ export const projectsModule: ApiModule = {
     defineRoute(app, deps, {
       method: 'DELETE',
       url: '/v1/creative-projects/:id',
-      summary: 'Remove an owned project without a booking or active AI job.',
+      summary: 'Delete an eligible owned project or remove rejected work from the provider’s list.',
       access: 'verified',
       params,
       response: z.object({ deleted: z.literal(true) }),

@@ -1,6 +1,8 @@
+import { createPortal } from 'react-dom';
+import { PhotoViewer } from '../../components/PhotoViewer';
 import { BackControl } from '../../components/BackControl';
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { Action, Feedback, Modal, QueryState, Select } from '../../components/ui';
 import { UserAvatar } from '../../components/UserAvatar';
@@ -12,7 +14,10 @@ import { SHOOT_TIME_ZONE } from './booking-schedule';
 import { matchesWorkspace, useBookingWorkspace } from './use-booking-workspace';
 import './sample-bookings.css';
 
-const listPath = '/v1/me/portfolio-bookings';
+function useSampleListPath() {
+  const { studioId } = useParams();
+  return '/v1/me/portfolio-bookings' + (studioId ? '?studioId=' + studioId : '');
+}
 const statuses = ['pending', 'approved', 'declined', 'copied'] as const;
 type SampleBooking = {
   id: string;
@@ -37,10 +42,30 @@ const countLabel = (label: string, count: number) => label.replace('{count}', St
 // Completed deliveries are immutable. Keep the loaded original across signed URL renewals.
 export function SamplePhoto({ file }: { file: Workspace['deliveries'][number] }) {
   const [url, setUrl] = useState(file.url);
+  const [preview, setPreview] = useState(false);
+  const t = useStrings();
   return (
-    <a href={file.url} target="_blank" rel="noreferrer">
-      <img loading="lazy" src={url} alt={file.fileName} onError={() => setUrl(file.url)} />
-    </a>
+    <>
+      <button
+        type="button"
+        className="sample-photo-preview"
+        aria-label={t.site.fullscreen}
+        onClick={() => setPreview(true)}
+      >
+        <img loading="lazy" src={url} alt={t.profileUi.photo} onError={() => setUrl(file.url)} />
+      </button>
+      {preview &&
+        createPortal(
+          <PhotoViewer
+            photos={[{ url: file.url, caption: '' }]}
+            index={0}
+            onChange={() => {}}
+            onClose={() => setPreview(false)}
+            zoomable
+          />,
+          document.body,
+        )}
+    </>
   );
 }
 
@@ -81,6 +106,7 @@ function ShootList({
   change: (value: Filters) => void;
 }) {
   const { permissions: p, workspaceUi: ui } = useStrings();
+  const listPath = useSampleListPath();
   const bookings = useApi<SampleBooking[]>(listPath, true, 30000);
   const { project, status, create } = filters;
   const projects = new Map((bookings.data ?? []).map((b) => [b.projectId ?? b.id, b]));
@@ -113,11 +139,7 @@ function ShootList({
           <option value="">{p.allProjects}</option>
           {Array.from(projects, ([key, b]) => (
             <option key={key} value={key}>
-              {(b.projectTitle || p.unlinked) +
-                ' · ' +
-                b.clientName +
-                ' · ' +
-                formatTime(b.scheduledStart)}
+              {(b.projectTitle || p.unlinked) + ' · ' + b.clientName}
             </option>
           ))}
         </Select>
@@ -223,6 +245,8 @@ function SampleDialog({ bookingId, close }: { bookingId?: string; close: () => v
   const [selected, setSelected] = useState<string[]>([]);
   const [sent, setSent] = useState<string[]>([]);
   const client = useQueryClient();
+  const listPath = useSampleListPath();
+  const { studioId } = useParams();
   const summary = useApi<SampleBooking[]>(listPath, Boolean(id), 30000);
   const shoot = summary.error ? undefined : summary.data?.find((b) => b.id === id);
   const workspace = useBookingWorkspace(id, false, 240000);
@@ -236,6 +260,7 @@ function SampleDialog({ bookingId, close }: { bookingId?: string; close: () => v
       for (const file of ids) {
         await post('/v1/bookings/' + id + '/deliveries/' + file + '/portfolio', {
           action: 'request',
+          studioId: w?.portfolioSamples?.studioId ?? studioId,
         });
         setSent((prev) => [...prev, file]);
       }

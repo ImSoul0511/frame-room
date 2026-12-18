@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { driveFolderId, driveShareUrlSchema, galleryDriveUrlSchema } from '@frameroom/shared';
 import { Action, Feedback, Field, FilePicker, Form, Modal } from '../../components/ui';
@@ -11,7 +11,7 @@ import { matchesWorkspace } from './use-booking-workspace';
 
 type PreviewFile = {
   name: string;
-  load: () => Promise<File>;
+  load: (signal: AbortSignal) => Promise<File>;
   submissionId: string;
   path?: string;
   replaceLink?: { id: string; url: string };
@@ -48,6 +48,25 @@ export function PreviewSources({
   const [label, setLabel] = useState('');
   const [completed, setCompleted] = useState(0);
   const [failures, setFailures] = useState<FailedPreview[]>([]);
+  const queue = useRef(new Map<string, AbortController>());
+  const [cancelled, setCancelled] = useState<string[]>([]);
+  const [registering, setRegistering] = useState(false);
+  useEffect(() => {
+    const pending = queue.current;
+    return () => {
+      for (const controller of pending.values()) controller.abort();
+    };
+  }, []);
+  const cancel = (id?: string) => {
+    const removed: string[] = [];
+    for (const [key, controller] of queue.current) {
+      if ((!id || key === id) && !controller.signal.aborted) {
+        controller.abort();
+        removed.push(key);
+      }
+    }
+    setCancelled((previous) => [...previous, ...removed]);
+  };
   const refresh = () =>
     client.invalidateQueries({
       predicate: ({ queryKey }) => matchesWorkspace(queryKey[2], bookingId),
@@ -64,10 +83,26 @@ export function PreviewSources({
   });
   const batch = useTask(async (photos: PreviewFile[]) => {
     const failed: FailedPreview[] = [];
+    let incomplete = false;
     for (const [index, photo] of photos.entries()) {
+      const controller = queue.current.get(photo.submissionId)!;
       let path = photo.path;
       try {
-        path ??= (await upload(await photo.load(), 'gallery-previews', bookingId)).storagePath;
+        controller.signal.throwIfAborted();
+        path ??= (
+          await upload(
+            await photo.load(controller.signal),
+            'gallery-previews',
+            bookingId,
+            round > 1 ? round : undefined,
+            {
+              signal: controller.signal,
+            },
+          )
+        ).storagePath;
+        controller.signal.throwIfAborted();
+        queue.current.delete(photo.submissionId);
+        setRegistering(true);
         await post(
           `/v1/bookings/${bookingId}/gallery-images`,
           {
@@ -78,6 +113,10 @@ export function PreviewSources({
           photo.submissionId,
         );
       } catch (error) {
+        if (controller.signal.aborted) {
+          incomplete = true;
+          continue;
+        }
         const failure = error instanceof Error ? error : new Error(String(error));
         failed.push({ photo: { ...photo, path }, error: failure });
         if (
@@ -85,16 +124,27 @@ export function PreviewSources({
           (failure instanceof RequestError && failure.status === 429)
         ) {
           for (const remaining of photos.slice(index + 1)) {
-            failed.push({ photo: remaining, error: failure });
+            if (!queue.current.get(remaining.submissionId)?.signal.aborted)
+              failed.push({ photo: remaining, error: failure });
+            else incomplete = true;
           }
           break;
         }
+      } finally {
+        queue.current.delete(photo.submissionId);
+        setRegistering(false);
+        setCompleted(index + 1);
       }
-      setCompleted(index + 1);
     }
-    setFailures(failed);
+    queue.current.clear();
+    // Partial Drive imports must never remove the original folder on retry.
+    setFailures(
+      incomplete
+        ? failed.map(({ photo, error }) => ({ photo: { ...photo, replaceLink: undefined }, error }))
+        : failed,
+    );
     try {
-      if (!failed.length && photos[0]?.replaceLink) {
+      if (!incomplete && !failed.length && photos[0]?.replaceLink) {
         await patch(`/v1/bookings/${bookingId}/gallery-drive`, {
           url: null,
           round,
@@ -107,7 +157,10 @@ export function PreviewSources({
     }
   });
   const start = (photos: PreviewFile[]) => {
+    if (batch.isPending || queue.current.size) return;
+    for (const photo of photos) queue.current.set(photo.submissionId, new AbortController());
     batch.reset();
+    setCancelled([]);
     setCompleted(0);
     setFailures([]);
     batch.mutate(photos);
@@ -122,8 +175,8 @@ export function PreviewSources({
     start(
       photos.map((photo) => ({
         name: photo.name,
-        load: () =>
-          downloadDrivePreview(photo, driveKey).catch(() => {
+        load: (signal) =>
+          downloadDrivePreview(photo, driveKey, signal).catch(() => {
             throw new Error(t.workspaceUi.driveImportFailed);
           }),
         submissionId: crypto.randomUUID(),
@@ -171,13 +224,14 @@ export function PreviewSources({
           onClick={() => {
             drive.reset();
             listing.reset();
-            setSourceId(undefined);
-            setUrl('');
-            setLabel('');
+            const existing = delivery ? sources[0] : undefined;
+            setSourceId(existing?.id);
+            setUrl(existing?.url ?? '');
+            setLabel(existing?.label ?? '');
             setEditingDrive(true);
           }}
         >
-          {addLink}
+          {delivery && sources.length ? changeLink : addLink}
         </Action>
         {children}
       </div>
@@ -189,7 +243,7 @@ export function PreviewSources({
               {(source.label || sources.length > 1) &&
                 ` · ${source.label || driveFolderId(source.url)}`}
             </a>
-            {source.id && (
+            {source.id && !delivery && (
               <Action
                 secondary
                 disabled={disabled || busy}
@@ -214,15 +268,67 @@ export function PreviewSources({
         </div>
       ))}
       {batch.isPending ? (
-        <p role="status">
-          {t.workspaceUi.uploadingPreviewSet} {completed}/{batch.variables?.length}
-        </p>
+        <div className="preview-queue">
+          <p role="status">
+            {t.workspaceUi.uploadingPreviewSet} {completed}/{batch.variables.length}
+          </p>
+          <Action secondary onClick={() => cancel()}>
+            {t.workspaceUi.cancelUploads}
+          </Action>
+          <ul>
+            {batch.variables.map(({ submissionId, name }, index) =>
+              index < completed || cancelled.includes(submissionId) ? null : (
+                <li key={submissionId}>
+                  <span>{name}</span>
+                  {index === completed && registering ? (
+                    t.workspaceUi.registeringFile
+                  ) : (
+                    <>
+                      {index === completed ? (
+                        <progress aria-label={name} />
+                      ) : (
+                        <small>{t.workspaceUi.queuedUpload}</small>
+                      )}
+                      <Action secondary onClick={() => cancel(submissionId)}>
+                        {t.cancel}
+                      </Action>
+                    </>
+                  )}
+                </li>
+              ),
+            )}
+          </ul>
+        </div>
       ) : null}
+      {cancelled.length > 0 && (
+        <p role="status">
+          {t.statuses.cancelled} · {cancelled.length}
+        </p>
+      )}
       <Feedback error={batch.error} />
       {failures.length ? (
         <div>
           <Feedback error={failures[0].error} />
-          <p>{failures.map(({ photo }) => photo.name).join(', ')}</p>
+          {failures.map(({ photo }) => (
+            <div className="row wrap" key={photo.submissionId}>
+              <span>{photo.name}</span>
+              <Action
+                secondary
+                onClick={() =>
+                  setFailures((previous) =>
+                    previous
+                      .filter((item) => item.photo !== photo)
+                      .map((item) => ({
+                        ...item,
+                        photo: { ...item.photo, replaceLink: undefined },
+                      })),
+                  )
+                }
+              >
+                {t.site.removeFile}
+              </Action>
+            </div>
+          ))}
           <div className="row wrap">
             <Action secondary onClick={() => start(failures.map(({ photo }) => photo))}>
               {t.workspaceUi.retryPhotoUpload}

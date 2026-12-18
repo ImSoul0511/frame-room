@@ -414,6 +414,25 @@ test('clients select previews and providers can add a Drive folder or upload the
   await waitingUploads[1]();
   await expect.poll(() => uploadedCaptions).toEqual(['one.png', 'two.png']);
   await expect.poll(() => workspaceReads - beforeBatch).toBe(1);
+  await picker.setInputFiles([fixture('cancel.png'), fixture('keep.png'), fixture('queued.png')]);
+  await expect.poll(() => waitingUploads.length).toBe(3);
+  const queue = page.locator('.preview-queue');
+  await queue.screenshot({ path: '.artifacts/recovery-preview-queue.png' });
+  const cancel = (name: string) =>
+    queue
+      .locator('li')
+      .filter({ hasText: name })
+      .getByRole('button', { name: 'Cancel', exact: true })
+      .click();
+  await cancel('queued.png');
+  await cancel('cancel.png');
+  await expect.poll(() => waitingUploads.length).toBe(4);
+  await waitingUploads[2]();
+  await waitingUploads[3]();
+  await expect(queue).toHaveCount(0);
+  await expect(page.getByText('Cancelled · 2')).toBeVisible();
+  expect(uploadedCaptions).toEqual(['one.png', 'two.png', 'keep.png']);
+  expect(waitingUploads).toHaveLength(4);
   await expect(page.getByRole('button', { name: 'Confirm photo', exact: true })).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Add Drive folder', exact: true }).click();

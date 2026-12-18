@@ -22,6 +22,7 @@ export function adminUpdate(m: Mutation): CacheUpdate | null {
           ? body
           : {
               status: body.decision === 'deferred' ? 'open' : 'resolved',
+              awaitingVerification: body.decision === 'deferred',
               outcome: body.decision === 'deferred' ? null : body.decision,
             };
       if (query === '/v1/admin/reports')

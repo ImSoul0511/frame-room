@@ -1,27 +1,49 @@
 import { useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { QueryState } from '../components/ui';
-import { ExpandPhoto, PhotoViewer } from '../components/PhotoViewer';
+import {
+  PortfolioViewer,
+  PortfolioAuthor,
+  PortfolioMenu,
+} from '../features/catalog/PortfolioViewer';
+import { ExpandPhoto } from '../components/PhotoViewer';
 import { authorPhotos } from '../features/catalog/photo-links';
 import { PhotoDiscoveryGrid } from '../features/catalog/PhotoDiscoveryGrid';
 import { useApi } from '../lib/hooks';
 import { useLanguage, useStrings } from '../lib/i18n';
 import type { Image, Portfolio, Tag } from '../lib/types';
-import { ReportButton } from './SettingsPage';
 
 export function PhotoDetailPage() {
   const { id = '', photoId } = useParams();
+  const location = useLocation();
+  const navigate = useNavigate();
   const [params] = useSearchParams();
   const t = useStrings();
   const { language } = useLanguage();
   const [failed, setFailed] = useState<string>();
   const [measured, setMeasured] = useState<{ id: string; ratio: number }>();
-  const [viewing, setViewing] = useState<string>();
-  const detail = useApi<{
+  const [closedEntry, setClosedEntry] = useState<string>();
+  const viewing = closedEntry === location.key ? undefined : photoId;
+  const anchor = location.state?.albumAnchor ?? photoId;
+  type AlbumDetail = {
     portfolio: Portfolio;
     images: (Omit<Image, 'tags'> & { tags: Tag[] })[];
-  }>(`/v1/portfolios/${id}?photoId=${encodeURIComponent(photoId ?? '')}`, true, undefined, 60000);
-  const photo = detail.data?.images.find((image) => image.id === photoId);
+  };
+  const detail = useApi<AlbumDetail>(
+    `/v1/portfolios/${id}?photoId=${encodeURIComponent(anchor ?? '')}`,
+    true,
+    undefined,
+    60000,
+  );
+  // A photo lookup prioritizes the requested image and returns up to six others.
+  // Resolve the album order when the result could have been truncated.
+  const album = useApi<AlbumDetail>(
+    `/v1/portfolios/${id}`,
+    !!viewing && detail.data?.images.length === 7,
+    undefined,
+    60000,
+  );
+  const photo = (album.data?.images ?? detail.data?.images)?.find((image) => image.id === photoId);
   const portfolio = detail.data?.portfolio;
   const project = params.get('project');
   const context = project ? `?project=${encodeURIComponent(project)}` : '';
@@ -32,9 +54,14 @@ export function PhotoDetailPage() {
         {detail.isSuccess && <p className="empty-state">{t.site.photoUnavailable}</p>}
       </>
     );
+
   const providerId = portfolio.photographerId ?? portfolio.studioId;
-  const others = detail.data!.images.filter((image) => image.id !== photo.id && image.url);
-  const photos = detail.data!.images.filter((image) => image.url);
+  const others = (album.data?.images ?? detail.data!.images)
+    .filter((image) => image.id !== photo.id && image.url)
+    .slice(0, 6);
+  const photos = (album.data?.images ?? detail.data!.images)
+    .filter((image) => image.url)
+    .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
   const index = photos.findIndex((image) => image.id === viewing);
   const ratio =
     measured?.id === photo.id
@@ -50,7 +77,7 @@ export function PhotoDetailPage() {
       >
         <div className="photo-detail-visual">
           {photo.url && photo.url !== failed && (
-            <ExpandPhoto caption={photo.caption} onClick={() => setViewing(photo.id)} />
+            <ExpandPhoto caption={photo.caption} onClick={() => setClosedEntry(undefined)} />
           )}
           {photo.url && photo.url !== failed ? (
             <img
@@ -89,17 +116,10 @@ export function PhotoDetailPage() {
         <div className="photo-detail-copy">
           <p className="eyebrow">{t.site.photoDetails}</p>
           <h1>{photo.caption || t.profileUi.photo}</h1>
-          {providerId && (
-            <Link
-              className="photo-detail-author"
-              to={`/providers/${portfolio.ownerType}/${providerId}${context}`}
-            >
-              <span className="photo-author-monogram" aria-hidden="true">
-                {(portfolio.ownerName || 'F').slice(0, 1)}
-              </span>
-              <span>{portfolio.ownerName || 'FrameRoom'}</span>
-            </Link>
-          )}
+          <header className="portfolio-post-header">
+            <PortfolioAuthor album={portfolio} />
+            <PortfolioMenu album={portfolio} photo={photo} />
+          </header>
           {photo.tags?.length > 0 && (
             <div className="genre-chips">
               {photo.tags.map((tag) => (
@@ -147,16 +167,24 @@ export function PhotoDetailPage() {
               {t.site.viewAlbum}
             </Link>
           </section>
-          <ReportButton targetType="portfolio_image" targetId={photo.id} />
         </div>
       </div>
       {index >= 0 && (
-        <PhotoViewer
-          startFullscreen
+        <PortfolioViewer
+          album={portfolio}
           photos={photos}
           index={index}
-          onChange={(next) => setViewing(photos[next].id)}
-          onClose={() => setViewing(undefined)}
+          onChange={(next) => {
+            const nextId = photos[next].id;
+            navigate(`/portfolios/${id}/photos/${nextId}${location.search}`, {
+              replace: true,
+              state: { ...location.state, albumAnchor: anchor },
+            });
+          }}
+          onClose={() => {
+            if (location.state?.fromPhotoGrid) navigate(-1);
+            else setClosedEntry(location.key);
+          }}
         />
       )}
       {others.length > 0 && (

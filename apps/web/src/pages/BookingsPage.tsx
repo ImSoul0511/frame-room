@@ -1,11 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
   bookingDeliveryDeadlines,
   bookingStatusSchema,
   canStageDelivery,
   deliveryTermsSchema,
-  shootConfirmationWindowMs,
   type Booking,
 } from '@frameroom/shared';
 import type { Workspace } from '../lib/types';
@@ -13,9 +13,12 @@ import { useAuth } from '../lib/auth';
 import { isOptimisticId } from '../lib/optimistic-cache';
 import { useApi, useTask } from '../lib/hooks';
 import { useLanguage, useStrings } from '../lib/i18n';
-import { currency, dateTime, patch, post } from '../lib/api';
+import { api, currency, dateTime, patch, post, upload } from '../lib/api';
+import { matchesWorkspace } from '../features/booking/use-booking-workspace';
 import { InlineImage } from '../components/InlineImage';
+import { PhotoViewer } from '../components/PhotoViewer';
 import { uploadDelivery, type DeliveryUpload } from '../features/booking/deliveryUpload';
+import { useFileTransfer } from '../features/booking/use-file-transfer';
 import { PortfolioSamples } from '../features/booking/PortfolioSamples';
 import { DeliveryArchive } from '../features/booking/DeliveryArchive';
 import {
@@ -40,6 +43,7 @@ import { CompletionStatus } from '../features/booking/CompletionStatus';
 import { BookingCalendar } from '../features/booking/BookingCalendar';
 import { BookingTimeRange } from '../features/booking/BookingTimeRange';
 import { bookingStatusLabel, workspaceProofingStage } from '../features/booking/booking-status';
+import { BookingProgress } from '../features/booking/BookingProgress';
 import {
   compareShootTimes,
   listedBookings,
@@ -48,9 +52,11 @@ import {
 import { projectMessagesUrl } from '../features/messaging/inbox-data';
 import { useBookingClock } from '../features/booking/use-booking-clock';
 import { useBookingWorkspace } from '../features/booking/use-booking-workspace';
+import { briefDiff } from '../features/booking/brief-diff';
 import { ProjectOverview } from '../features/projects/ProjectOverview';
 import { ProjectAgreementFacts } from '../features/projects/ProjectAgreementFacts';
 import '../features/booking/booking-detail.css';
+import '../features/projects/project-workspace.css';
 
 export function BookingsPage({
   studio,
@@ -190,7 +196,7 @@ export function BookingDetails({
     }
   }, [grouping, job.data, job.dataUpdatedAt, data.dataUpdatedAt, refresh]);
   const [uploadingPreviews, setUploadingPreviews] = useState(false);
-  const now = useBookingClock(data.data?.booking.scheduledStart, data.data?.booking.scheduledEnd);
+  const now = useBookingClock(data.data?.booking.scheduledStart);
   if (!data.data || data.isError) return <QueryState query={data} />;
   const w = data.data;
   const b = w.booking;
@@ -244,19 +250,41 @@ export function BookingDetails({
       )}
     </dl>
   ) : null;
+  const viewingDelivery = photosOnly || tab === 'delivery';
+  const deliveryUrl = inProject
+    ? '?tab=photos' + (params.has('booking') ? '&booking=' + b.id : '')
+    : '?tab=delivery';
+  const completion = b.status === 'delivered' && (
+    <section className="progress-action booking-completion" aria-label={t.booking.complete}>
+      <div className="completion-info">
+        {w.isClient && <strong role="status">{t.workspaceUi.reviewDelivery}</strong>}
+        <CompletionStatus booking={b} />
+      </div>
+      {viewingDelivery ? (
+        w.isClient && <BookingControls workspace={w} now={now} photoDeliveryOnly />
+      ) : (
+        <Link className={w.isClient ? 'button-link dark' : 'button-link'} to={deliveryUrl}>
+          {w.isClient ? t.workspaceUi.reviewToComplete : t.workspaceUi.viewDelivery}
+        </Link>
+      )}
+    </section>
+  );
   if (photosOnly) {
     return (
       <div className="booking-detail">
         {!inProject && (stage || showDelivery) && <Status status={b.status} label={statusLabel} />}
+        {completion}
         {photoDeadlines}
         {delivery}
         {['delivered', 'completed'].includes(b.status) ? null : canProof &&
           (w.gallery || w.isProvider) ? (
-          <GalleryPanel
-            key={w.gallery?.round}
-            workspace={w}
-            onUploadBusyChange={setUploadingPreviews}
-          />
+          <div className="booking-gallery-tab">
+            <GalleryPanel
+              key={w.gallery?.round}
+              workspace={w}
+              onUploadBusyChange={setUploadingPreviews}
+            />
+          </div>
         ) : (
           <p className="empty-state">{t.workspaceUi.photosWaiting}</p>
         )}
@@ -280,21 +308,14 @@ export function BookingDetails({
   const note =
     b.note && !w.briefs.some((i) => i.content.requirements?.notes === b.note) ? b.note : null;
   const pendingText = b.studioId ? t.booking.waitingForStudio : t.booking.waitingForPhotographer;
-  const photoLink = briefOnly &&
-    (stage || b.status === 'delivered' || b.status === 'completed') && (
-      <Link
-        className="button-link"
-        to={
-          inProject
-            ? '?tab=photos' + (params.has('booking') ? '&booking=' + b.id : '')
-            : ['delivered', 'completed'].includes(b.status)
-              ? '?tab=delivery'
-              : '?tab=gallery'
-        }
-      >
-        {t.workspaceUi.projectPhotos}
-      </Link>
-    );
+  const photoLink = briefOnly && canProof && b.status !== 'delivered' && (
+    <Link
+      className="button-link"
+      to={inProject || b.status === 'completed' ? deliveryUrl : '?tab=gallery'}
+    >
+      {t.workspaceUi.projectPhotos}
+    </Link>
+  );
   const locale = language === 'vi' ? 'vi-VN' : 'en-GB';
   const formatDate = new Intl.DateTimeFormat(locale, {
     day: 'numeric',
@@ -309,33 +330,36 @@ export function BookingDetails({
   });
   return (
     <div className="booking-detail">
-      {!inProject ? (
-        <nav className="row wrap booking-project-links" aria-label={t.booking.project}>
-          <Link
-            to={
-              (studioId
-                ? `/studio/${studioId}/projects/${b.projectId}`
-                : `/projects/${b.projectId}`) +
-              '?booking=' +
-              b.id
-            }
-          >
-            {w.project.title}
-          </Link>
-          {w.room ? (
+      <section className="panel booking-summary">
+        {!inProject ? (
+          <nav className="row wrap booking-project-links" aria-label={t.booking.project}>
             <Link
               to={
-                studioId
-                  ? projectMessagesUrl(b.projectId, studioId, b.id)
-                  : '/messages?room=' + w.room.id
+                (studioId
+                  ? `/studio/${studioId}/projects/${b.projectId}`
+                  : `/projects/${b.projectId}`) +
+                '?booking=' +
+                b.id
               }
             >
-              {t.project.messages}
+              {w.project.title}
             </Link>
-          ) : null}
-        </nav>
-      ) : null}
-      <section className="panel booking-summary">
+            <span className="booking-requester">
+              {w.studioName ?? (b.studioId ? t.nav.studio : t.messaging.personal)}
+            </span>
+            {w.room ? (
+              <Link
+                to={
+                  studioId
+                    ? projectMessagesUrl(b.projectId, studioId, b.id)
+                    : '/messages?room=' + w.room.id
+                }
+              >
+                {t.project.messages}
+              </Link>
+            ) : null}
+          </nav>
+        ) : null}
         {sentInvitation && <span className="eyebrow">{t.booking.sentInvitations}</span>}
         <header className="booking-section-heading">
           {inProject ? (
@@ -345,18 +369,29 @@ export function BookingDetails({
             </>
           ) : (
             <>
-              <h1>{b.serviceName}</h1>
+              <div>
+                <h1>{b.serviceName}</h1>
+              </div>
               <Status status={b.status} label={statusLabel} />
             </>
           )}
         </header>
+        {inProject && (
+          <p className="muted">
+            {b.serviceName}
+            {w.studioName
+              ? ` · ${w.studioName}`
+              : w.photographers?.length
+                ? ` · ${w.photographers.map((person) => person.displayName).join(', ')}`
+                : ''}
+          </p>
+        )}
         {!inProject && photoLink ? <div className="row wrap">{photoLink}</div> : null}
         {inProject ? (
           <ProjectOverview workspace={w} />
         ) : (
           <>
-            <p>{w.studioName ?? (b.studioId ? t.nav.studio : t.messaging.personal)}</p>
-            <dl className="booking-facts">
+            <dl className="booking-facts booking-key-facts">
               {Boolean(w.photographers?.length) && (
                 <div>
                   <dt>{t.photographer}</dt>
@@ -402,21 +437,9 @@ export function BookingDetails({
             <strong>{t.workspaceUi.notes}</strong> {note}
           </p>
         ) : null}
-        {b.status === 'confirmed' && w.isProvider && now < Date.parse(b.scheduledEnd) && (
+        {b.status === 'confirmed' && w.isProvider && (
           <p className="muted">{t.workspaceUi.submissionWait}</p>
         )}
-        {b.status === 'confirmed' && now >= Date.parse(b.scheduledEnd) ? (
-          <p className="muted">
-            {t.workspaceUi.shootConfirmationDue.replace(
-              '{time}',
-              dateTime(
-                new Date(Date.parse(b.scheduledEnd) + shootConfirmationWindowMs).toISOString(),
-                undefined,
-                SHOOT_TIME_ZONE,
-              ),
-            )}
-          </p>
-        ) : null}
         <BookingControls
           key={b.version}
           workspace={w}
@@ -425,8 +448,9 @@ export function BookingDetails({
           sentInvitation={sentInvitation}
         />
       </section>
+      {!inProject && <BookingProgress workspace={w} now={now} />}
+      {completion}
       {!inProject ? photoDeadlines : null}
-      {b.status === 'delivered' ? <CompletionStatus booking={b} /> : null}
       {tabs.length > 1 ? (
         <div className="tabs" role="tablist" aria-label={t.project.booking}>
           {tabs.map((k) => (
@@ -494,6 +518,7 @@ function BriefPanel({
   inProject: boolean;
 }) {
   const t = useStrings();
+  const { language } = useLanguage();
   const [editing, setEditing] = useState(false);
   const [params, setParams] = useSearchParams();
   const scheduling =
@@ -508,7 +533,8 @@ function BriefPanel({
       setParams(next, { replace: true });
     }
   };
-  const [requesting, setRequesting] = useState(false);
+  const [requesting, setRequesting] = useState<string | null>(null);
+  const [referenceUploading, setReferenceUploading] = useState(false);
   const create = useTask(async (brief: Workspace['briefs'][number]['content']) => {
     await post(`/v1/bookings/${w.booking.id}/brief-versions`, brief);
     closeEditor();
@@ -519,7 +545,7 @@ function BriefPanel({
   const [reason, setReason] = useState('');
   const request = useTask(async (id: string) => {
     await post(`/v1/bookings/${w.booking.id}/brief-versions/${id}/revision`, { reason });
-    setRequesting(false);
+    setRequesting(null);
   });
   const canRespond =
     beforeShoot &&
@@ -554,26 +580,49 @@ function BriefPanel({
         ) : null}
       </header>
       {agreed && agreed.id !== latest?.id && (
-        <article className="brief-version">
-          <h3>
+        <details className="agreed-brief">
+          <summary>
             {t.workspaceUi.agreementCurrent} · {t.booking.version} {agreed.version}
-          </h3>
+          </summary>
+          <BriefAuthor workspace={w} brief={agreed} />
           <BriefContent workspace={w} brief={agreed} inProject={inProject} />
-        </article>
+        </details>
       )}
       {latest ? (
         <article className="brief-version">
-          <h3>
-            {latest.status === 'closed'
-              ? t.workspaceUi.proposalClosed
-              : agreed?.id === latest.id
-                ? t.workspaceUi.agreementCurrent
-                : ['pending', 'confirmed'].includes(w.booking.status) && beforeShoot
-                  ? t.workspaceUi.proposalPending
-                  : t.booking.briefHistory}{' '}
-            · {t.booking.version} {latest.version}
-          </h3>
-          <BriefContent workspace={w} brief={latest} inProject={inProject} />
+          <div className="brief-version-heading">
+            <h3>
+              {latest.status === 'closed'
+                ? t.workspaceUi.proposalClosed
+                : agreed?.id === latest.id
+                  ? t.workspaceUi.agreementCurrent
+                  : ['pending', 'confirmed'].includes(w.booking.status) && beforeShoot
+                    ? t.workspaceUi.proposalPending
+                    : t.booking.briefHistory}{' '}
+              · {t.booking.version} {latest.version}
+            </h3>
+            <BriefAuthor workspace={w} brief={latest} />
+          </div>
+          {latest.status === 'closed' && latest.revisionReason && (
+            <p>
+              <strong>{t.booking.reason}:</strong> {latest.revisionReason}
+            </p>
+          )}
+          {latest.id !== agreed?.id && (agreed ?? w.briefs[1]) && (
+            <BriefChanges
+              workspace={w}
+              before={(agreed ?? w.briefs[1]).content}
+              after={latest.content}
+            />
+          )}
+          {latest.id !== agreed?.id && (agreed ?? w.briefs[1]) ? (
+            <details className="proposal-content">
+              <summary>{language === 'vi' ? 'Xem toàn bộ đề xuất' : 'View full proposal'}</summary>
+              <BriefContent workspace={w} brief={latest} inProject={inProject} />
+            </details>
+          ) : (
+            <BriefContent workspace={w} brief={latest} inProject={inProject} />
+          )}
         </article>
       ) : (
         <>
@@ -597,7 +646,7 @@ function BriefPanel({
             disabled={isOptimisticId(latest.id) || latest.version === w.booking.agreedBriefVersion}
             onClick={() => {
               setReason('');
-              setRequesting(true);
+              setRequesting(latest.id);
             }}
           >
             {t.booking.requestBriefRevision}
@@ -606,24 +655,19 @@ function BriefPanel({
       ) : null}
       <Feedback error={approve.error} success={request.isSuccess ? t.saved : null} />
       {w.briefs.slice(1).some((i) => i.id !== agreed?.id) ? (
-        <details className="booking-brief-history">
-          <summary>{t.booking.briefHistory}</summary>
+        <section className="booking-brief-history">
+          <h3>{t.booking.briefHistory}</h3>
           {w.briefs
             .slice(1)
             .filter((i) => i.id !== agreed?.id)
             .map((brief) => (
-              <details key={brief.id}>
-                <summary>
-                  {t.booking.version} {brief.version}
-                  {brief.createdAt ? ` · ${dateTime(brief.createdAt)}` : ''}
-                </summary>
-                <BriefContent workspace={w} brief={brief} inProject={inProject} />
-              </details>
+              <BriefHistoryItem key={brief.id} workspace={w} brief={brief} inProject={inProject} />
             ))}
-        </details>
+        </section>
       ) : null}
       {editable && (editing || scheduling || editingInvitation) ? (
         <Modal
+          className="brief-editor-modal"
           title={
             scheduling
               ? t.workspaceUi.proposeShootTime
@@ -639,12 +683,16 @@ function BriefPanel({
             scheduleOnly={scheduling}
             editInvitation={editingInvitation}
             references={
-              !scheduling && (
-                <BriefReferences
-                  workspace={w}
-                  paths={baseline.requirements?.referencePaths ?? w.project.referencePaths}
-                />
-              )
+              !scheduling
+                ? (paths, onChange) => (
+                    <BriefReferenceEditor
+                      workspace={w}
+                      paths={paths}
+                      onChange={onChange}
+                      onBusyChange={setReferenceUploading}
+                    />
+                  )
+                : undefined
             }
             key={latest?.id ?? w.booking.id}
             initial={{
@@ -668,14 +716,14 @@ function BriefPanel({
               },
             }}
             onSave={(value) => create.mutate(value)}
-            pending={create.isPending}
+            pending={create.isPending || referenceUploading}
             error={create.error}
           />
         </Modal>
       ) : null}
-      {editable && requesting && latest ? (
-        <Modal title={t.booking.requestBriefRevision} onClose={() => setRequesting(false)}>
-          <Form onSubmit={() => request.mutate(latest.id)}>
+      {canRespond && requesting ? (
+        <Modal title={t.booking.requestBriefRevision} onClose={() => setRequesting(null)}>
+          <Form onSubmit={() => request.mutate(requesting)}>
             <Area label={t.booking.reason} value={reason} onChange={setReason} required />
             <Feedback error={request.error} />
             <Action type="submit" disabled={!reason.trim()} pending={request.isPending}>
@@ -684,6 +732,239 @@ function BriefPanel({
           </Form>
         </Modal>
       ) : null}
+    </section>
+  );
+}
+
+function BriefHistoryItem({
+  workspace,
+  brief,
+  inProject,
+}: {
+  workspace: Workspace;
+  brief: Workspace['briefs'][number];
+  inProject: boolean;
+}) {
+  const t = useStrings();
+  const { language } = useLanguage();
+  const [full, setFull] = useState(false);
+  const previous = workspace.briefs.find((item) => item.version === brief.version - 1);
+  const status =
+    brief.status === 'closed'
+      ? t.workspaceUi.proposalClosed
+      : brief.clientApproved && brief.providerApproved
+        ? language === 'vi'
+          ? 'Đã xác nhận'
+          : 'Confirmed'
+        : t.workspaceUi.proposalPending;
+  return (
+    <details className="version-record">
+      <summary>
+        <strong>
+          {t.booking.version} {brief.version}
+        </strong>
+        <span>{status}</span>
+        {brief.createdAt && <time dateTime={brief.createdAt}>{dateTime(brief.createdAt)}</time>}
+      </summary>
+      <BriefAuthor workspace={workspace} brief={brief} />
+      {brief.status === 'closed' && brief.revisionReason && (
+        <p>
+          <strong>{t.booking.reason}:</strong> {brief.revisionReason}
+        </p>
+      )}
+      {previous && !full && (
+        <BriefChanges workspace={workspace} before={previous.content} after={brief.content} />
+      )}
+      {previous && (
+        <Action secondary onClick={() => setFull(!full)}>
+          {full
+            ? language === 'vi'
+              ? 'Chỉ xem thay đổi'
+              : 'Changes only'
+            : language === 'vi'
+              ? 'Xem toàn bộ'
+              : 'View complete version'}
+        </Action>
+      )}
+      {(full || !previous) && (
+        <BriefContent workspace={workspace} brief={brief} inProject={inProject} />
+      )}
+    </details>
+  );
+}
+
+function BriefAuthor({ brief }: { workspace: Workspace; brief: Workspace['briefs'][number] }) {
+  const { language } = useLanguage();
+  const author = brief.authorName;
+  return author ? (
+    <p>
+      {language === 'vi' ? 'Người tạo' : 'Author'}: {author}
+    </p>
+  ) : null;
+}
+
+function BriefReferenceEditor({
+  workspace,
+  paths,
+  onChange,
+  onBusyChange,
+}: {
+  workspace: Workspace;
+  paths: string[];
+  onChange: (paths: string[]) => void;
+  onBusyChange: (busy: boolean) => void;
+}) {
+  const t = useStrings();
+  const { language } = useLanguage();
+  const controller = useRef<AbortController | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<Error | null>(null);
+  useEffect(
+    () => () => {
+      controller.current?.abort();
+      onBusyChange(false);
+    },
+    [onBusyChange],
+  );
+  async function add(file: File) {
+    const current = new AbortController();
+    controller.current = current;
+    setBusy(true);
+    onBusyChange(true);
+    setError(null);
+    try {
+      const result = await upload(file, 'brief-references', undefined, undefined, {
+        signal: current.signal,
+      });
+      current.signal.throwIfAborted();
+      onChange([...paths, result.storagePath]);
+    } catch (cause) {
+      if (!current.signal.aborted)
+        setError(cause instanceof Error ? cause : new Error(String(cause)));
+    } finally {
+      if (controller.current === current) controller.current = null;
+      setBusy(false);
+      onBusyChange(false);
+    }
+  }
+  return (
+    <div className="reference-image-field">
+      <strong>{t.project.reference}</strong>
+      <BriefReferences
+        workspace={workspace}
+        paths={paths}
+        onRemove={busy ? undefined : (index) => onChange(paths.filter((_, i) => i !== index))}
+      />
+      <FilePicker
+        label={language === 'vi' ? 'Thêm ảnh' : 'Add image'}
+        onFile={add}
+        disabled={busy || paths.length >= 12}
+      />
+      {busy && (
+        <Action secondary onClick={() => controller.current?.abort()}>
+          {language === 'vi' ? 'Hủy tải lên' : 'Cancel upload'}
+        </Action>
+      )}
+      <Feedback error={error} />
+    </div>
+  );
+}
+
+function BriefChanges({
+  workspace,
+  before,
+  after,
+}: {
+  workspace: Workspace;
+  before: Workspace['briefs'][number]['content'];
+  after: Workspace['briefs'][number]['content'];
+}) {
+  const t = useStrings();
+  const { language } = useLanguage();
+  const changes = briefDiff(before, after);
+  const oldPaths = before.requirements?.referencePaths ?? [];
+  const newPaths = after.requirements?.referencePaths ?? [];
+  const added = newPaths.filter((path) => !oldPaths.includes(path));
+  const removed = oldPaths.filter((path) => !newPaths.includes(path));
+  if (!changes.length) return null;
+  const labels: Record<string, string> = {
+    title: t.project.name,
+    concept: t.project.concept,
+    genre: t.workspaceUi.genre,
+    location: t.workspaceUi.location,
+    locationType: t.workspaceUi.locationType,
+    people: t.workspaceUi.people,
+    photoCount: t.workspaceUi.photos,
+    retouchedCount: t.workspaceUi.retouched,
+    revisionLimit: t.workspaceUi.revisions,
+    quantity: t.workspaceUi.quantity,
+    deliveryDueAt: t.workspaceUi.deliveryDue,
+    highlightsDueAt: t.workspaceUi.highlightsDue,
+    previewDueAt: t.workspaceUi.previewDue,
+    selectionDueAt: t.workspaceUi.selectionDue,
+    budget: t.workspaceUi.budget,
+    crew: t.workspaceUi.crew,
+    notes: t.workspaceUi.notes,
+    scheduledStart: t.booking.start,
+    scheduledEnd: t.booking.end,
+    referencePaths: t.project.reference,
+    shotList: t.project.shotList,
+    lighting: t.project.lighting,
+    checklist: t.project.checklist,
+    milestones: t.project.milestones,
+  };
+  const format = (value: string | number | string[] | undefined, key: string) => {
+    if (key === 'referencePaths') return String(Array.isArray(value) ? value.length : 0);
+    if (Array.isArray(value)) return value.join(', ') || '—';
+    if (
+      typeof value === 'string' &&
+      (key.startsWith('scheduled') || key.endsWith('At')) &&
+      Number.isFinite(Date.parse(value))
+    )
+      return dateTime(value, language, SHOOT_TIME_ZONE);
+    return value == null || value === '' ? '—' : String(value);
+  };
+  return (
+    <section className="brief-changes" aria-label={language === 'vi' ? 'Thay đổi' : 'Changes'}>
+      <strong>
+        {language === 'vi' ? 'Thay đổi' : 'Changes'} ({changes.length})
+      </strong>
+      <ul>
+        {changes.map(({ key, before: oldValue, after: newValue }) => (
+          <li key={key}>
+            <strong>{labels[key] ?? key}</strong>
+            <del>
+              <small>{t.site.beforeChange}</small>
+              {format(oldValue, key)}
+            </del>
+            <ins>
+              <small>{t.site.afterChange}</small>
+              {format(newValue, key)}
+            </ins>
+            {key === 'referencePaths' && Array.isArray(oldValue) && Array.isArray(newValue) && (
+              <>
+                {' '}
+                ({language === 'vi' ? 'thêm' : 'added'}{' '}
+                {newValue.filter((path) => !oldValue.includes(path)).length},{' '}
+                {language === 'vi' ? 'xóa' : 'removed'}{' '}
+                {oldValue.filter((path) => !newValue.includes(path)).length})
+              </>
+            )}
+          </li>
+        ))}
+      </ul>
+      {added.length > 0 && (
+        <>
+          <p>{language === 'vi' ? 'Ảnh đã thêm' : 'Added images'}</p>
+          <BriefReferences workspace={workspace} paths={added} />
+        </>
+      )}
+      {removed.length > 0 && (
+        <>
+          <p>{language === 'vi' ? 'Ảnh đã xóa' : 'Removed images'}</p>
+          <BriefReferences workspace={workspace} paths={removed} />
+        </>
+      )}
     </section>
   );
 }
@@ -699,9 +980,6 @@ function BriefContent({
   const t = useStrings();
   return (
     <>
-      {brief.content.concept ? (
-        <p className="project-description brief-concept">{brief.content.concept}</p>
-      ) : null}
       {brief.content.requirements && (
         <>
           <BriefRequirements booking={w.booking} brief={brief} />
@@ -758,12 +1036,16 @@ function BriefReferences({
   workspace,
   paths = [],
   brief,
+  onRemove,
 }: {
   workspace: Workspace;
   paths?: string[];
   brief?: Workspace['briefs'][number];
+  onRemove?: (index: number) => void;
 }) {
   const t = useStrings();
+  const { language } = useLanguage();
+  const [preview, setPreview] = useState<string | null>(null);
   if (!paths.length) return null;
   const versions = brief && !isOptimisticId(brief.id) ? [brief] : workspace.briefs;
   return (
@@ -776,25 +1058,49 @@ function BriefReferences({
         );
         const savedIndex = saved?.content.requirements?.referencePaths?.indexOf(path) ?? -1;
         return (
-          <InlineImage
-            key={`${index}-${path}`}
-            alt={`${t.project.reference} ${index + 1}`}
-            source={
-              saved && savedIndex >= 0
-                ? {
-                    kind: 'signed',
-                    value: `/v1/bookings/${workspace.booking.id}/brief-versions/${saved.id}/reference?index=${savedIndex}`,
-                  }
-                : { kind: 'reference', value: path }
-            }
-          />
+          <div key={`${index}-${path}`}>
+            <InlineImage
+              alt={`${t.project.reference} ${index + 1}`}
+              onOpen={setPreview}
+              source={
+                saved && savedIndex >= 0
+                  ? {
+                      kind: 'signed',
+                      value: `/v1/bookings/${workspace.booking.id}/brief-versions/${saved.id}/reference?index=${savedIndex}`,
+                    }
+                  : { kind: 'reference', value: path }
+              }
+            />
+            {onRemove && (
+              <Action secondary onClick={() => onRemove(index)}>
+                {language === 'vi' ? 'Xóa' : 'Remove'}
+              </Action>
+            )}
+          </div>
         );
       })}
+      {preview && (
+        <PhotoViewer
+          photos={[{ url: preview, caption: t.project.reference }]}
+          index={0}
+          onChange={() => undefined}
+          onClose={() => setPreview(null)}
+        />
+      )}
     </div>
   );
 }
 function DeliveryPanel({ workspace: w, now }: { workspace: Workspace; now: number }) {
   const t = useStrings();
+  const queryClient = useQueryClient();
+  const [removeFile, setRemoveFile] = useState<{ id: string; fileName: string }>();
+  const removeDelivery = useTask(async (id: string) => {
+    await api(`/v1/bookings/${w.booking.id}/deliveries/${id}`, { method: 'DELETE' });
+    await queryClient.invalidateQueries({
+      predicate: ({ queryKey }) => matchesWorkspace(queryKey[2], w.booking.id),
+    });
+    setRemoveFile(undefined);
+  });
   const [rating, setRating] = useState(w.review?.rating ?? 5);
   const [comment, setComment] = useState(w.review?.comment ?? '');
   const canResubmit = Boolean(
@@ -803,11 +1109,30 @@ function DeliveryPanel({ workspace: w, now }: { workspace: Workspace; now: numbe
     !w.review.reassessmentRequestedAt &&
     !w.review.deletedAt,
   );
-  const add = useTask((transfer: DeliveryUpload) => uploadDelivery(w.booking.id, transfer));
+  const transfer = useFileTransfer();
+  const [position, setPosition] = useState(0);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const add = useTask(async (batch: DeliveryUpload[]) => {
+    for (const [index, item] of batch.entries()) {
+      if (!mounted.current) return;
+      setPosition(index);
+      let registered = false;
+      await transfer.run(async (control) => {
+        await uploadDelivery(w.booking.id, item, control);
+        registered = true;
+      });
+      if (!registered) return;
+    }
+  });
   const targets = w.isProvider && w.booking.status === 'proofing' ? retouchPhotos(w) : null;
   const [savingLink, setSavingLink] = useState(false);
   const editingDelivery = w.isProvider && w.booking.status === 'proofing';
-  const hasDrivePicks = w.driveSources?.some((source) => source.selectedNames.length);
   const filesByPhoto = new Map(w.deliveries.map((file) => [file.originalImageId, file]));
   const photoFormats =
     'image/jpeg,image/png,image/webp,.dng,.cr2,.cr3,.nef,.arw,.raf,.orf,.rw2,.raw';
@@ -817,25 +1142,18 @@ function DeliveryPanel({ workspace: w, now }: { workspace: Workspace; now: numbe
       : post(`/v1/bookings/${w.booking.id}/reviews`, { rating, comment }),
   );
   return (
-    <section className="panel">
+    <section className="panel booking-delivery">
       <h2>{t.booking.delivery}</h2>
       {w.booking.status === 'completed' && <PortfolioSamples workspace={w} />}
       {['delivered', 'completed'].includes(w.booking.status) &&
         w.deliveries.some((file) => !file.driveUrl) && (
           <>
-            <p>{t.workspaceUi.finalFileHint}</p>
+            {w.isClient && <p>{t.workspaceUi.finalFileHint}</p>}
             <DeliveryArchive bookingId={w.booking.id} files={w.deliveries} />
           </>
         )}
       {w.booking.status === 'proofing' && w.isProvider && w.gallery ? (
         <>
-          <p role="status">
-            {targets?.length
-              ? t.workspaceUi.retouchDeliveryHint
-              : workspaceProofingStage(w) === 'awaitingSelectionApproval'
-                ? t.workspaceUi.stageFilesHint
-                : t.workspaceUi.deliverFilesHint}
-          </p>
           <PreviewSources
             delivery
             bookingId={w.booking.id}
@@ -848,13 +1166,13 @@ function DeliveryPanel({ workspace: w, now }: { workspace: Workspace; now: numbe
             onBusyChange={setSavingLink}
           >
             <FilePicker
-              label={
-                targets?.length && !hasDrivePicks
-                  ? t.workspaceUi.deliverArchive
-                  : t.booking.addDelivery
-              }
-              accept={targets?.length && !hasDrivePicks ? '.zip' : photoFormats + ',.zip'}
-              onFile={(file) => add.mutate({ file })}
+              label={t.workspaceUi.deliverArchive}
+              accept={photoFormats + ',.zip'}
+              multiple
+              onFiles={(files) => {
+                setPosition(0);
+                add.mutate(files.map((file) => ({ file, round: w.gallery?.round })));
+              }}
               disabled={add.isPending}
             />
             <BookingControls
@@ -866,65 +1184,142 @@ function DeliveryPanel({ workspace: w, now }: { workspace: Workspace; now: numbe
           </PreviewSources>
         </>
       ) : null}
-      {w.booking.status === 'delivered' && (
-        <BookingControls workspace={w} now={now} photoDeliveryOnly />
-      )}
-      {editingDelivery && <p className="muted">{t.workspaceUi.originalFileHint}</p>}
-      {targets?.map((photo) => {
+      {targets?.map((photo, index) => {
         const originalImageId = photo.originalImageId ?? photo.id;
         const current = filesByPhoto.get(originalImageId);
         return (
           <div className="retouch-delivery" key={originalImageId}>
             <PreviewThumbnail photo={photo} />
             <div>
-              <strong>{photo.caption || t.booking.selected}</strong>
+              <strong>
+                {t.profileUi.photo} {index + 1}
+              </strong>
               {current && (
                 <div role="status">
                   <a href={current.url || undefined} target="_blank" rel="noreferrer">
                     {current.fileName}
                   </a>
+                  {!isOptimisticId(current.id) && (
+                    <button
+                      type="button"
+                      className="text-button"
+                      onClick={() => setRemoveFile(current)}
+                    >
+                      {t.delete}
+                    </button>
+                  )}
                 </div>
               )}
             </div>
             <FilePicker
               label={current ? t.workspaceUi.replaceDelivery : t.workspaceUi.chooseDelivery}
               accept={photoFormats}
-              onFile={(file) => add.mutate({ file, originalImageId, round: w.gallery?.round })}
+              onFile={(file) => {
+                setPosition(0);
+                add.mutate([{ file, originalImageId, round: w.gallery?.round }]);
+              }}
               disabled={add.isPending}
             />
           </div>
         );
       })}
+      {add.isPending && (
+        <div className="row wrap" role="status">
+          <span>
+            {add.variables.length > 1 && `${position + 1}/${add.variables.length} · `}
+            {add.variables[position]?.file.name}
+          </span>
+          {transfer.stage === 'registering' ? (
+            t.workspaceUi.registeringFile
+          ) : (
+            <>
+              <progress max={1} value={transfer.progress} aria-label={t.booking.addDelivery} />
+              <Action secondary onClick={transfer.cancel}>
+                {t.cancel}
+              </Action>
+            </>
+          )}
+        </div>
+      )}
+      {transfer.stage === 'cancelled' && <p role="status">{t.statuses.cancelled}</p>}
       <Feedback error={add.error} />
       {add.isError && add.variables && (
-        <Action secondary onClick={() => add.mutate(add.variables)}>
-          {t.retry}
-        </Action>
+        <div className="row wrap">
+          <Action
+            secondary
+            onClick={() => {
+              const rest = add.variables.slice(position);
+              setPosition(0);
+              add.mutate(rest);
+            }}
+          >
+            {t.retry}
+          </Action>
+          <Action secondary onClick={() => add.reset()}>
+            {t.site.removeFile}
+          </Action>
+        </div>
       )}
       {w.deliveries
         .filter((file) => !editingDelivery || (!file.driveUrl && !file.originalImageId))
         .map((file) => (
-          <a
-            className="list-row"
-            href={file.url || undefined}
-            download={file.driveUrl ? undefined : file.fileName}
-            key={file.id}
-            target="_blank"
-            rel="noreferrer"
-            aria-disabled={isOptimisticId(file.id) || !file.url}
-            tabIndex={isOptimisticId(file.id) || !file.url ? -1 : undefined}
-          >
-            <span>
-              {file.fileName}
-              {file.sizeBytes ? ` · ${(Number(file.sizeBytes) / 1048576).toFixed(1)} MiB` : ''}
-            </span>
-            <span>
-              {isOptimisticId(file.id) || !file.url
-                ? t.sync.pending
-                : `${file.driveUrl ? t.workspaceUi.openDriveLink : t.booking.download} ↗`}
-            </span>
-          </a>
+          <div className="delivery-file-row" key={file.id}>
+            <a
+              className="list-row"
+              href={file.url || undefined}
+              download={file.driveUrl ? undefined : file.fileName}
+              target="_blank"
+              rel="noreferrer"
+              aria-disabled={isOptimisticId(file.id) || !file.url}
+              tabIndex={isOptimisticId(file.id) || !file.url ? -1 : undefined}
+            >
+              {file.url &&
+                !file.driveUrl &&
+                ['image/jpeg', 'image/png', 'image/webp'].includes(file.mimeType ?? '') && (
+                  <img loading="lazy" className="delivery-file-preview" src={file.url} alt="" />
+                )}
+              <span className="delivery-file-name" title={file.fileName}>
+                {file.fileName}
+                {file.sizeBytes ? ` · ${(Number(file.sizeBytes) / 1048576).toFixed(1)} MiB` : ''}
+              </span>
+              <span>
+                {isOptimisticId(file.id) || !file.url
+                  ? t.sync.pending
+                  : `${file.driveUrl ? t.workspaceUi.openDriveLink : t.booking.download} ↗`}
+              </span>
+            </a>
+            {editingDelivery && !file.driveUrl && !isOptimisticId(file.id) && (
+              <button type="button" className="text-button" onClick={() => setRemoveFile(file)}>
+                {t.delete}
+              </button>
+            )}
+          </div>
         ))}
+      {removeFile && (
+        <Modal
+          title={t.site.removeFile}
+          closeDisabled={removeDelivery.isPending}
+          onClose={() => setRemoveFile(undefined)}
+        >
+          <p>{removeFile.fileName}</p>
+          <Feedback error={removeDelivery.error} />
+          <div className="row wrap modal-confirm-actions">
+            <Action
+              secondary
+              disabled={removeDelivery.isPending}
+              onClick={() => setRemoveFile(undefined)}
+            >
+              {t.cancel}
+            </Action>
+            <Action
+              pending={removeDelivery.isPending}
+              onClick={() => removeDelivery.mutate(removeFile.id)}
+            >
+              {t.delete}
+            </Action>
+          </div>
+        </Modal>
+      )}
       {w.isClient && w.review?.moderationReason ? (
         <p>
           {t.workspaceUi.reviewHidden} · {w.review.moderationReason}
@@ -964,6 +1359,7 @@ function DeliveryPanel({ workspace: w, now }: { workspace: Workspace; now: numbe
         </Form>
       ) : w.review && !w.review.deletedAt ? (
         <blockquote className="review">
+          <strong className="delivery-review-title">{t.booking.review}</strong>
           {'★'.repeat(w.review.rating)}
           <p>{w.review.comment}</p>
         </blockquote>

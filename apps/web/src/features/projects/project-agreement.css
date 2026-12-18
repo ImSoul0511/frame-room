@@ -1,0 +1,81 @@
+.project-agreement-sections {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+.project-agreement-section {
+  display: grid;
+  gap: 0.875rem;
+  min-width: 0;
+  padding: 1rem 1.125rem;
+  background: var(--fr-paper);
+  border: 1px solid var(--fr-line);
+  border-radius: 0.875rem;
+  overflow-wrap: anywhere;
+}
+.brief-version .project-agreement-section > h4 {
+  font-family: inherit;
+  font-size: 0.9375rem;
+  font-weight: 650;
+  margin: 0;
+  padding-bottom: 0.625rem;
+  border-bottom: 1px solid var(--fr-line);
+}
+.project-agreement-section .project-agreement-info > div {
+  background: var(--fr-soft);
+  border-radius: 0.625rem;
+  padding: 0.75rem 0.875rem;
+  min-width: 0;
+}
+.project-agreement-section .project-agreement-info {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: 0.75rem;
+}
+.project-agreement-section .project-agreement-metrics {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 0;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+.project-agreement-section .project-agreement-metrics > div {
+  background: var(--fr-soft);
+  padding: 0.75rem 0.875rem;
+  border-radius: 0.625rem;
+  min-width: 0;
+}
+.brief-version .project-agreement-section .project-agreement-crew {
+  border: 0;
+  padding: 0;
+  grid-template-columns: minmax(7rem, 30%) minmax(0, 1fr);
+  margin: 0;
+  row-gap: 0.875rem;
+}
+.brief-version .project-agreement-section .project-agreement-crew dd {
+  margin: 0;
+}
+@media (max-width: 480px) {
+  .project-agreement-section {
+    padding: 0.875rem;
+  }
+  .project-agreement-section .project-agreement-metrics {
+    grid-template-columns: 1fr;
+  }
+  .project-agreement-section .project-agreement-metrics > div {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.75rem;
+  }
+  .project-agreement-section .project-agreement-metrics dd {
+    order: 1;
+  }
+  .brief-version .project-agreement-section .project-agreement-crew {
+    grid-template-columns: 1fr;
+    gap: 0.375rem;
+  }
+  .brief-version .project-agreement-section .project-agreement-crew dd + dt {
+    margin-top: 0.625rem;
+  }
+}

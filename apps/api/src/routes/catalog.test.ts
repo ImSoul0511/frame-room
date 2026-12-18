@@ -1603,6 +1603,70 @@ describe('POST /v1/portfolios/:id/images and PATCH /v1/portfolio-images/:id/tags
     expect(repo.insertPortfolioImage).not.toHaveBeenCalled();
   });
 
+  it('only lets the owner select a visible portfolio cover', async () => {
+    vi.mocked(repo.findPortfolioImageOwnership).mockResolvedValue({
+      imageId: IMAGE_ID,
+      id: PORTFOLIO_ID,
+      photographerId: PHOTOGRAPHER_ID,
+      studioId: null,
+      status: 'published',
+      publishedAt: null,
+    });
+    vi.mocked(repo.findPhotographerIdByUser).mockResolvedValue(PHOTOGRAPHER_ID);
+    const app = await buildTestApp();
+    const choose = () =>
+      app.inject({
+        method: 'POST',
+        url: `/v1/portfolio-images/${IMAGE_ID}/cover`,
+        payload: {},
+        headers: AUTH,
+      });
+    expect((await choose()).statusCode).toBe(204);
+    vi.mocked(repo.findPhotographerIdByUser).mockResolvedValue(NONE);
+    expect((await choose()).statusCode).toBe(403);
+    vi.mocked(repo.findPortfolioImageOwnership).mockResolvedValue(undefined);
+    expect((await choose()).statusCode).toBe(404);
+  });
+
+  it('authorizes photo moves and rejects moderated portfolios', async () => {
+    vi.mocked(repo.findPortfolioImageOwnership).mockResolvedValue({
+      imageId: IMAGE_ID,
+      id: PORTFOLIO_ID,
+      photographerId: PHOTOGRAPHER_ID,
+      studioId: null,
+      status: 'published',
+      publishedAt: null,
+    });
+    vi.mocked(repo.findPhotographerIdByUser).mockResolvedValue(PHOTOGRAPHER_ID);
+    const app = await buildTestApp();
+    const move = () =>
+      app.inject({
+        method: 'POST',
+        url: `/v1/portfolio-images/${IMAGE_ID}/move`,
+        payload: { direction: 'earlier' },
+        headers: AUTH,
+      });
+    expect((await move()).statusCode).toBe(204);
+    expect(repo.movePortfolioImage).toHaveBeenCalledWith(
+      expect.anything(),
+      PORTFOLIO_ID,
+      IMAGE_ID,
+      'earlier',
+    );
+    vi.mocked(repo.findPhotographerIdByUser).mockResolvedValue(NONE);
+    expect((await move()).statusCode).toBe(403);
+    vi.mocked(repo.findPhotographerIdByUser).mockResolvedValue(PHOTOGRAPHER_ID);
+    vi.mocked(repo.findPortfolioImageOwnership).mockResolvedValue({
+      imageId: IMAGE_ID,
+      id: PORTFOLIO_ID,
+      photographerId: PHOTOGRAPHER_ID,
+      studioId: null,
+      status: 'hidden',
+      publishedAt: null,
+    });
+    expect((await move()).statusCode).toBe(409);
+  });
+
   it('edits just the caption without replacing existing tags or provenance', async () => {
     vi.mocked(repo.findPortfolioImageOwnership).mockResolvedValue({
       imageId: IMAGE_ID,

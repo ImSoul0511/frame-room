@@ -124,7 +124,12 @@ for (const width of [1280, 375]) {
     await expect.poll(() => requests.at(-1)?.get('sort')).toBe('oldest');
     await photos.first().click();
     await expect(page).toHaveURL(/\/portfolios\/same-album\/photos\/photo-0$/);
-    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page).toHaveURL(/\/inspiration(?:\?|$)/);
+    await expect(photos.first()).toBeVisible();
+    await page.goto('/portfolios/same-album/photos/photo-0');
+    await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click();
     await expect(page.locator('.photo-detail-visual img')).toHaveAttribute('src', /portrait.webp/);
     const detailImage = page.locator('.photo-detail-visual img');
     await expect

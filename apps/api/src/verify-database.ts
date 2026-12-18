@@ -552,39 +552,37 @@ try {
       await tx.execute('update creative_projects set version=version+1 where id=$1', [b.projectId]);
       await denied(tx, () => confirmAction(tx, client, a.id), 'stale_action');
       await actor(tx, manager);
-      await denied(
-        tx,
-        () =>
-          transition(tx, b.id, {
-            to: 'in_progress',
-            version: b.version,
-            reason: '',
-            resourceIds: [],
-          }),
-        'shoot_confirmation_closed',
-      );
-      await tx.execute(
-        `update bookings set scheduled_start=now()-interval '1 hour'-(scheduled_end-scheduled_start),
-         scheduled_end=now()-interval '1 hour' where id=$1`,
-        [b.id],
-      );
-      await tx.execute(
-        `update schedule_entries e set during=tstzrange(b.scheduled_start,b.scheduled_end,'[)')
-         from bookings b where b.id=$1 and e.booking_id=b.id`,
-        [b.id],
-      );
+      const originalSchedule = [b.scheduledStart, b.scheduledEnd];
       b = await transition(tx, b.id, {
         to: 'in_progress',
         version: b.version,
         reason: '',
         resourceIds: [],
       });
+      assert.deepEqual([b.scheduledStart, b.scheduledEnd], originalSchedule);
       const gallery = await tx.one<{ id: string }>('select id from galleries where booking_id=$1', [
         b.id,
       ]);
       const image = await tx.one<{ id: string }>(
         'insert into gallery_images(gallery_id,storage_path,width,height) values($1,$2,200,200) returning id',
         [gallery.id, `${b.id}/${randomUUID()}.webp`],
+      );
+      // Publishing previews still requires the agreed start, even after early confirmation.
+      await denied(
+        tx,
+        () =>
+          transition(tx, b.id, { to: 'proofing', version: b.version, reason: '', resourceIds: [] }),
+        'submission_too_early',
+      );
+      await tx.execute(
+        `update bookings set scheduled_start=now()-interval '1 hour',
+         scheduled_end=now()+interval '1 hour' where id=$1`,
+        [b.id],
+      );
+      await tx.execute(
+        `update schedule_entries e set during=tstzrange(b.scheduled_start,b.scheduled_end,'[)')
+         from bookings b where b.id=$1 and e.booking_id=b.id`,
+        [b.id],
       );
       b = await transition(tx, b.id, {
         to: 'proofing',

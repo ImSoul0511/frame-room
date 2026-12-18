@@ -10,7 +10,7 @@ import { useApi, useTask } from '../lib/hooks';
 import { useStrings } from '../lib/i18n';
 import { Action, Feedback, Modal, PageHeading, QueryState, Select } from '../components/ui';
 import { PhotographerForm } from '../features/catalog/ProviderForms';
-import { ReportButton } from './SettingsPage';
+import { PortfolioAuthor, PortfolioMenu, AlbumTags } from '../features/catalog/PortfolioViewer';
 import { PhotoGallery } from '../features/profiles/PhotoGallery';
 import { PortfolioUpload } from '../features/catalog/PortfolioUpload';
 import { SampleBookingPicker } from '../features/booking/PortfolioSamples';
@@ -37,7 +37,7 @@ export function PortfolioPage({ studio }: { studio?: Studio }) {
       <header className="portfolio-list-heading">
         <h1>{t.workspaceUi.portfolioNav}</h1>
         <div className="portfolio-editor-toolbar">
-          {personal && <SampleBookingPicker />}
+          {(personal || studio?.role === 'manager') && <SampleBookingPicker />}
           <Link
             className="button-link dark"
             to={studio ? `/studio/${studio.id}/portfolio/new` : '/portfolio/new'}
@@ -76,6 +76,7 @@ export function PortfolioDetailPage() {
   const update = useTask(async () => {
     if (!input.success) return;
     await patch(`/v1/portfolios/${id}`, input.data);
+    await detail.refetch();
     setInfo(null);
   });
   const publish = useTask(async () => {
@@ -97,13 +98,18 @@ export function PortfolioDetailPage() {
       <div className="portfolio-editor">
         <header className="portfolio-editor-header">
           <div>
-            <h1>{p.title}</h1>
             <span className="muted">
               {photos.length} {t.profileUi.photos} · {t.portfolio[p.status]}
             </span>
           </div>
           <div className="portfolio-editor-toolbar">
-            <PortfolioUpload key={id} portfolioId={id} photos={photos} />
+            <PortfolioUpload
+              key={id}
+              portfolioId={id}
+              photos={photos}
+              studioId={p.studioId ?? undefined}
+              allowApproved={p.status !== 'hidden'}
+            />
             {p.status === 'published' && (
               <Link
                 className="album-tool"
@@ -128,68 +134,110 @@ export function PortfolioDetailPage() {
               </Link>
             )}
             {p.status === 'draft' && photos.length > 0 && (
-              <Action pending={publish.isPending} onClick={() => publish.mutate()}>
+              <Action
+                pending={publish.isPending}
+                disabled={Boolean(info) || update.isPending || remove.isPending}
+                onClick={() => publish.mutate()}
+              >
                 {t.site.publish}
               </Action>
             )}
-            <button
-              className="album-tool"
-              type="button"
-              title={t.portfolio.albumSettings}
-              aria-label={t.portfolio.albumSettings}
-              onClick={() => {
-                setStatus(p.status);
-                update.reset();
-                remove.reset();
-                setInfo({ title: p.title, description: p.description, genre: p.genre });
-              }}
-            >
-              <svg
-                aria-hidden="true"
-                width="19"
-                height="19"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.7"
-                strokeLinecap="round"
-                strokeLinejoin="round"
+            <PortfolioMenu album={p} editing>
+              <Action
+                secondary
+                pending={remove.isPending}
+                disabled={update.isPending}
+                onClick={() => {
+                  if (window.confirm(t.portfolio.deleteAlbum + ' · ' + p.title + '?'))
+                    remove.mutate(undefined, {
+                      onSuccess: () =>
+                        nav(
+                          p.studioId ? '/studio/' + p.studioId + '?tab=portfolio' : '/portfolio',
+                          { replace: true },
+                        ),
+                    });
+                }}
               >
-                <path d="M3 7h4m5 0h9M3 17h9m5 0h4" />
-                <circle cx="9.5" cy="7" r="2.5" />
-                <circle cx="14.5" cy="17" r="2.5" />
-              </svg>
-            </button>
+                {t.portfolio.deleteAlbum}
+              </Action>
+            </PortfolioMenu>
           </div>
         </header>
-        <Feedback error={publish.error} />
-        {photos.length ? <PhotoGallery photos={photos} portfolio={p} canEdit /> : null}
-        {info ? (
+
+        <Feedback error={publish.error ?? remove.error} />
+        <div className="portfolio-editor-workspace">
+          <div className="portfolio-editor-media">
+            {photos.length ? (
+              <PhotoGallery photos={photos} portfolio={p} canEdit carousel />
+            ) : (
+              <p className="empty-state">{t.discovery.noImage}</p>
+            )}
+          </div>
+
+          <aside className="portfolio-content-panel" aria-label={t.portfolio.editContent}>
+            <div
+              className="portfolio-content-display"
+              role="button"
+              tabIndex={0}
+              aria-label={t.portfolio.editContent}
+              onClick={() => {
+                if (remove.isPending) return;
+                setStatus(p.status);
+                update.reset();
+                setInfo({ title: p.title, description: p.description, genre: p.genre });
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault();
+                  event.currentTarget.click();
+                }
+              }}
+            >
+              <h1>{p.title}</h1>
+              <p className="portfolio-content-description">
+                {p.description || t.portfolio.addDescription}
+              </p>
+              <span className="portfolio-content-genre">
+                {t.genreLabels[p.genre as keyof typeof t.genreLabels]}
+              </span>
+            </div>
+          </aside>
+        </div>
+        {info && (
           <Modal
-            title={t.portfolio.albumSettings}
+            title={t.portfolio.editContent}
+            closeDisabled={update.isPending || remove.isPending}
             onClose={() => {
-              if (!update.isPending && !remove.isPending) setInfo(null);
+              if (!update.isPending && !remove.isPending) {
+                setInfo(null);
+                update.reset();
+              }
             }}
           >
             <div className="form-stack">
-              <AlbumFields value={info} onChange={setInfo} />
-              <Select
-                label={t.portfolio.status}
-                value={status || p.status}
-                onChange={(value) => setStatus(value as Portfolio['status'])}
+              <fieldset
+                className="portfolio-content-fields"
+                disabled={update.isPending || remove.isPending}
               >
-                <option value="draft">{t.portfolio.draft}</option>
-                <option value="published" disabled={!photos.length}>
-                  {t.portfolio.published}
-                </option>
-                {p.status === 'hidden' ? (
-                  <option value="hidden" disabled>
-                    {t.portfolio.hidden}
+                <AlbumFields value={info} onChange={setInfo} />
+                <Select
+                  label={t.portfolio.status}
+                  value={status || p.status}
+                  onChange={(value) => setStatus(value as Portfolio['status'])}
+                >
+                  <option value="draft">{t.portfolio.draft}</option>
+                  <option value="published" disabled={!photos.length}>
+                    {t.portfolio.published}
                   </option>
-                ) : null}
-              </Select>
-              <Feedback error={update.error ?? remove.error} />
-              <div className="row wrap">
+                  {p.status === 'hidden' && (
+                    <option value="hidden" disabled>
+                      {t.portfolio.hidden}
+                    </option>
+                  )}
+                </Select>
+              </fieldset>
+              <Feedback error={update.error} />
+              <div className="row wrap portfolio-content-actions">
                 <Action
                   pending={update.isPending}
                   disabled={
@@ -207,38 +255,46 @@ export function PortfolioDetailPage() {
                 </Action>
                 <Action
                   secondary
-                  pending={remove.isPending}
                   disabled={update.isPending}
                   onClick={() => {
-                    if (window.confirm(`${t.portfolio.deleteAlbum} · ${p.title}?`))
-                      remove.mutate(undefined, {
-                        onSuccess: () =>
-                          nav(p.studioId ? `/studio/${p.studioId}?tab=portfolio` : '/portfolio', {
-                            replace: true,
-                          }),
-                      });
+                    setInfo(null);
+                    update.reset();
                   }}
                 >
-                  {t.portfolio.deleteAlbum}
+                  {t.cancel}
                 </Action>
               </div>
             </div>
           </Modal>
-        ) : null}
+        )}
       </div>
     );
   }
   return (
-    <>
-      <PageHeading title={p.title} action={<ReportButton targetType="portfolio" targetId={id} />} />
-      {p.description && <p className="album-description">{p.description}</p>}
-      <div className="gallery-heading">
-        <p className="eyebrow">{t.genreLabels[p.genre as keyof typeof t.genreLabels]}</p>
-        <span className="muted">
-          {photos.length} {t.profileUi.photos}
-        </span>
+    <article className="portfolio-post">
+      <header className="portfolio-post-header">
+        <PortfolioAuthor album={p} />
+        <PortfolioMenu album={p} />
+      </header>
+      <div className="post-intro">
+        <div>
+          <h1>{p.title}</h1>
+          {p.description && <p className="album-description">{p.description}</p>}
+        </div>
+        <div>
+          <AlbumTags album={p} photos={photos} />
+          <small>
+            {photos.length} {t.profileUi.photos}
+          </small>
+        </div>
       </div>
-      <PhotoGallery photos={photos} portfolio={p} />
-    </>
+      {photos.length ? (
+        <PhotoGallery photos={photos} portfolio={p} />
+      ) : (
+        <p className="empty-state" role="status">
+          {t.discovery.noImage}
+        </p>
+      )}
+    </article>
   );
 }

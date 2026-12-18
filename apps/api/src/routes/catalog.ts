@@ -724,6 +724,42 @@ export const catalogModule: ApiModule = {
     });
 
     defineRoute(app, deps, {
+      method: 'POST',
+      url: '/v1/portfolio-images/:id/cover',
+      summary: 'Choose a visible photo as the cover of its owned portfolio.',
+      access: 'verified',
+      params: idParamsSchema,
+      body: z.object({}),
+      status: 204,
+      envelope: false,
+      response: z.undefined(),
+      errors: [403, 404, 409],
+      handler: async ({ actor, params, transaction }) => {
+        await transaction((tx) => catalog.setPortfolioCover(tx, actor.id, params.id));
+        return undefined;
+      },
+    });
+
+    defineRoute(app, deps, {
+      method: 'POST',
+      url: '/v1/portfolio-images/:id/move',
+      summary: 'Move an owned portfolio photo earlier or later.',
+      access: 'verified',
+      params: idParamsSchema,
+      body: z.object({ direction: z.enum(['earlier', 'later']) }),
+      status: 204,
+      envelope: false,
+      response: z.undefined(),
+      errors: [403, 404, 409],
+      handler: async ({ actor, params, body, transaction }) => {
+        await transaction((tx) =>
+          catalog.movePortfolioImage(tx, actor.id, params.id, body.direction),
+        );
+        return undefined;
+      },
+    });
+
+    defineRoute(app, deps, {
       method: 'PATCH',
       url: '/v1/portfolio-images/:id/tags',
       summary: 'Replace tag assignments on a portfolio image.',

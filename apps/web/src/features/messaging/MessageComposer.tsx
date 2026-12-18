@@ -17,6 +17,8 @@ export function MessageComposer({
   error,
   uploadError,
   quickAction,
+  packagePreview,
+  onRemovePackage,
   onTextChange,
   onRemoveAttachment,
   onFile,
@@ -33,6 +35,8 @@ export function MessageComposer({
   error: Error | null;
   uploadError: Error | null;
   quickAction?: ReactNode;
+  packagePreview?: ReactNode;
+  onRemovePackage?: () => void;
   onTextChange: (value: string) => void;
   onRemoveAttachment: () => void;
   onFile: (image: File) => void;
@@ -73,6 +77,14 @@ export function MessageComposer({
       }}
     >
       {senderLabel ? <small className="messenger-sender-label">{senderLabel}</small> : null}
+      {packagePreview && (
+        <div className="messenger-attachment-ready">
+          {packagePreview}
+          <button type="button" onClick={onRemovePackage}>
+            {t.delete}
+          </button>
+        </div>
+      )}
       {image || attachment ? (
         <div className="messenger-attachment-ready">
           {image && (
@@ -90,7 +102,7 @@ export function MessageComposer({
           <button
             className="messenger-remove-attachment"
             type="button"
-            disabled={isUploading || isSending}
+            disabled={isSending}
             onClick={onRemoveAttachment}
           >
             {t.delete}

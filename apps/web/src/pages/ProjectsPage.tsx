@@ -1,5 +1,6 @@
 import type { Studio } from '../lib/types';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { projectInputSchema, type CreativeProject } from '@frameroom/shared';
 import type { ProjectInvitation } from '@frameroom/shared';
@@ -12,7 +13,6 @@ import {
   sortProjects,
   needsAction,
 } from '../features/projects/project-list';
-import { ProjectArchiveAction } from '../features/projects/ProjectArchiveAction';
 import { SHOOT_TIME_ZONE } from '../features/booking/booking-schedule';
 import { useApi, useTask } from '../lib/hooks';
 import { useLanguage, useStrings } from '../lib/i18n';
@@ -37,6 +37,7 @@ export function ProjectsPage({ studio }: { studio?: Studio }) {
   const { language } = useLanguage();
   const [params, setParams] = useSearchParams();
   const archived = params.get('archived') === 'true';
+  const showInvites = !studio && !archived && params.get('tab') === 'invitations';
   const filters = new URLSearchParams();
   if (studio) filters.set('studioId', studio.id);
   if (archived) filters.set('archived', 'true');
@@ -45,16 +46,32 @@ export function ProjectsPage({ studio }: { studio?: Studio }) {
     true,
     30000,
   );
-  const incoming = useApi<ProjectInvitation[]>(
-    '/v1/me/project-invitations',
-    !studio && !archived,
-    30000,
-  );
+  const incoming = useApi<ProjectInvitation[]>('/v1/me/project-invitations', !studio, 30000);
+  const client = useQueryClient();
+  const { session, profile } = useAuth();
+  const target = showInvites ? params.get('invitation') : null;
+  const selectedInvite = incoming.data?.find((i) => i.id === target)?.id;
+  const refreshInvites = incoming.refetch;
+  useEffect(() => {
+    if (showInvites) void refreshInvites({ cancelRefetch: false });
+  }, [showInvites, target, refreshInvites]);
+  useEffect(() => {
+    if (!selectedInvite) return;
+    const card = document.getElementById('invitation-' + selectedInvite);
+    card?.focus({ preventScroll: true });
+    card?.scrollIntoView({ block: 'nearest' });
+  }, [selectedInvite]);
   const respond = useTask(async ({ id, accept }: { id: string; accept: boolean }) => {
     await patch('/v1/me/project-invitations/' + id, { accept });
-    await Promise.all([incoming.refetch(), projects.refetch()]);
+    await Promise.all([
+      incoming.refetch(),
+      projects.refetch(),
+      client.invalidateQueries({
+        queryKey: ['api', session?.user.id],
+        predicate: ({ queryKey }) => String(queryKey[2]).startsWith('/v1/me/notifications'),
+      }),
+    ]);
   });
-  const { session, profile } = useAuth();
   const [order, setOrder] = useState('updated');
   const visible = (projects.data ?? []).filter((p) => !studio || belongsToStudio(p, studio.id));
   const sorted = sortProjects(visible, order, language, projects.dataUpdatedAt);
@@ -93,7 +110,7 @@ export function ProjectsPage({ studio }: { studio?: Studio }) {
   const [idea, setIdea] = useState('');
   const [fieldErrors, setFieldErrors] = useState<{ title?: string; idea?: string }>({});
   const navigate = useNavigate();
-  const dateFormat = new Intl.DateTimeFormat(language === 'vi' ? 'vi-VN' : 'en-US', {
+  const dateFormat = new Intl.DateTimeFormat(language === 'vi' ? 'vi-VN' : 'en-GB', {
     dateStyle: 'medium',
   });
   const create = useTask(
@@ -108,35 +125,6 @@ export function ProjectsPage({ studio }: { studio?: Studio }) {
   );
   return (
     <div className="projects-index">
-      {!studio && !archived && (
-        <>
-          <Feedback error={incoming.error ?? respond.error} />
-          {incoming.data?.map((i) => (
-            <section key={i.id} className="panel row wrap">
-              <div>
-                <strong>{i.title}</strong>
-                <p>
-                  {t.project.invitedBy} {i.inviter}
-                </p>
-                {i.locked && <p>{t.errors.roster_locked}</p>}
-              </div>
-              <Action
-                disabled={respond.isPending || i.locked}
-                onClick={() => respond.mutate({ id: i.id, accept: true })}
-              >
-                {t.project.joinProject}
-              </Action>
-              <Action
-                secondary
-                disabled={respond.isPending}
-                onClick={() => respond.mutate({ id: i.id, accept: false })}
-              >
-                {t.project.declineInvite}
-              </Action>
-            </section>
-          ))}
-        </>
-      )}
       <PageHeading
         title={t.project.title}
         subtitle={t.project.subtitle}
@@ -150,15 +138,84 @@ export function ProjectsPage({ studio }: { studio?: Studio }) {
         }
       />
       <div className="tabs" role="group" aria-label={t.project.title}>
-        <button type="button" aria-pressed={!archived} onClick={() => showArchive(false)}>
+        <button
+          type="button"
+          aria-pressed={!archived && !showInvites}
+          onClick={() => showArchive(false)}
+        >
           {t.project.current}
         </button>
+        {!studio && (
+          <button
+            type="button"
+            aria-pressed={showInvites}
+            onClick={() => setParams({ tab: 'invitations' })}
+          >
+            {t.project.invitations}
+            {incoming.data?.length ? (
+              <span className="project-invite-count">{incoming.data.length}</span>
+            ) : null}
+          </button>
+        )}
         <button type="button" aria-pressed={archived} onClick={() => showArchive(true)}>
           {t.project.archived}
         </button>
       </div>
-      <QueryState query={projects} />
-      {projects.isSuccess && visible.length === 0 && (
+      {showInvites ? (
+        <section className="sent-invitations project-invites">
+          <h2>{t.workspaceUi.projectInvitation}</h2>
+          <QueryState query={incoming} />
+          <Feedback error={respond.error} />
+          {incoming.isSuccess && !incoming.data.length && (
+            <p className="muted">{t.project.noInvitations}</p>
+          )}
+          {incoming.data?.length ? (
+            <ul>
+              {incoming.data.map((i) => (
+                <li
+                  key={i.id}
+                  id={'invitation-' + i.id}
+                  data-target={target === i.id || undefined}
+                  tabIndex={-1}
+                  aria-label={i.title}
+                >
+                  <div>
+                    <strong>{i.title}</strong>
+                    <p>
+                      {t.project.invitedBy} {i.inviter}
+                      {i.studioName && (
+                        <strong>
+                          {' '}
+                          · {t.project.representing} {i.studioName}
+                        </strong>
+                      )}
+                    </p>
+                    {i.locked && <p>{t.errors.roster_locked}</p>}
+                  </div>
+                  <div className="row wrap">
+                    <Action
+                      disabled={respond.isPending || i.locked}
+                      onClick={() => respond.mutate({ id: i.id, accept: true })}
+                    >
+                      {t.project.joinProject}
+                    </Action>
+                    <Action
+                      secondary
+                      disabled={respond.isPending}
+                      onClick={() => respond.mutate({ id: i.id, accept: false })}
+                    >
+                      {t.project.declineInvite}
+                    </Action>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </section>
+      ) : (
+        <QueryState query={projects} />
+      )}
+      {!showInvites && projects.isSuccess && visible.length === 0 && (
         <section className="projects-empty">
           <h2>{archived ? t.project.emptyArchive : t.project.empty}</h2>
           <p>{archived ? t.project.archiveHint : t.project.emptyHint}</p>
@@ -169,7 +226,7 @@ export function ProjectsPage({ studio }: { studio?: Studio }) {
           )}
         </section>
       )}
-      {invitations?.length ? (
+      {!showInvites && invitations.length ? (
         <section className="sent-invitations" aria-labelledby="sent-invitations-heading">
           <h2 id="sent-invitations-heading">{t.booking.sentInvitations}</h2>
           <ul>
@@ -208,7 +265,7 @@ export function ProjectsPage({ studio }: { studio?: Studio }) {
           </ul>
         </section>
       ) : null}
-      {visible.length > 0 && (
+      {!showInvites && visible.length > 0 && (
         <section className="projects-list">
           <div className="projects-toolbar">
             <h2>
@@ -295,10 +352,6 @@ export function ProjectsPage({ studio }: { studio?: Studio }) {
                       <span aria-hidden="true">→</span>
                     </div>
                   </Link>
-                  {(p.canManageProject ?? p.ownerId === session?.user.id) &&
-                    (archived || p.bookingStatus === 'completed') && (
-                      <ProjectArchiveAction id={p.id} archived={archived} />
-                    )}
                 </li>
               );
             })}
@@ -320,11 +373,7 @@ export function ProjectsPage({ studio }: { studio?: Studio }) {
                       ? t.project.nameTooLong
                       : t.project.nameRequired
                     : undefined,
-                  idea: fields.idea
-                    ? idea.trim()
-                      ? t.project.ideaTooLong
-                      : t.project.ideaRequired
-                    : undefined,
+                  idea: fields.idea ? t.project.ideaTooLong : undefined,
                 });
                 return;
               }
@@ -363,7 +412,6 @@ export function ProjectsPage({ studio }: { studio?: Studio }) {
                 setFieldErrors((errors) => ({ ...errors, idea: undefined }));
               }}
               placeholder={t.project.placeholder}
-              required
               error={fieldErrors.idea}
             />
             <Feedback error={create.error} />

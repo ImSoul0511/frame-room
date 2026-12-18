@@ -19,6 +19,8 @@ export type AlbumDraft = {
   photos: LocalPhoto[];
   saved: number;
   submissionId: string;
+  approvedPhotos?: { bookingId: string; deliveryId: string; info?: PhotoInfo }[];
+  copiedDeliveryIds?: string[];
 };
 const store = 'drafts';
 let database: Promise<IDBDatabase> | undefined;

@@ -270,6 +270,46 @@ test('a guest tab loads the session when a second tab signs in', async ({ page, 
   await other.close();
 });
 
+test('notification dates remain separate and readable on mobile', async ({ page }, testInfo) => {
+  const { projectUrl, userId } = await mockHeaderSession(page);
+  await page.route(projectUrl + '/**', (route) => route.abort());
+  await page.setViewportSize({ width: 375, height: 812 });
+  const notice = {
+    id: 'notice',
+    event: 'previewDueSoon',
+    bookingId: 'shoot',
+    studioId: null,
+    dueAt: '2040-01-01T03:00:00Z',
+    createdAt: '2039-12-31T03:00:00Z',
+    readAt: null,
+  };
+  await page.route('**/v1/**', (route) => {
+    const path = new URL(route.request().url()).pathname;
+    const data =
+      path === '/v1/me'
+        ? { id: userId, userName: 'viewer', displayName: 'Viewer', roles: ['client'] }
+        : path.endsWith('/summary')
+          ? { items: [notice], unreadCount: 1 }
+          : path.endsWith('/pages')
+            ? { items: [notice], hasMore: false }
+            : [];
+    return route.fulfill({ json: { data } });
+  });
+  await page.goto('/notifications');
+  const card = page.locator('.notification-card').first();
+  await expect(card.locator('.notification-text > time')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+  await page.screenshot({ path: testInfo.outputPath('notification-mobile.png'), fullPage: true });
+  await page.locator('.notification-bell:visible').first().click();
+  const preview = page.locator('#notification-preview');
+  const entry = preview.locator('.notification-text');
+  await expect(preview).toBeInViewport({ ratio: 1 });
+  await expect(entry.locator('small time')).toHaveAttribute('datetime', notice.createdAt);
+  await expect(entry.locator(':scope > time')).toHaveAttribute('datetime', notice.dueAt);
+  expect(await entry.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await page.screenshot({ path: '.artifacts/recovery-notification.png' });
+});
+
 test('notification links open the relevant booking tab and mark just that notice', async ({
   page,
 }) => {

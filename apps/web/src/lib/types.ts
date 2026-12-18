@@ -13,6 +13,7 @@ export interface Studio {
   role: 'manager' | 'photographer';
 }
 export interface Portfolio {
+  publishedAt?: string | null;
   id: string;
   title: string;
   description: string;
@@ -61,7 +62,10 @@ export interface PhotoFeedback {
   y: number | null;
 }
 export interface Brief {
+  createdBy?: string | null;
+  authorName?: string | null;
   status?: 'open' | 'closed';
+  revisionReason?: string | null;
   createdAt?: string;
   id: string;
   version: number;
@@ -138,6 +142,7 @@ export interface Workspace {
     round: number;
     revisionRequestedAt: string | null;
     approvedRound?: number | null;
+    skippedRetouch?: boolean;
     groupingStatus?: 'pending' | 'running' | 'ready' | 'failed' | null;
   } | null;
   proofing: { quota: number; revisions: number; mode?: 'select' | 'album' | 'print' };
@@ -155,10 +160,12 @@ export interface Workspace {
   images: Image[];
   selections: { imageId: string }[];
   portfolioSamples?: {
+    studioId?: string;
     photographerId?: string;
     requests: {
       deliveryId: string;
       photographerId: string;
+      studioId?: string;
       displayName: string;
       status: 'pending' | 'approved' | 'declined' | 'copied';
       portfolioId?: string | null;

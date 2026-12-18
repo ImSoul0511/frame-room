@@ -91,7 +91,7 @@ export function PhotoComparison({
                     value={candidate.id}
                     disabled={candidate.id === (index === 0 ? right.id : left.id)}
                   >
-                    {position + 1}. {candidate.caption || t.booking.gallery}
+                    {t.profileUi.photo} {position + 1}
                   </option>
                 ))}
               </Select>
@@ -103,7 +103,7 @@ export function PhotoComparison({
               >
                 <FittedImage
                   src={photo.url}
-                  alt={photo.caption || t.booking.gallery}
+                  alt={t.profileUi.photo}
                   width={photo.width}
                   height={photo.height}
                   style={{ transform: `scale(${zoom})`, transformOrigin: 'top left' }}

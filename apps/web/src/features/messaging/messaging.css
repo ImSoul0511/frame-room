@@ -1,6 +1,105 @@
 .app-layout.app-layout-messages .main-content {
   padding: 0 clamp(0.5rem, 1.5vw, 1.5rem) clamp(0.5rem, 1.5vh, 1rem);
 }
+
+.messenger-conversation-copy {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+.messenger-conversation-copy .messenger-conversation-time {
+  display: block;
+  margin-top: 4px;
+  font-weight: 400;
+  font-size: 0.76rem;
+}
+.app-layout-messages .messenger-layout:not(.inbox-compact) .messenger-conversation {
+  padding: 12px;
+  gap: 12px;
+}
+.app-layout-messages .messenger-layout:not(.inbox-compact) .messenger-thread-header {
+  padding: 12px 18px;
+}
+.app-layout-messages .messenger-layout:not(.inbox-compact) .messenger-history {
+  padding: 18px 24px;
+}
+.messenger-message-content .messenger-bubble:has(.messenger-service-attachment) {
+  display: grid;
+  gap: 10px;
+  background: none;
+  color: var(--fr-ink);
+  padding: 0;
+  border: none;
+  box-shadow: none;
+  white-space: normal;
+}
+.messenger-message-content .messenger-bubble:has(.messenger-service-attachment) > p {
+  background: var(--fr-soft);
+  padding: 10px 14px;
+  border-radius: 14px;
+  white-space: pre-wrap;
+  margin: 0;
+}
+.is-own .messenger-message-content .messenger-bubble:has(.messenger-service-attachment) > p {
+  background: #485f88;
+  color: white;
+}
+.messenger-bubble .messenger-service-attachment,
+.messenger-composer .messenger-service-attachment {
+  background: var(--color-background-card);
+  color: var(--fr-ink);
+  border: 1px solid var(--fr-line);
+  padding: 14px 16px 0;
+  gap: 4px;
+}
+.messenger-service-attachment header,
+.messenger-bubble .messenger-service-attachment a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.messenger-service-attachment header svg {
+  flex: none;
+}
+.messenger-bubble .messenger-service-attachment small {
+  color: var(--fr-muted);
+  font-size: 0.825rem;
+}
+.messenger-service-attachment small.package-current {
+  margin-top: 8px;
+  font-weight: 600;
+}
+.messenger-message .messenger-bubble .messenger-service-attachment a,
+.messenger-composer .messenger-service-attachment a {
+  justify-content: space-between;
+  border-top: 1px solid var(--fr-line);
+  margin-top: 8px;
+  padding: 10px 0;
+  color: var(--fr-link, var(--fr-ink));
+  font-weight: 600;
+  text-decoration: none;
+}
+@media (max-width: 700px) {
+  .app-layout-messages .messenger-layout:not(.inbox-compact) .messenger-thread-header {
+    padding: 8px;
+    gap: 8px;
+    display: grid;
+    grid-template-columns: auto auto 1fr;
+  }
+  .app-layout-messages .messenger-layout:not(.inbox-compact) .messenger-connection {
+    grid-column: 1/-1;
+    max-width: none;
+    justify-self: start;
+    text-align: left;
+    font-size: 0.72rem;
+  }
+  .app-layout-messages .messenger-layout:not(.inbox-compact) .messenger-history {
+    padding: 12px;
+  }
+  .app-layout-messages .messenger-layout:not(.inbox-compact) .messenger-message-content {
+    max-width: calc(100% - 42px);
+  }
+}
 .app-layout.app-layout-messages > .app-body {
   max-width: none;
 }
@@ -58,12 +157,31 @@
 .inbox-studio-filter {
   padding-inline: 0.5rem;
 }
+.inbox-search {
+  padding: 0 0.5rem 0.5rem;
+}
+.inbox-search input {
+  width: 100%;
+  min-width: 0;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--fr-line);
+  border-radius: 0.5rem;
+  background: transparent;
+  color: inherit;
+}
 .inbox-filters button {
+  position: relative;
   flex: 1;
   padding: 0.65rem 0.4rem;
   border-radius: 0.5rem;
   font-size: 0.8rem;
   color: #53617f;
+}
+.inbox-filters button > .message-unread-dot {
+  position: absolute;
+  top: 0.35rem;
+  right: 0.35rem;
+  margin: 0;
 }
 .inbox-filters button[aria-pressed='true'] {
   background: #eeeaf4;
@@ -73,6 +191,11 @@
   display: block;
   color: #666f80;
   font-size: 0.75rem;
+}
+.messenger-conversation-time {
+  flex: 0 0 auto;
+  color: var(--fr-muted);
+  font-size: 0.7rem;
 }
 .messenger-thread-heading > small {
   display: block;
@@ -298,4 +421,55 @@
 }
 .messenger-image .inline-image-open:focus-visible {
   outline: 3px solid var(--fr-accent);
+}
+.messenger-service-attachment {
+  display: grid;
+  min-width: 0;
+  gap: 0.25rem;
+  padding: 0.75rem;
+  border: 1px solid currentColor;
+  border-radius: 0.75rem;
+  overflow-wrap: anywhere;
+}
+.messenger-service-attachment a {
+  color: inherit;
+  text-decoration: underline;
+}
+.messenger-history {
+  overflow-x: hidden;
+}
+.messenger-message-meta {
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 760px) {
+  .app-layout-messages .app-body:has(.has-active-conversation .messenger-back) > .site-header {
+    display: none;
+  }
+  .app-layout-messages
+    .main-content:has(.messenger-back)
+    .messenger-layout.has-active-conversation {
+    border-radius: 0;
+    border: 0;
+  }
+  .app-layout-messages .messenger-layout.has-active-conversation .messenger-thread-header {
+    padding: 10px 12px;
+    column-gap: 12px;
+  }
+  .app-layout-messages .messenger-thread-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .app-layout-messages .messenger-layout.has-active-conversation .messenger-connection {
+    font-size: 0.75rem;
+    max-width: 100%;
+    line-height: 1.4;
+  }
+  .app-layout-messages .messenger-composer {
+    padding-bottom: max(10px, env(safe-area-inset-bottom));
+  }
 }

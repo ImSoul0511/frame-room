@@ -1,6 +1,6 @@
 # BOOKING-002 implementation plan
 
-The [Vietnamese product plan](../../report/BOOKING-002-plan-vi.md) records the agreed requirements, page permissions, genre defaults, delivery sequence, migration strategy and acceptance scenarios.
+The original Vietnamese product plan (`report/BOOKING-002-plan-vi.md`) is absent from this checkout. It covered the agreed requirements, page permissions, genre defaults, delivery sequence, migration strategy and acceptance scenarios.
 
 1. Unify public user names, typography and discovery colors. Show descriptions in public albums and preserve the aspect ratios of portfolio images in a compact masonry layout.
 2. Use the same Vietnam locality identifiers for provider onboarding and bilingual discovery. Support multiple style tags throughout search and pagination.

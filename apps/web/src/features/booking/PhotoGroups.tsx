@@ -33,7 +33,7 @@ export function PreviewThumbnail({ photo, decorative }: { photo: Image; decorati
   ) : (
     <img
       src={src}
-      alt={decorative ? '' : photo.caption || t.booking.gallery}
+      alt={decorative ? '' : t.profileUi.photo}
       loading="lazy"
       onError={() => setFailed(src)}
     />
@@ -175,7 +175,7 @@ function GroupEditor({
               >
                 <PreviewThumbnail photo={photo} />
                 <span className="group-thumbnail-name">
-                  {index + 1}. {photo.caption || t.booking.gallery}
+                  {t.profileUi.photo} {index + 1}
                 </span>
                 <small>
                   {number ? t.site.photoGroup + ' ' + number : t.site.singlePhoto}

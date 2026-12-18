@@ -263,7 +263,7 @@ describe('media and project route integration', () => {
     }
   });
 
-  it('archives and restores only the verified owner’s list entry', async () => {
+  it('archives any readable project only in the verified participant’s own list', async () => {
     const execute = vi.fn();
     const instance = app(
       {},
@@ -283,15 +283,21 @@ describe('media and project route integration', () => {
       (await instance.inject({ ...request, headers, payload: { ...payload, userId: actor } }))
         .statusCode,
     ).toBe(400);
+    find.mockRejectedValueOnce(new ApiError(404, 'NOT_FOUND', 'project_not_found'));
+    expect((await instance.inject({ ...request, headers, payload })).statusCode).toBe(404);
+    expect(execute).not.toHaveBeenCalled();
     find.mockResolvedValueOnce({ ...project, ownerId: 'someone-else' });
-    expect((await instance.inject({ ...request, headers, payload })).statusCode).toBe(403);
+    expect((await instance.inject({ ...request, headers, payload })).statusCode).toBe(200);
+    expect(execute).toHaveBeenLastCalledWith(
+      expect.stringContaining('insert into private.project_archives'),
+      [actor, projectId],
+    );
     for (const bookingStatus of [null, 'cancelled', 'rejected', 'delivered', 'proofing'] as const) {
       find.mockResolvedValueOnce({ ...project, bookingStatus });
       const result = await instance.inject({ ...request, headers, payload });
-      expect(result.statusCode).toBe(409);
-      expect(result.body).toContain('project_not_completed');
+      expect(result.statusCode).toBe(200);
+      expect(result.json()).toEqual({ data: { archived: true } });
     }
-    expect(execute).not.toHaveBeenCalled();
     for (const archived of [true, false]) {
       const result = await instance.inject({ ...request, headers, payload: { archived } });
       expect(result.statusCode).toBe(200);

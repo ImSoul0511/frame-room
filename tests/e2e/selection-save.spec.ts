@@ -347,7 +347,7 @@ for (const [mode, request, prepare] of [
       isClient = false;
       await page.reload();
       await expect(page.getByLabel('Tải bộ ảnh lên')).toHaveCount(0);
-      await expect(page.getByText(/Ảnh thay thế được lưu tự động/)).toBeVisible();
+      await expect(page.getByText(/Tải lên hoặc nhập bản cuối cho từng ảnh đã chọn/)).toBeVisible();
       await button('Thêm liên kết Google Drive').click();
       const dialog = page.getByRole('dialog');
       await dialog
@@ -517,6 +517,8 @@ for (const viaDrive of [false, true]) {
     let approved = false;
     let uploaded = false;
     let delivered = false;
+    let completed = false;
+    let archived = false;
     const shareUrl = 'https://drive.google.com/file/d/final-cut/view?usp=sharing';
     const file = viaDrive
       ? { id: 'file', fileName: 'Video', driveUrl: shareUrl, url: shareUrl }
@@ -533,8 +535,8 @@ for (const viaDrive of [false, true]) {
           id,
           projectId: 'album',
           serviceName: 'Gói test',
-          version: 3,
-          status: delivered ? 'delivered' : 'proofing',
+          version: completed ? 5 : delivered ? 4 : 3,
+          status: completed ? 'completed' : delivered ? 'delivered' : 'proofing',
           scheduledStart: '2026-07-01T02:00:00Z',
           scheduledEnd: '2026-07-01T03:00:00Z',
           totalPrice: 1000000,
@@ -543,7 +545,21 @@ for (const viaDrive of [false, true]) {
         if (url === '/v1/me')
           data = { id: user, displayName: 'Mai', roles: [isClient ? 'client' : 'photographer'] };
         if (url === '/v1/creative-projects/album')
-          data = { id: 'album', title: 'Album', bookingId: id, canAccessBooking: true };
+          data = {
+            id: 'album',
+            title: 'Album',
+            bookingId: id,
+            canAccessBooking: true,
+            bookingStatus: booking.status,
+            canManageProject: isClient,
+            archived,
+          };
+        if (url === '/v1/creative-projects/album/archive' && isClient) {
+          expect(completed).toBe(true);
+          expect(route.request().postDataJSON()).toEqual({ archived: true });
+          archived = true;
+          data = { archived };
+        }
         if (url === path + '/workspace')
           data = {
             booking,
@@ -595,7 +611,13 @@ for (const viaDrive of [false, true]) {
           expect(approved && uploaded).toBe(true);
           expect(route.request().postDataJSON().to).toBe('delivered');
           delivered = true;
-          data = { ...booking, status: 'delivered' };
+          data = { ...booking, status: 'delivered', version: 4 };
+        }
+        if (url === path + '/transitions' && isClient) {
+          expect(delivered && !completed).toBe(true);
+          expect(route.request().postDataJSON()).toMatchObject({ to: 'completed', version: 4 });
+          completed = true;
+          data = { ...booking, status: 'completed', version: 5 };
         }
         return route.fulfill({ json: { data } });
       });
@@ -611,7 +633,7 @@ for (const viaDrive of [false, true]) {
     await expect(provider.getByLabel('Chỉ hiện ảnh đã chọn')).toHaveCount(0);
     await expect(provider.locator('.proofing-gallery-grid figure')).toHaveCount(1);
     await expect(provider.locator('.proofing-gallery-grid')).toContainText('family');
-    await provider.getByRole('button', { name: 'Chuẩn bị bàn giao' }).click();
+    await provider.getByRole('tab', { name: 'Bàn giao' }).click();
     if (viaDrive) {
       await provider.getByRole('button', { name: 'Thêm liên kết Google Drive' }).click();
       const dialog = provider.getByRole('dialog');
@@ -671,6 +693,223 @@ for (const viaDrive of [false, true]) {
       expect(contents.includes('final.jpg')).toBe(true);
       expect(contents.includes(bytes)).toBe(true);
     }
+    await client.getByRole('button', { name: 'Xác nhận hoàn thành' }).click();
+    await expect.poll(() => completed).toBe(true);
+    await expect(client.getByRole('heading', { name: 'Đánh giá trải nghiệm' })).toBeVisible();
+    await client.reload();
+    await expect(client.getByRole('button', { name: 'Xác nhận hoàn thành' })).toHaveCount(0);
+    await expect(client.getByRole('tab', { name: 'Ảnh & retouch' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await expect(client.getByRole('button', { name: 'Lưu trữ dự án', exact: true })).toHaveCount(0);
+    await client.getByRole('tab', { name: 'Cài đặt dự án' }).click();
+    await client.getByRole('button', { name: 'Lưu trữ dự án', exact: true }).click();
+    await client
+      .getByRole('dialog')
+      .getByRole('button', { name: 'Lưu trữ dự án', exact: true })
+      .click();
+    await expect.poll(() => archived).toBe(true);
     await provider.close();
   });
 }
+
+for (const isClient of [true, false]) {
+  test(`delivered booking shows the completion step for the ${isClient ? 'client' : 'provider'}`, async ({
+    page,
+  }) => {
+    const user = isClient
+      ? '10000000-0000-4000-8000-000000000001'
+      : '10000000-0000-4000-8000-000000000002';
+    const id = '10000000-0000-4000-8000-000000000003';
+    const path = '/v1/bookings/' + id;
+    const due = new Date(Date.now() + 168 * 3600000).toISOString();
+    let completed = false;
+    await mockSession(page, user);
+    await page.route('**/v1/**', (route) => {
+      const url = new URL(route.request().url()).pathname;
+      let data: unknown = [];
+      if (url === '/v1/me')
+        data = { id: user, displayName: 'Mai', roles: [isClient ? 'client' : 'photographer'] };
+      if (url === path + '/transitions') {
+        expect(isClient && !completed).toBe(true);
+        expect(route.request().postDataJSON()).toMatchObject({ to: 'completed', version: 4 });
+        completed = true;
+        data = { id, status: 'completed', version: 5 };
+      }
+      if (url === path + '/workspace')
+        data = {
+          booking: {
+            id,
+            projectId: 'album',
+            serviceName: 'Chụp chân dung',
+            version: completed ? 5 : 4,
+            status: completed ? 'completed' : 'delivered',
+            completionDueAt: completed ? null : due,
+            scheduledStart: '2026-12-18T16:34:00Z',
+            scheduledEnd: '2026-12-18T16:49:00Z',
+            totalPrice: 1500000,
+          },
+          project: { title: 'Chân dung cuối năm' },
+          isClient,
+          isProvider: !isClient,
+          briefs: [],
+          gallery: { round: 1, status: 'selection_submitted', approvedRound: 1 },
+          proofing: { mode: 'select', quota: 3, revisions: 1 },
+          images: [],
+          selections: [],
+          driveSources: [],
+          photographers: [{ displayName: 'Nguyễn Minh Anh' }],
+          deliveries: [{ id: 'file', fileName: 'Chân dung.jpg', url: '/signed/final.jpg' }],
+        };
+      return route.fulfill({ json: { data } });
+    });
+    await page.goto('/bookings/' + id);
+    await page
+      .getByRole('link', { name: isClient ? 'Xem ảnh để hoàn tất' : 'Xem ảnh đã giao' })
+      .click();
+    await expect(page).toHaveURL('/bookings/' + id + '?tab=delivery');
+    const confirm = page.getByRole('button', { name: 'Xác nhận hoàn thành' });
+    await expect(page.getByRole('link', { name: /Chân dung.jpg/ })).toBeVisible();
+    await expect(confirm).toHaveCount(isClient ? 1 : 0);
+    const completion = page.locator('.booking-completion');
+    await expect(completion.locator('time')).toHaveAttribute('datetime', due);
+    if (isClient)
+      await expect(completion.getByRole('button', { name: 'Xác nhận hoàn thành' })).toBeEnabled();
+    else await expect(completion).toContainText('Chỉ khách đặt lịch');
+    for (const width of [1280, 375]) {
+      await page.setViewportSize({ width, height: 900 });
+      for (const theme of ['light', 'dark']) {
+        if ((await page.locator('html').getAttribute('data-theme')) !== theme)
+          await page.locator('.theme-switcher').click();
+        await page.evaluate(() => document.fonts.ready);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+          width,
+        );
+        expect(
+          await page
+            .locator('.booking-detail > .tabs')
+            .evaluate((el) => el.scrollWidth <= el.clientWidth),
+        ).toBe(true);
+        await page.screenshot({
+          path: `.artifacts/finish-after-${isClient ? 'client' : 'provider'}-${width}-${theme}.png`,
+          fullPage: true,
+        });
+      }
+    }
+    if (isClient) {
+      await confirm.click();
+      await expect.poll(() => completed).toBe(true);
+      await expect(completion).toHaveCount(0);
+      await page.reload();
+      await expect(page.getByRole('link', { name: /Chân dung.jpg/ })).toBeVisible();
+      await expect(confirm).toHaveCount(0);
+    }
+  });
+}
+
+test('client skips retouching and provider uploads a ZIP and individual photos in one batch', async ({
+  page: client,
+  browser,
+}) => {
+  const provider = await browser.newPage();
+  const id = '10000000-0000-4000-8000-000000000003';
+  const path = '/v1/bookings/' + id;
+  const files: string[] = [];
+  let skipped = false;
+  for (const page of [client, provider]) {
+    const isClient = page === client;
+    const user = isClient
+      ? '10000000-0000-4000-8000-000000000001'
+      : '10000000-0000-4000-8000-000000000002';
+    await mockSession(page, user);
+    await page.route('**/storage/v1/**', (r) => r.fulfill({ json: { Key: 'test' } }));
+    await page.route('**/v1/**', (r) => {
+      const url = new URL(r.request().url()).pathname;
+      let data: unknown = [];
+      if (url === '/v1/me')
+        data = { id: user, displayName: 'Mai', roles: [isClient ? 'client' : 'photographer'] };
+      if (url === path + '/workspace')
+        data = {
+          booking: {
+            id,
+            projectId: 'album',
+            status: 'proofing',
+            version: 3,
+            serviceName: 'Chân dung',
+            scheduledStart: '2026-07-01T02:00:00Z',
+            scheduledEnd: '2026-07-01T03:00:00Z',
+            totalPrice: 1000000,
+          },
+          project: { title: 'Album' },
+          isClient,
+          isProvider: !isClient,
+          briefs: [],
+          room: null,
+          gallery: {
+            round: 1,
+            status: skipped ? 'selection_submitted' : 'open_for_selection',
+            approvedRound: skipped ? 1 : null,
+            skippedRetouch: skipped,
+          },
+          proofing: { mode: 'select', quota: 5, revisions: 1 },
+          images: [
+            {
+              id: 'portrait',
+              caption: 'Mai',
+              url: '/src/assets/genres/portrait.webp',
+              proofRound: 1,
+              provenance: 'captured',
+            },
+          ],
+          selections: [],
+          photoFeedback: [],
+          deliveries: [],
+          driveSources: [],
+        };
+      if (url === path + '/selections') {
+        expect(r.request().postDataJSON()).toEqual({ imageIds: [], round: 1, skipRetouch: true });
+        skipped = true;
+        data = { status: 'selection_submitted', approvedRound: 1 };
+      }
+      if (url === path + '/delivery-upload') {
+        const { fileName } = r.request().postDataJSON();
+        data = {
+          storagePath: id + '/' + fileName,
+          mimeType: fileName.endsWith('zip') ? 'application/zip' : 'image/jpeg',
+          token: 'fixture',
+        };
+      }
+      if (url === path + '/deliveries') {
+        const item = r.request().postDataJSON();
+        expect(item.round).toBe(1);
+        files.push(item.fileName);
+        data = { ...item, id: item.fileName };
+      }
+      return r.fulfill({ json: { data } });
+    });
+  }
+  await client.goto('/bookings/' + id + '?tab=gallery');
+  const track = client.locator('.shoot-track');
+  await expect(track).toHaveAttribute('value', '5');
+  const skip = client.getByRole('button', { name: 'Bỏ qua retouch' });
+  await skip.click();
+  await client.getByRole('dialog').getByText('Hủy').click();
+  expect(skipped).toBe(false);
+  await skip.click();
+  await client.getByText('Xác nhận giữ nguyên ảnh').click();
+  await expect(track).toHaveAttribute('value', '7');
+  await expect.poll(() => skipped).toBe(true);
+  await provider.goto('/bookings/' + id + '?tab=delivery');
+  const input = provider.getByLabel('Thêm ảnh hoặc tệp ZIP');
+  await expect(input).toHaveAttribute('accept', /image\/jpeg.*\.zip/);
+  await input.setInputFiles(
+    ['album.zip', 'mai.jpg', 'mai-2.jpg'].map((name) => ({
+      name,
+      mimeType: name.endsWith('zip') ? 'application/zip' : 'image/jpeg',
+      buffer: Buffer.from('fixture'),
+    })),
+  );
+  await expect.poll(() => files).toEqual(['album.zip', 'mai.jpg', 'mai-2.jpg']);
+  await provider.close();
+});

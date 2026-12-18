@@ -39,13 +39,22 @@ export function PortfolioCard({
   onImageError?: (url: string) => void;
 }) {
   return (
-    <MediaCard
-      portfolio={portfolio}
-      title={portfolio.title}
-      description={portfolio.description}
-      image={portfolio.coverUrl}
-      onImageError={onImageError}
-      edit={edit}
-    />
+    <div className="portfolio-post-card">
+      {!edit && portfolio.ownerName && (
+        <div className="portfolio-card-author">
+          <span aria-hidden="true">{portfolio.ownerName.slice(0, 1)}</span>
+          {portfolio.ownerName}
+        </div>
+      )}
+      <MediaCard
+        portfolio={portfolio}
+        title={portfolio.title}
+        description={portfolio.description}
+        image={portfolio.coverUrl}
+        onImageError={onImageError}
+        edit={edit}
+      />
+      {!edit && <strong className="portfolio-card-title">{portfolio.title}</strong>}
+    </div>
   );
 }

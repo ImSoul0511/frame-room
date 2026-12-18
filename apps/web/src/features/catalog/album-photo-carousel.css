@@ -1,0 +1,125 @@
+.album-photo-carousel {
+  display: grid;
+  gap: 0.65rem;
+  min-width: 0;
+}
+.album-photo-stage {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: clamp(16rem, 45vh, 32rem);
+  overflow: hidden;
+  border: 1px solid var(--fr-line);
+  border-radius: 0.8rem;
+  background: var(--fr-surface);
+}
+.album-photo-stage > .album-photo-edit {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.album-photo-stage > .album-photo-edit > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  object-fit: contain;
+}
+.album-photo-stage > .album-photo-remove,
+.album-photo-navigation > .album-photo-arrow {
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  min-height: 2.5rem;
+  padding: 0;
+  border: 1px solid var(--fr-line);
+  border-radius: 50%;
+  line-height: 1;
+}
+.album-photo-stage > .album-photo-remove {
+  position: absolute;
+  top: 0.6rem;
+  right: 0.6rem;
+  color: white;
+  background: #202126;
+  border-color: #ffffff80;
+}
+.album-photo-remove svg,
+.album-photo-arrow svg {
+  display: block;
+}
+.album-photo-navigation {
+  display: grid;
+  grid-template-columns: 2.5rem minmax(0, 1fr) 2.5rem;
+  align-items: center;
+  gap: 0.5rem;
+}
+.album-photo-navigation > .album-photo-arrow {
+  color: var(--fr-ink);
+  background: var(--fr-paper);
+}
+.album-photo-arrow:disabled {
+  opacity: 0.35;
+}
+.album-photo-strip {
+  position: relative;
+  overflow-x: auto;
+  padding: 0.25rem;
+  scrollbar-width: thin;
+}
+.album-photo-thumbs {
+  display: flex;
+  justify-content: center;
+  gap: 0.5rem;
+  width: max-content;
+  min-width: 100%;
+}
+.album-photo-thumbs > button {
+  position: relative;
+  display: block;
+  flex: 0 0 3.5rem;
+  width: 3.5rem;
+  height: 3.5rem;
+  padding: 0;
+  overflow: hidden;
+  border: 2px solid transparent;
+  border-radius: 0.5rem;
+  background: var(--fr-surface);
+}
+.album-photo-thumbs > button[aria-pressed='true'] {
+  border-color: var(--fr-accent);
+  outline: 1px solid var(--fr-accent);
+  outline-offset: 1px;
+}
+.album-photo-thumbs img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.album-photo-thumbs span {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  padding: 0.05rem 0.25rem;
+  border-radius: 0 0.3rem 0 0;
+  font-size: 0.7rem;
+  color: white;
+  background: #202126bb;
+}
+.album-photo-counter {
+  text-align: center;
+  color: var(--fr-muted);
+}
+
+.album-photo-editor {
+  display: grid;
+  gap: 1rem;
+}

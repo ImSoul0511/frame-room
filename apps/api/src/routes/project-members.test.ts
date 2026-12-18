@@ -151,7 +151,7 @@ describe('project member HTTP boundary', () => {
   });
 
   it('suggests candidates to the owner and adds the selected account by ID', async () => {
-    tx.rows.mockResolvedValueOnce([member]);
+    tx.rows.mockResolvedValueOnce([member]).mockResolvedValueOnce([]);
     const app = await createApp();
     const suggestions = await app.inject({
       method: 'POST',
@@ -161,7 +161,7 @@ describe('project member HTTP boundary', () => {
     });
     expect(suggestions.statusCode).toBe(200);
     expect(suggestions.json()).toEqual({ data: [member] });
-    expect(tx.rows).toHaveBeenLastCalledWith(expect.stringContaining('from project_members'), [
+    expect(tx.rows).toHaveBeenCalledWith(expect.stringContaining('from project_members'), [
       projectId,
       ownerId,
       'Li',

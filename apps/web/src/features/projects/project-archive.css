@@ -1,0 +1,55 @@
+.modal.project-archive-dialog {
+  max-width: 480px;
+  padding: 20px 24px;
+  text-align: left;
+}
+
+.project-archive-dialog > .row.between {
+  margin: 0 0 12px;
+  gap: 12px;
+  align-items: center;
+}
+
+.project-archive-dialog > .row h2 {
+  margin: 0;
+  font-size: 1.5rem;
+  line-height: 1.25;
+}
+
+.project-archive-dialog .icon-button {
+  flex-shrink: 0;
+}
+
+.project-archive-dialog > p {
+  margin: 0;
+  font-size: 0.9375rem;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.project-archive-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+  border-top: 1px solid var(--fr-line);
+  margin-top: 20px;
+  padding-top: 16px;
+}
+
+.project-archive-actions > button {
+  min-height: 40px;
+  min-width: 80px;
+  padding-inline: 16px;
+}
+
+@media (max-width: 480px) {
+  .modal.project-archive-dialog {
+    padding: 16px;
+  }
+  .project-archive-actions > button {
+    flex: 1 0 auto;
+    min-height: 44px;
+    padding-inline: 12px;
+  }
+}

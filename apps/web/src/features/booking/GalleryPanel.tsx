@@ -7,18 +7,33 @@ import {
 import { z } from 'zod';
 import { useAuth } from '../../lib/auth';
 import { readDraft, readTabDraft, writeDraft, writeTabDraft } from '../../lib/tab-draft';
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, useId, type CSSProperties, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { Image, PhotoFeedback, Workspace } from '../../lib/types';
-import { api, isServiceUnavailable, post, upload } from '../../lib/api';
+import { api, post, upload } from '../../lib/api';
+import { useFileTransfer } from './use-file-transfer';
 import { useTask } from '../../lib/hooks';
 import { useStrings } from '../../lib/i18n';
 import { FittedImage } from '../../components/FittedImage';
-import { ExpandPhoto, PhotoViewer } from '../../components/PhotoViewer';
-import { Action, Area, Feedback, Field, FilePicker, Provenance } from '../../components/ui';
+import { ExpandPhoto, PhotoViewer, MarkerVisibilityButton } from '../../components/PhotoViewer';
+import {
+  Action,
+  Area,
+  Feedback,
+  Field,
+  FilePicker,
+  Form,
+  Modal,
+  Provenance,
+} from '../../components/ui';
 import { env } from '../../lib/env';
 import { downloadDriveEdit } from './drive-previews';
-import { retouchPhotos } from './retouch';
+import {
+  galleryPreviewPhotos,
+  previousPhotoVersion,
+  proofingReviewPhotos,
+  retouchPhotos,
+} from './retouch';
 import { PhotoGroups, previewGroups, PreviewThumbnail } from './PhotoGroups';
 import { PhotoComparison } from './PhotoComparison';
 import { PreviewSources } from './PreviewSources';
@@ -196,15 +211,7 @@ function GalleryEditor({
     round > 1 &&
     w.gallery?.status === 'open_for_selection';
   const canUpload = w.isProvider && (b.status === 'in_progress' || preparing || legacyReselection);
-  // Older proofs have no original ID. Keep those reviewable without guessing a match by name.
-  const visibleImages = retouch
-    ? [
-        ...retouch,
-        ...w.images.filter(
-          (image) => round > 1 && image.proofRound === round && !image.originalImageId,
-        ),
-      ]
-    : w.images.filter((image) => !image.proofRound || image.proofRound <= round);
+  const visibleImages = galleryPreviewPhotos(w);
   const hasRoundImages = visibleImages.some((image) => (image.proofRound ?? 1) === round);
   const pickedSources = allowPick
     ? currentSources
@@ -237,7 +244,7 @@ function GalleryEditor({
     : [];
   const selectedCount = allowPick ? selection.length + namedPhotos.length : 0;
   const editablePhotos = visibleImages.filter((image) => (image.proofRound ?? 1) === round);
-  const reviewIds = new Set(editablePhotos.map((image) => image.id));
+  const reviewIds = new Set(visibleImages.map((image) => image.id));
   const activeDrafts = Object.entries(drafts).filter(([imageId]) =>
     allowPick ? chosen.has(imageId) : !reviewing || reviewIds.has(imageId),
   );
@@ -254,7 +261,7 @@ function GalleryEditor({
   );
   const validFeedback = invalidNotes.length === 0 && albumNote.trim().length <= 2000;
   const hasFeedback = Boolean(feedback.length || albumNote.trim());
-  const directApproval = !allowPick && !hasFeedback;
+  const directApproval = !allowPick && !hasFeedback && invalidNotes.length === 0;
   const submit = () =>
     choose.mutate({
       round,
@@ -283,24 +290,23 @@ function GalleryEditor({
     groupSelections.set(key, picks.length);
   }
   const annotationStep = canSelect && (!allowPick || (step === 'annotate' && selectedCount > 0));
-  const reviewPhotos = allowPick
-    ? visibleImages.filter((photo) => chosen.has(photo.id))
-    : reviewing
-      ? editablePhotos
-      : visibleImages;
+  const showGrouping = round === 1 && !annotationStep && !submitted;
+  const reviewPhotos = proofingReviewPhotos(visibleImages, allowPick ? chosen : undefined);
+  const canAnnotatePhoto = (id: string) => annotationStep && (!reviewing || reviewIds.has(id));
   const candidates = annotationStep
     ? reviewPhotos
     : selectedOnly && submitted
       ? visibleImages.filter((photo) => chosen.has(photo.originalImageId ?? photo.id))
       : visibleImages;
   const availableGroups = previewGroups(candidates);
-  const activeGroup = availableGroups.get(groupFilter);
-  const annotationPhotos = activeGroup ?? reviewPhotos;
+  const activeGroup = showGrouping ? availableGroups.get(groupFilter) : undefined;
+  const singlePhoto = annotationStep || !allowPick;
+  const annotationPhotos = annotationStep ? (activeGroup ?? reviewPhotos) : candidates;
   const currentAnnotationIndex = Math.min(
     annotationIndex,
     Math.max(0, annotationPhotos.length - 1),
   );
-  const displayedPhotos = annotationStep
+  const displayedPhotos = singlePhoto
     ? annotationPhotos.slice(currentAnnotationIndex, currentAnnotationIndex + 1)
     : activeGroup
       ? activeGroup
@@ -313,8 +319,8 @@ function GalleryEditor({
           )
         : candidates;
   const groupKey = visibleImages.find((photo) => photo.id === comparisonKey)?.similarityGroupKey;
-  const expandedGroup = viewerGroup ? groups.get(viewerGroup) : undefined;
-  const viewerPhotos = annotationStep ? annotationPhotos : (expandedGroup ?? displayedPhotos);
+  const expandedGroup = showGrouping && viewerGroup ? groups.get(viewerGroup) : undefined;
+  const viewerPhotos = singlePhoto ? annotationPhotos : (expandedGroup ?? displayedPhotos);
   const viewerIndex = viewerId ? viewerPhotos.findIndex((photo) => photo.id === viewerId) : -1;
   const viewed = viewerPhotos[viewerIndex];
   const strip = useRef<HTMLDivElement>(null);
@@ -326,7 +332,7 @@ function GalleryEditor({
     const item = current.getBoundingClientRect();
     if (item.left < bounds.left || item.right > bounds.right)
       row.scrollLeft += item.left - bounds.left - (bounds.width - item.width) / 2;
-  }, [currentAnnotationIndex, annotationStep, groupFilter]);
+  }, [currentAnnotationIndex, singlePhoto, groupFilter]);
   const compared = groupKey ? groups.get(groupKey) : undefined;
   const canPick = (id: string) =>
     !canSelect || albumMode || selectedCount < w.proofing.quota || chosen.has(id);
@@ -345,13 +351,24 @@ function GalleryEditor({
   const needsPreview = !allowPick && round > 1 && !hasRoundImages && !currentDrive;
   const canSubmit =
     validNames && isValidSelectionCount(selectedCount, w.proofing, round) && !needsPreview;
+  const [confirmSkip, setConfirmSkip] = useState(false);
+  const skipped = w.gallery?.skippedRetouch;
   const picking = allowPick && !annotationStep;
   const reviewTitle = allowPick ? t.workspaceUi.annotateSelectedPhotos : t.workspaceUi.reviewProof;
   const roundHasNotes =
     w.photoFeedback.some((note) => note.round === round) ||
     w.roundNotes?.some((note) => note.round === round);
-  const submissionReceipt =
-    reviewing || albumMode
+  const canPrepareRevision = Boolean(
+    submitted &&
+    (stage === 'revisionRequested' ||
+      (round > 1 &&
+        roundHasNotes &&
+        submitted.approvedRound !== round &&
+        round <= w.proofing.revisions)),
+  );
+  const submissionReceipt = skipped
+    ? t.workspaceUi.skipConfirmed
+    : reviewing || albumMode
       ? w.gallery?.approvedRound === round
         ? t.workspaceUi.proofAccepted
         : roundHasNotes
@@ -365,74 +382,173 @@ function GalleryEditor({
   const originalById = new Map(
     w.images.map((photo) => [photo.id, photo.originalImageId ?? photo.id]),
   );
-  return (
-    <>
-      <div className="section-header booking-gallery-heading">
-        <h2>{picking ? t.workspaceUi.choosePreviewPhotos : t.booking.gallery}</h2>
-        {w.gallery ? (
-          <span className="booking-gallery-round">
-            {t.booking.round} {w.gallery.round}
-          </span>
-        ) : null}
-        {picking && (
-          <p aria-live="polite" className="proofing-count">
-            {t.workspaceUi.selectionHint} {selectedCount}/{w.proofing.quota}
-          </p>
-        )}
-      </div>
-      {canUpload && retouch && retouch.length > 0 && <p>{t.workspaceUi.replacePhotoHint}</p>}
-      {canUpload ? (
-        <PreviewSources
-          driveOnly={Boolean(retouch)}
-          bookingId={b.id}
-          round={round}
-          sources={currentSources}
-          onBusyChange={setSourcesBusy}
-          disabled={publish.isPending || publish.isSuccess}
-        />
-      ) : null}
-      {w.driveSources
-        ?.filter(
-          (source) =>
-            (!canUpload || source.round !== round) &&
-            (!retouch || source.round === round || source.selectedNames.length),
-        )
-        .map((source) => (
-          <div className="preview-drive" key={source.id ?? source.url}>
-            <a className="button-link" href={source.url} target="_blank" rel="noreferrer">
-              {source.round > 1 ? t.workspaceUi.openDriveLink : t.workspaceUi.openDriveFolder}
-              {source.label
-                ? ` · ${source.label}`
-                : (w.driveSources?.length ?? 0) > 1
-                  ? ` · ${driveFolderId(source.url)}`
-                  : ''}
-              {source.round !== round ? ` · ${t.booking.round} ${source.round}` : ''}
-            </a>
-            {source.selectedNames.length ? (
-              <p>
-                {t.workspaceUi.driveSelectedPhotos} {source.selectedNames.join(', ')}
-              </p>
-            ) : null}
-          </div>
-        ))}
-      {preparing && w.isClient && <p role="status">{t.workspaceUi.waitingForProof}</p>}
-      {preparing && canUpload && (
-        <div className="proofing-publish">
-          <p>{t.workspaceUi.publishHint}</p>
-          <Action
-            pending={publish.isPending}
-            disabled={uploadBlocked || publish.isSuccess || (!hasRoundImages && !currentDrive)}
-            onClick={() => publish.mutate()}
-          >
-            {t.workspaceUi.publishProof}
-          </Action>
+  const photoNavigation =
+    singlePhoto && annotationPhotos.length > 1 ? (
+      <nav className="proofing-photo-nav proofing-review-navigation" aria-label={reviewTitle}>
+        <button
+          type="button"
+          disabled={currentAnnotationIndex === 0}
+          onClick={() => setAnnotationIndex(currentAnnotationIndex - 1)}
+          aria-label={t.workspaceUi.previousPhoto}
+        >
+          ‹
+        </button>
+        <div className="proofing-filmstrip" ref={strip}>
+          {annotationPhotos.map((photo, index) => (
+            <button
+              key={photo.id}
+              type="button"
+              aria-current={index === currentAnnotationIndex ? 'true' : undefined}
+              onClick={() => setAnnotationIndex(index)}
+              aria-label={`${t.profileUi.photo} ${index + 1}`}
+            >
+              <PreviewThumbnail photo={photo} decorative />
+              <span>
+                {index + 1}
+                {drafts[photo.id]?.general.trim() || drafts[photo.id]?.pins.length ? ' ✓' : ''}
+              </span>
+            </button>
+          ))}
         </div>
+        <button
+          type="button"
+          disabled={currentAnnotationIndex === annotationPhotos.length - 1}
+          onClick={() => setAnnotationIndex(currentAnnotationIndex + 1)}
+          aria-label={t.workspaceUi.nextPhoto}
+        >
+          ›
+        </button>
+        <small className="proofing-navigation-count">
+          {currentAnnotationIndex + 1} / {annotationPhotos.length}
+        </small>
+      </nav>
+    ) : null;
+  return (
+    <div
+      className={
+        annotationStep ? 'gallery-workspace gallery-workspace-annotation' : 'gallery-workspace'
+      }
+      onKeyDown={(event) => {
+        if (
+          !singlePhoto ||
+          viewerId ||
+          event.altKey ||
+          event.ctrlKey ||
+          event.metaKey ||
+          (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') ||
+          (event.target as HTMLElement).closest(
+            'input, textarea, select, dialog, [contenteditable="true"], [role="dialog"]',
+          )
+        )
+          return;
+        event.preventDefault();
+        setAnnotationIndex(
+          Math.max(
+            0,
+            Math.min(
+              annotationPhotos.length - 1,
+              currentAnnotationIndex + (event.key === 'ArrowRight' ? 1 : -1),
+            ),
+          ),
+        );
+      }}
+    >
+      <header className="gallery-workspace-header">
+        <div className="section-header booking-gallery-heading">
+          <h2>{picking ? t.workspaceUi.choosePreviewPhotos : t.booking.gallery}</h2>
+          {w.gallery ? (
+            <span className="booking-gallery-round">
+              {t.booking.round} {w.gallery.round}
+            </span>
+          ) : null}
+          {picking && (
+            <p aria-live="polite" className="proofing-count">
+              <strong>
+                {t.workspaceUi.selectionHint} {selectedCount}/{w.proofing.quota}
+              </strong>
+              {w.proofing.quota > 0 && (
+                <progress
+                  aria-label={t.workspaceUi.selectionHint}
+                  max={w.proofing.quota}
+                  value={Math.min(selectedCount, w.proofing.quota)}
+                />
+              )}
+              {selectedCount < w.proofing.quota && (
+                <small>
+                  {t.site.photosLeft.replace('{count}', String(w.proofing.quota - selectedCount))}
+                </small>
+              )}
+            </p>
+          )}
+        </div>
+        {canSelect && needsPreview ? (
+          <p className="proofing-status-message" role="status">
+            {t.workspaceUi.waitingForProof}
+          </p>
+        ) : annotationStep ? (
+          <div className="proofing-stage-heading">
+            {annotationPhotos[currentAnnotationIndex] &&
+              canAnnotatePhoto(annotationPhotos[currentAnnotationIndex].id) && (
+                <p className="muted">{t.workspaceUi.pinHint}</p>
+              )}
+            {pickedSources.map((source) => (
+              <p key={source.sourceId}>
+                <strong>
+                  {currentSources.find((item) => item.id === source.sourceId)?.label ||
+                    t.site.reviewNames}
+                </strong>{' '}
+                · {source.names.join(', ')}
+              </p>
+            ))}
+          </div>
+        ) : null}
+      </header>
+      {picking &&
+        round === 1 &&
+        w.proofing.mode === 'select' &&
+        (hasRoundImages || currentDrive) && (
+          <div className="skip-retouch">
+            <Action secondary disabled={choose.isPending} onClick={() => setConfirmSkip(true)}>
+              {t.workspaceUi.skipRetouch}
+            </Action>
+            {confirmSkip && (
+              <Modal title={t.workspaceUi.skipQuestion} onClose={() => setConfirmSkip(false)}>
+                <p>{t.workspaceUi.skipExplanation}</p>
+                <div className="row wrap skip-retouch-confirm">
+                  <Action secondary onClick={() => setConfirmSkip(false)}>
+                    {t.cancel}
+                  </Action>
+                  <Action
+                    pending={choose.isPending}
+                    onClick={() => {
+                      setConfirmSkip(false);
+                      choose.mutate({ round, imageIds: [], skipRetouch: true });
+                    }}
+                  >
+                    {t.workspaceUi.confirmSkip}
+                  </Action>
+                </div>
+              </Modal>
+            )}
+          </div>
+        )}
+      {skipped && w.isProvider && (
+        <p className="proofing-status-message" role="status">
+          {t.workspaceUi.skipConfirmed}
+        </p>
+      )}
+      {preparing && w.isClient && (
+        <p className="proofing-status-message" role="status">
+          {t.workspaceUi.waitingForProof}
+        </p>
       )}
       {w.isProvider &&
         round > 1 &&
         w.proofing.mode &&
         w.gallery?.status === 'open_for_selection' && (
-          <p role="status">{t.workspaceUi.publishedProof}</p>
+          <p className="proofing-status-message" role="status">
+            {t.workspaceUi.publishedProof}
+          </p>
         )}
       <Feedback
         error={
@@ -444,13 +560,13 @@ function GalleryEditor({
           approve.error
         }
       />
-      {grouping && editablePhotos.length > 1 ? (
-        <p className="muted" role="status">
+      {showGrouping && grouping && editablePhotos.length > 1 ? (
+        <p className="proofing-status-message" role="status">
           {t.workspaceUi.groupingPending}
         </p>
       ) : null}
-      {w.gallery?.groupingStatus === 'failed' && editablePhotos.length > 1 ? (
-        <div className="row wrap" role="status">
+      {showGrouping && w.gallery?.groupingStatus === 'failed' && editablePhotos.length > 1 ? (
+        <div className="proofing-status-message row wrap" role="status">
           <p>{t.workspaceUi.groupingFailed}</p>
           {w.isProvider ? (
             <Action secondary pending={retryGroups.isPending} onClick={() => retryGroups.mutate()}>
@@ -459,10 +575,13 @@ function GalleryEditor({
           ) : null}
         </div>
       ) : null}
-      {!groups.size && editablePhotos.length > 1 && w.gallery?.groupingStatus === 'ready' && (
-        <small className="muted">{t.workspaceUi.noGroups}</small>
-      )}
-      {canOrganize && !grouping && (
+      {showGrouping &&
+        !groups.size &&
+        editablePhotos.length > 1 &&
+        w.gallery?.groupingStatus === 'ready' && (
+          <p className="proofing-status-message">{t.workspaceUi.noGroups}</p>
+        )}
+      {showGrouping && canOrganize && !grouping && (
         <PhotoGroups
           bookingId={b.id}
           round={round}
@@ -470,10 +589,10 @@ function GalleryEditor({
         />
       )}
       {submitted && w.isProvider && !roundHasNotes && (reviewing || albumMode) && (
-        <p>{t.workspaceUi.noNewNotes}</p>
+        <p className="proofing-status-message">{t.workspaceUi.noNewNotes}</p>
       )}
       {submitted && w.isClient && (
-        <p className="muted" role="status" ref={receipt} tabIndex={-1}>
+        <p className="proofing-status-message" role="status" ref={receipt} tabIndex={-1}>
           {choose.isPending
             ? t.messaging.sending
             : stage === 'revisionRequested'
@@ -482,11 +601,11 @@ function GalleryEditor({
         </p>
       )}
       {submitted && !choose.isPending && (
-        <>
+        <section className="proofing-review-actions">
           {w.isClient && stage === 'preparingDelivery' && (
             <p role="status">{t.workspaceUi.waitingForDelivery}</p>
           )}
-          {w.isProvider && stage === 'revisionRequested' && (
+          {w.isProvider && canPrepareRevision && (
             <p>{retouch?.length ? t.workspaceUi.retouchHint : revision.hint}</p>
           )}
           <div className="row wrap">
@@ -503,6 +622,7 @@ function GalleryEditor({
                 </Action>
               )}
             {w.isClient &&
+              !skipped &&
               stage !== 'revisionRequested' &&
               round <= Math.max(w.proofing.mode === 'print' ? 1 : 0, w.proofing.revisions) && (
                 <Action
@@ -516,7 +636,7 @@ function GalleryEditor({
                     : revision.request}
                 </Action>
               )}
-            {w.isProvider && stage === 'revisionRequested' && (
+            {w.isProvider && canPrepareRevision && (
               <Action pending={reopen.isPending} onClick={() => reopen.mutate()}>
                 {revision.prepare}
               </Action>
@@ -538,27 +658,8 @@ function GalleryEditor({
               {t.workspaceUi.selectedOnly} ({chosen.size})
             </label>
           )}
-        </>
+        </section>
       )}
-      {canSelect && needsPreview ? (
-        <p role="status">{t.workspaceUi.waitingForProof}</p>
-      ) : annotationStep ? (
-        <div className="proofing-stage-heading">
-          <h3>{allowPick && !annotationPhotos.length ? t.site.reviewPhotos : reviewTitle}</h3>
-          <p className="muted">
-            {annotationPhotos.length ? t.workspaceUi.pinHint : t.site.reviewHint}
-          </p>
-          {pickedSources.map((source) => (
-            <p key={source.sourceId}>
-              <strong>
-                {currentSources.find((item) => item.id === source.sourceId)?.label ||
-                  t.site.reviewNames}
-              </strong>{' '}
-              · {source.names.join(', ')}
-            </p>
-          ))}
-        </div>
-      ) : null}
       {picking &&
         currentSources.map((source) => {
           const key = source.id ?? source.url;
@@ -579,7 +680,7 @@ function GalleryEditor({
           );
         })}
       {picking && selectedCount >= w.proofing.quota && (
-        <p role="status" className="muted">
+        <p role="status" className="proofing-status-message">
           {selectedCount > w.proofing.quota ? t.errors.selection_quota : t.site.selectionLimit}
         </p>
       )}
@@ -596,7 +697,7 @@ function GalleryEditor({
           </label>
         </div>
       )}
-      {availableGroups.size > 0 && (
+      {showGrouping && availableGroups.size > 0 && (
         <nav className="proofing-group-filters" aria-label={t.workspaceUi.photoGroups}>
           {['', ...availableGroups.keys()].map((key) => (
             <button
@@ -635,7 +736,29 @@ function GalleryEditor({
       {viewed && (
         <PhotoViewer
           startFullscreen
-          photos={viewerPhotos}
+          zoomable={annotationStep}
+          onMark={
+            canAnnotatePhoto(viewed.id) && canSelect
+              ? (point) =>
+                  setDrafts((previous) => {
+                    const draft = previous[viewed.id] ?? { general: '', pins: [] };
+                    return {
+                      ...previous,
+                      [viewed.id]: { ...draft, pins: [...draft.pins, { ...point, note: '' }] },
+                    };
+                  })
+              : undefined
+          }
+          marks={[
+            ...w.photoFeedback
+              .filter((note) => note.imageId === viewed.id && note.x !== null && note.y !== null)
+              .map((note) => ({ x: note.x!, y: note.y! })),
+            ...(drafts[viewed.id]?.pins ?? []),
+          ]}
+          photos={viewerPhotos.map((photo, index) => ({
+            ...photo,
+            caption: `${t.profileUi.photo} ${index + 1}`,
+          }))}
           index={viewerIndex}
           onClose={() => {
             setViewerId(undefined);
@@ -643,14 +766,17 @@ function GalleryEditor({
           }}
           onChange={(index) => {
             setViewerId(viewerPhotos[index].id);
-            if (annotationStep) setAnnotationIndex(index);
+            if (singlePhoto) setAnnotationIndex(index);
           }}
         >
-          {viewed.similarityGroupKey && groupNumbers.has(viewed.similarityGroupKey) && (
-            <small>
-              {t.site.photoGroup} {groupNumbers.get(viewed.similarityGroupKey)}
-            </small>
-          )}
+          {canAnnotatePhoto(viewed.id) && <small>{t.workspaceUi.pinHint}</small>}
+          {showGrouping &&
+            viewed.similarityGroupKey &&
+            groupNumbers.has(viewed.similarityGroupKey) && (
+              <small>
+                {t.site.photoGroup} {groupNumbers.get(viewed.similarityGroupKey)}
+              </small>
+            )}
           {picking &&
             (canPick(viewed.id) ? (
               <button
@@ -665,7 +791,7 @@ function GalleryEditor({
             ))}
         </PhotoViewer>
       )}
-      {compared && compared.length > 1 ? (
+      {showGrouping && compared && compared.length > 1 ? (
         <PhotoComparison
           key={comparisonKey}
           initialPhotoId={comparisonKey}
@@ -675,44 +801,6 @@ function GalleryEditor({
           onPick={picking ? changeSelection : undefined}
           onClose={() => setComparisonKey(undefined)}
         />
-      ) : null}
-      {annotationStep && annotationPhotos.length > 1 ? (
-        <nav className="proofing-photo-nav" aria-label={reviewTitle}>
-          <div className="proofing-filmstrip" ref={strip}>
-            {annotationPhotos.map((photo, index) => (
-              <button
-                key={photo.id}
-                type="button"
-                aria-current={index === currentAnnotationIndex ? 'true' : undefined}
-                onClick={() => setAnnotationIndex(index)}
-                aria-label={`${index + 1}. ${photo.caption}`}
-              >
-                <PreviewThumbnail photo={photo} decorative />
-                <span>
-                  {index + 1}
-                  {drafts[photo.id]?.general.trim() || drafts[photo.id]?.pins.length ? ' ✓' : ''}
-                </span>
-              </button>
-            ))}
-          </div>
-          <Action
-            secondary
-            disabled={currentAnnotationIndex === 0}
-            onClick={() => setAnnotationIndex(currentAnnotationIndex - 1)}
-          >
-            {t.workspaceUi.previousPhoto}
-          </Action>
-          <span>
-            {currentAnnotationIndex + 1}/{annotationPhotos.length}
-          </span>
-          <Action
-            secondary
-            disabled={currentAnnotationIndex === annotationPhotos.length - 1}
-            onClick={() => setAnnotationIndex(currentAnnotationIndex + 1)}
-          >
-            {t.workspaceUi.nextPhoto}
-          </Action>
-        </nav>
       ) : null}
       <div
         className={`proofing-gallery-grid${annotationStep ? ' proofing-gallery-review' : allowPick ? ' proofing-gallery-select' : ''}`}
@@ -735,12 +823,13 @@ function GalleryEditor({
                 <button
                   type="button"
                   className="proofing-select-photo"
-                  aria-label={`${chosen.has(i.id) ? t.workspaceUi.unselectPhoto : t.workspaceUi.selectPhoto}: ${i.caption || i.id}`}
+                  aria-label={`${chosen.has(i.id) ? t.workspaceUi.unselectPhoto : t.workspaceUi.selectPhoto}: ${t.profileUi.photo} ${index + 1}`}
                   aria-pressed={chosen.has(i.id)}
                   disabled={!canPick(i.id)}
                   onClick={() => changeSelection(i.id, !chosen.has(i.id))}
                 >
                   <PreviewThumbnail photo={i} />
+                  {!chosen.has(i.id) && <span className="proof-check" aria-hidden="true" />}
                   {chosen.has(i.id) && (
                     <span className="proofing-selection-state" aria-hidden="true">
                       <svg
@@ -759,7 +848,7 @@ function GalleryEditor({
                   )}
                 </button>
                 <ExpandPhoto
-                  caption={i.caption}
+                  caption={`${t.profileUi.photo} ${index + 1}`}
                   onClick={() => {
                     setViewerGroup(compact ? (i.similarityGroupKey ?? undefined) : undefined);
                     setViewerId(i.id);
@@ -769,8 +858,7 @@ function GalleryEditor({
             ) : (
               <figcaption className="proofing-photo-caption">
                 <strong>
-                  {annotationStep ? currentAnnotationIndex + 1 : index + 1}.{' '}
-                  {i.caption || t.booking.gallery}
+                  {t.profileUi.photo} {singlePhoto ? currentAnnotationIndex + 1 : index + 1}
                 </strong>
                 {i.originalImageId ? (
                   <span>{t.workspaceUi.editedPhoto}</span>
@@ -782,6 +870,7 @@ function GalleryEditor({
             {picking ? null : (
               <ProofingPhoto
                 image={i}
+                previousImage={previousPhotoVersion(w.images, i)}
                 onExpand={() => setViewerId(i.id)}
                 notes={w.photoFeedback.filter((item) => item.imageId === i.id)}
                 previousNotes={w.photoFeedback.filter(
@@ -790,8 +879,9 @@ function GalleryEditor({
                     originalById.get(item.imageId) === (i.originalImageId ?? i.id) &&
                     item.round < round,
                 )}
-                editable={annotationStep}
-                showFeedback={annotationStep}
+                editable={canAnnotatePhoto(i.id)}
+                showFeedback={canAnnotatePhoto(i.id)}
+                navigation={photoNavigation}
                 draft={drafts[i.id] ?? { general: '', pins: [] }}
                 onDraftChange={(draft) => setDrafts((previous) => ({ ...previous, [i.id]: draft }))}
                 onAddPin={(point) =>
@@ -808,13 +898,14 @@ function GalleryEditor({
             )}
             {picking ? (
               <figcaption className="proofing-photo-caption">
-                <strong title={i.caption}>
-                  {(compact ? visibleImages.indexOf(i) : index) + 1}.{' '}
-                  {i.caption || t.booking.gallery}
+                <strong>
+                  {t.profileUi.photo} {(compact ? visibleImages.indexOf(i) : index) + 1}
                 </strong>
               </figcaption>
             ) : null}
-            {i.similarityGroupKey && (groups.get(i.similarityGroupKey)?.length ?? 0) > 1 ? (
+            {showGrouping &&
+            i.similarityGroupKey &&
+            (groups.get(i.similarityGroupKey)?.length ?? 0) > 1 ? (
               <div className="proofing-group-action">
                 <small>
                   {t.site.photoGroup} {groupNumbers.get(i.similarityGroupKey)}
@@ -847,17 +938,13 @@ function GalleryEditor({
               />
             )}
             {canUpload &&
-            !retouch &&
+            !retouch?.length &&
             (i.proofRound ?? 1) === round &&
             !w.photoFeedback.some((note) => note.imageId === i.id) ? (
               <button
                 type="button"
                 className="proofing-delete-action"
-                aria-label={
-                  i.caption
-                    ? `${t.workspaceUi.deletePhoto}: ${i.caption}`
-                    : t.workspaceUi.deletePhoto
-                }
+                aria-label={`${t.workspaceUi.deletePhoto}: ${t.profileUi.photo} ${index + 1}`}
                 title={t.workspaceUi.deletePhoto}
                 disabled={
                   publish.isPending ||
@@ -867,7 +954,7 @@ function GalleryEditor({
                 onClick={() => {
                   if (
                     window.confirm(
-                      t.workspaceUi.deletePhoto + ' · ' + (i.caption || index + 1) + '?',
+                      `${t.workspaceUi.deletePhoto} · ${t.profileUi.photo} ${index + 1}?`,
                     )
                   )
                     remove.mutate(i.id);
@@ -907,52 +994,29 @@ function GalleryEditor({
         </p>
       ))}
       {annotationStep && !allowPick && !needsPreview && (
-        <>
-          <p className="muted">{t.workspaceUi.feedbackHint}</p>
+        <section className="proofing-album-feedback">
           <Area
             label={t.workspaceUi.albumFeedback}
             value={albumNote}
             onChange={setAlbumNote}
             error={albumNote.trim().length > 2000 ? t.site.noteLimit : undefined}
           />
-        </>
+        </section>
       )}
       {canSelect ? (
         <>
           <Feedback error={choose.error} />
           {excluded.length > 0 && (
-            <p role="status">
+            <p role="status" className="proofing-status-message">
               {t.site.excludedNotes} ·{' '}
               {excluded
-                .map((image) => image.caption || visibleImages.indexOf(image) + 1)
+                .map((image) => `${t.profileUi.photo} ${visibleImages.indexOf(image) + 1}`)
                 .join(', ')}
             </p>
           )}
-          {(invalidNotes.length > 0 || checkDuplicates) && (
+          {checkDuplicates && (
             <div role="alert" className="notice error">
-              {checkDuplicates && t.site.duplicateCheck}
-              {invalidNotes.map(([id]) => {
-                const position = reviewPhotos.findIndex((image) => image.id === id);
-                return (
-                  <button
-                    className="text-button"
-                    type="button"
-                    key={id}
-                    onClick={() => {
-                      setStep('annotate');
-                      setGroupFilter('');
-                      setAnnotationIndex(position);
-                      requestAnimationFrame(() =>
-                        document
-                          .querySelector<HTMLElement>('.proofing-note-panel textarea')
-                          ?.focus(),
-                      );
-                    }}
-                  >
-                    {t.site.fixPhoto} {position + 1} · {reviewPhotos[position]?.caption}
-                  </button>
-                );
-              })}
+              {t.site.duplicateCheck}
             </div>
           )}
           <div className="row wrap proofing-step-actions">
@@ -990,19 +1054,88 @@ function GalleryEditor({
                 {annotationPhotos.length ? t.workspaceUi.continueToAnnotation : t.site.reviewPhotos}
               </Action>
             )}
-            {annotationStep && canSubmit && validFeedback && !checkDuplicates && (
-              <Action pending={choose.isPending} onClick={submit}>
+            {annotationStep && invalidNotes.length > 0 && (
+              <>
+                <small role="status">{t.workspaceUi.incompletePhotoNotes}</small>
+                <Action
+                  secondary
+                  onClick={() => {
+                    const index = annotationPhotos.findIndex(
+                      (photo) => photo.id === invalidNotes[0][0],
+                    );
+                    if (index >= 0) setAnnotationIndex(index);
+                  }}
+                >
+                  {t.workspaceUi.checkPhotoNotes}
+                </Action>
+              </>
+            )}
+            {annotationStep && (
+              <Action
+                pending={choose.isPending}
+                disabled={!canSubmit || !validFeedback || checkDuplicates}
+                onClick={submit}
+              >
                 {allowPick
                   ? t.workspaceUi.sendSelectionFeedback
                   : directApproval
                     ? t.workspaceUi.approveProof
-                    : t.workspaceUi.sendFeedback}
+                    : round > 1 && round <= w.proofing.revisions
+                      ? revision.request
+                      : t.workspaceUi.sendFeedback}
               </Action>
             )}
           </div>
         </>
       ) : null}
-    </>
+      {canUpload ? (
+        <section className="proofing-upload-workspace">
+          <PreviewSources
+            driveOnly={Boolean(retouch?.length)}
+            bookingId={b.id}
+            round={round}
+            sources={currentSources}
+            onBusyChange={setSourcesBusy}
+            disabled={publish.isPending || publish.isSuccess}
+          />
+          {preparing && canUpload && (
+            <div className="proofing-publish">
+              <Action
+                pending={publish.isPending}
+                disabled={uploadBlocked || publish.isSuccess || (!hasRoundImages && !currentDrive)}
+                onClick={() => publish.mutate()}
+              >
+                {t.workspaceUi.publishProof}
+              </Action>
+            </div>
+          )}
+        </section>
+      ) : null}
+      {w.driveSources
+        ?.filter(
+          (source) =>
+            (!canUpload || source.round !== round) &&
+            (!retouch || source.round === round || source.selectedNames.length),
+        )
+        .map((source) => (
+          <div className="preview-drive" key={source.id ?? source.url}>
+            <a className="button-link" href={source.url} target="_blank" rel="noreferrer">
+              {source.round > 1 ? t.workspaceUi.openDriveLink : t.workspaceUi.openDriveFolder}
+              {source.label
+                ? ` · ${source.label}`
+                : (w.driveSources?.length ?? 0) > 1
+                  ? ` · ${driveFolderId(source.url)}`
+                  : ''}
+              {source.round !== round ? ` · ${t.booking.round} ${source.round}` : ''}
+            </a>
+            {source.selectedNames.length ? (
+              <p>
+                {t.workspaceUi.driveSelectedPhotos} {source.selectedNames.join(', ')}
+              </p>
+            ) : null}
+          </div>
+        ))}
+    </div>
   );
 }
 
@@ -1024,59 +1157,72 @@ function ReplacementPhotoPicker({
   const t = useStrings();
   const client = useQueryClient();
   const [link, setLink] = useState('');
+  const [editingDrive, setEditingDrive] = useState(false);
   const driveKey = env.VITE_GOOGLE_DRIVE_API_KEY;
+  const transfer = useFileTransfer();
   const replace = useTask(async (photo: ReplacementUpload) => {
     onBusyChange(originalImageId, true);
-    if (!photo.file) {
-      if (!photo.link || !driveKey) throw new Error(t.workspaceUi.driveEditError);
-      photo.file = await downloadDriveEdit(photo.link, driveKey).catch(() => {
-        throw new Error(t.workspaceUi.driveEditError);
+    await transfer.run(async ({ signal, register }) => {
+      if (!photo.file) {
+        if (!photo.link || !driveKey) throw new Error(t.workspaceUi.driveEditError);
+        photo.file = await downloadDriveEdit(photo.link, driveKey, signal).catch(() => {
+          throw new Error(t.workspaceUi.driveEditError);
+        });
+      }
+      photo.storagePath ??= (
+        await upload(photo.file, 'gallery-previews', bookingId, round, { signal })
+      ).storagePath;
+      register();
+      await post(
+        `/v1/bookings/${bookingId}/gallery-images`,
+        { storagePath: photo.storagePath, round, originalImageId },
+        photo.submissionId,
+      );
+      await client.invalidateQueries({
+        predicate: ({ queryKey }) => matchesWorkspace(queryKey[2], bookingId),
       });
-    }
-    photo.storagePath ??= (
-      await upload(photo.file, 'gallery-previews', bookingId, round)
-    ).storagePath;
-    await post(
-      `/v1/bookings/${bookingId}/gallery-images`,
-      { storagePath: photo.storagePath, round, originalImageId },
-      photo.submissionId,
-    );
-    await client.invalidateQueries({
-      predicate: ({ queryKey }) => matchesWorkspace(queryKey[2], bookingId),
+      setLink('');
+      setEditingDrive(false);
     });
-    setLink('');
     onBusyChange(originalImageId, false);
   });
-  const retry = !locked && isServiceUnavailable(replace.error) && replace.variables;
-  const status = replace.isPending
-    ? t.workspaceUi.replacingPhoto
-    : replace.isSuccess || (replace.isIdle && saved)
-      ? t.workspaceUi.replacementPhotoSaved
-      : undefined;
+  const retry = !locked && replace.isError && replace.variables;
+  const status =
+    transfer.stage === 'cancelled'
+      ? t.statuses.cancelled
+      : replace.isPending
+        ? t.workspaceUi.replacingPhoto
+        : replace.isSuccess || (replace.isIdle && saved)
+          ? t.workspaceUi.replacementPhotoSaved
+          : undefined;
   return (
     <div className="proofing-replacement-controls">
-      {driveKey && (
-        <details>
-          <summary>{t.workspaceUi.driveEdit}</summary>
-          <Field label={t.workspaceUi.driveEditUrl} value={link} onChange={setLink} required />
-          <Action
-            secondary
-            disabled={locked || replace.isPending || !link.trim()}
-            onClick={() => replace.mutate({ link, submissionId: crypto.randomUUID() })}
-          >
-            {t.workspaceUi.replacePhoto}
-          </Action>
-        </details>
-      )}
       <div className="proofing-replacement-actions">
         <FilePicker
           label={t.workspaceUi.replacePhoto}
           disabled={locked || replace.isPending}
           onFile={(file) => replace.mutate({ file, submissionId: crypto.randomUUID() })}
         />
+        {driveKey && (
+          <Action
+            secondary
+            disabled={locked || replace.isPending}
+            onClick={() => setEditingDrive(true)}
+          >
+            {t.workspaceUi.driveEdit}
+          </Action>
+        )}
         <div role="status" className="muted">
           {status}
         </div>
+        {transfer.stage === 'uploading' && (
+          <>
+            <progress aria-label={t.workspaceUi.replacingPhoto} />
+            <Action secondary onClick={transfer.cancel}>
+              {t.cancel}
+            </Action>
+          </>
+        )}
         {retry && (
           <Action secondary onClick={() => replace.mutate(retry)}>
             {t.workspaceUi.retryPhotoUpload}
@@ -1094,6 +1240,26 @@ function ReplacementPhotoPicker({
           </Action>
         )}
       </div>
+      {editingDrive && (
+        <Modal
+          title={t.workspaceUi.driveEdit}
+          pending={replace.isPending}
+          onClose={() => setEditingDrive(false)}
+        >
+          <Form
+            onSubmit={() => {
+              if (!locked && !replace.isPending && link.trim())
+                replace.mutate({ link, submissionId: crypto.randomUUID() });
+            }}
+          >
+            <Field label={t.workspaceUi.driveEditUrl} value={link} onChange={setLink} required />
+            <Feedback error={replace.error} />
+            <Action type="submit" pending={replace.isPending} disabled={locked || !link.trim()}>
+              {t.workspaceUi.replacePhoto}
+            </Action>
+          </Form>
+        </Modal>
+      )}
       <Feedback error={replace.error} />
     </div>
   );
@@ -1101,6 +1267,7 @@ function ReplacementPhotoPicker({
 
 function ProofingPhoto({
   image,
+  previousImage,
   onExpand,
   notes,
   previousNotes,
@@ -1110,8 +1277,10 @@ function ProofingPhoto({
   onDraftChange,
   onAddPin,
   firstPinNumber,
+  navigation,
 }: {
   image: Image;
+  previousImage?: Image;
   onExpand: () => void;
   notes: PhotoFeedback[];
   previousNotes: PhotoFeedback[];
@@ -1121,26 +1290,99 @@ function ProofingPhoto({
   onDraftChange: (draft: PhotoDraft) => void;
   onAddPin: (point: { x: number; y: number }) => void;
   firstPinNumber: number;
+  navigation?: ReactNode;
 }) {
   const t = useStrings();
+  const [activePin, setActivePin] = useState<number | null>(null);
+  const [showMarks, setShowMarks] = useState(true);
+  const [viewingPrevious, setViewingPrevious] = useState(false);
+  const previousVersionButton = previousImage ? (
+    <button
+      type="button"
+      className="photo-expand"
+      title={t.workspaceUi.previousPhotoVersion}
+      aria-label={t.workspaceUi.previousPhotoVersion}
+      onClick={() => setViewingPrevious(true)}
+    >
+      <svg
+        width="20"
+        height="20"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        aria-hidden="true"
+      >
+        <path
+          d="M3 10a9 9 0 1 1 2 8M3 4v6h6M12 7v5l3 2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+    </button>
+  ) : null;
+  const notePanel = useRef<HTMLDivElement>(null);
+  const focusPin = (index: number) => {
+    setShowMarks(true);
+    setActivePin(index);
+    requestAnimationFrame(() => {
+      notePanel.current
+        ?.querySelector<HTMLTextAreaElement>('.proofing-marker-editor textarea')
+        ?.focus({ preventScroll: true });
+      const list = notePanel.current?.querySelector<HTMLElement>('.proofing-marker-list');
+      const item = list?.querySelector<HTMLElement>('[aria-pressed="true"]');
+      if (list && item) {
+        const top = item.getBoundingClientRect().top - list.getBoundingClientRect().top;
+        if (top < 0) list.scrollTop += top;
+        else if (top + item.offsetHeight > list.clientHeight)
+          list.scrollTop += top + item.offsetHeight - list.clientHeight;
+      }
+    });
+  };
   const photo = (
     <FittedImage
       loading="lazy"
       src={image.url}
-      alt={image.caption || t.booking.gallery}
+      alt={t.profileUi.photo}
       width={image.width}
       height={image.height}
     />
   );
   const pins = notes.filter((item) => item.x !== null && item.y !== null);
+  const markerRows = [
+    ...pins.map((pin) => ({ note: pin.note, key: pin.id, draftIndex: null as number | null })),
+    ...draft.pins.map((pin, index) => ({
+      note: pin.note,
+      key: 'draft-' + index,
+      draftIndex: index,
+    })),
+  ];
+  const selectedIndex = markerRows.length ? Math.min(activePin ?? 0, markerRows.length - 1) : -1;
+  const selectedMarker = markerRows[selectedIndex];
+  const noteId = useId();
   const markers = (
     <>
       {pins.map((item, i) => (
         <span
           key={item.id}
-          className="proofing-pin"
+          className={showFeedback ? 'proofing-pin proofing-pin-editable' : 'proofing-pin'}
           style={{ left: `${item.x! * 100}%`, top: `${item.y! * 100}%` }}
-          aria-hidden="true"
+          data-active={(showFeedback && selectedIndex === i) || undefined}
+          role={showFeedback ? 'button' : undefined}
+          tabIndex={showFeedback ? 0 : undefined}
+          aria-label={t.workspaceUi.markedPoint + ' ' + (firstPinNumber + i)}
+          aria-pressed={showFeedback ? selectedIndex === i : undefined}
+          onClick={showFeedback ? () => focusPin(i) : undefined}
+          onKeyDown={
+            showFeedback
+              ? (event) => {
+                  if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault();
+                    focusPin(i);
+                  }
+                }
+              : undefined
+          }
         >
           {firstPinNumber + i}
         </span>
@@ -1149,9 +1391,24 @@ function ProofingPhoto({
         ? draft.pins.map((pin, i) => (
             <span
               key={i}
-              className="proofing-pin"
+              className="proofing-pin proofing-pin-editable"
+              data-active={selectedIndex === pins.length + i || undefined}
+              role="button"
+              tabIndex={0}
+              aria-label={t.workspaceUi.pinNote + ' ' + (firstPinNumber + pins.length + i)}
+              aria-pressed={selectedIndex === pins.length + i}
+              onClick={(event) => {
+                event.stopPropagation();
+                focusPin(pins.length + i);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  focusPin(pins.length + i);
+                }
+              }}
               style={{ left: `${pin.x * 100}%`, top: `${pin.y * 100}%` }}
-              aria-hidden="true"
             >
               {firstPinNumber + pins.length + i}
             </span>
@@ -1160,7 +1417,20 @@ function ProofingPhoto({
     </>
   );
   return (
-    <div className={editable ? 'proofing-annotation-layout' : undefined}>
+    <div className={editable ? 'proofing-annotation-layout' : 'proofing-review-layout'}>
+      {viewingPrevious && previousImage && (
+        <PhotoViewer
+          photos={[{ ...previousImage, caption: t.workspaceUi.previousPhotoVersion }]}
+          index={0}
+          zoomable
+          onChange={() => {}}
+          onClose={() => setViewingPrevious(false)}
+        >
+          <small>
+            {t.workspaceUi.previousPhotoVersion} · {t.booking.round} {previousImage.proofRound ?? 1}
+          </small>
+        </PhotoViewer>
+      )}
       <div className="proofing-frame">
         {editable ? (
           <>
@@ -1177,88 +1447,154 @@ function ProofingPhoto({
                         x: (event.clientX - bounds.left) / bounds.width,
                         y: (event.clientY - bounds.top) / bounds.height,
                       };
+                setActivePin(pins.length + draft.pins.length);
                 onAddPin(point);
+                requestAnimationFrame(() => focusPin(pins.length + draft.pins.length));
               }}
             >
               {photo}
-              {markers}
             </button>
-            <ExpandPhoto caption={image.caption} onClick={onExpand} />
+            {showMarks && markers}
+            <div className="proofing-image-tools">
+              <ExpandPhoto caption={t.profileUi.photo} onClick={onExpand} />
+              <MarkerVisibilityButton
+                visible={showMarks}
+                onToggle={() => setShowMarks((v) => !v)}
+              />
+              {previousVersionButton}
+            </div>
           </>
         ) : (
           <div className="proofing-static-photo">
             {photo}
-            {markers}
-            <ExpandPhoto caption={image.caption} onClick={onExpand} />
+            {showMarks && markers}
+            <div className="proofing-image-tools">
+              <ExpandPhoto caption={t.profileUi.photo} onClick={onExpand} />
+              <MarkerVisibilityButton
+                visible={showMarks}
+                onToggle={() => setShowMarks((visible) => !visible)}
+              />
+              {previousVersionButton}
+            </div>
           </div>
         )}
       </div>
-      {notes.length || showFeedback || previousNotes.length ? (
-        <div className={showFeedback ? 'proofing-note-panel' : undefined}>
-          {previousNotes.length > 0 && (
-            <details className="proofing-note-history">
-              <summary>
-                {t.workspaceUi.previousNotes} ({previousNotes.length})
-              </summary>
-              <ul>
-                {previousNotes.map((note) => (
-                  <li key={note.id}>
-                    {t.booking.round} {note.round} · {note.note}
-                  </li>
-                ))}
-              </ul>
-            </details>
-          )}
-          {notes.length ? (
+      {navigation}
+      <div
+        ref={notePanel}
+        className={
+          showFeedback ? 'proofing-note-panel' : 'proofing-note-panel proofing-saved-notes'
+        }
+      >
+        <h4 className="proofing-notes-title">{t.workspaceUi.photoNotes}</h4>
+        {!showFeedback && !notes.length && !previousNotes.length && (
+          <p className="muted">{t.workspaceUi.noPhotoNotes}</p>
+        )}
+        {previousNotes.length > 0 && (
+          <details className="proofing-note-history">
+            <summary>
+              <span>{t.workspaceUi.previousNotes}</span>
+              <span className="proofing-history-count">{previousNotes.length}</span>
+            </summary>
             <ul>
-              {notes.map((item) => (
-                <li key={item.id}>
-                  {t.booking.round} {item.round} ·{' '}
-                  {item.x === null ? '' : `${firstPinNumber + pins.indexOf(item)}. `}
-                  {item.note}
+              {previousNotes.map((note) => (
+                <li key={note.id}>
+                  <span className="proofing-history-round">
+                    {t.booking.round} {note.round}
+                  </span>
+                  <p>{note.note}</p>
                 </li>
               ))}
             </ul>
-          ) : null}
-          {showFeedback ? (
-            <div className="proofing-photo-feedback">
-              {draft.pins.map((pin, index) => (
-                <div className="proofing-draft-pin" key={index}>
-                  <Area
-                    label={`${firstPinNumber + pins.length + index}. ${t.workspaceUi.pinNote}`}
-                    value={pin.note}
-                    required
-                    onChange={(note) =>
-                      onDraftChange({
-                        ...draft,
-                        pins: draft.pins.map((item, position) =>
-                          position === index ? { ...item, note } : item,
-                        ),
-                      })
-                    }
-                  />
-                  <Action
-                    secondary
-                    onClick={() =>
-                      onDraftChange({
-                        ...draft,
-                        pins: draft.pins.filter((_, position) => position !== index),
-                      })
-                    }
-                  >
-                    {t.workspaceUi.removePin}
-                  </Action>
-                </div>
+          </details>
+        )}
+        {(showFeedback ? notes.filter((note) => note.x === null) : notes).length ? (
+          <ul>
+            {(showFeedback ? notes.filter((note) => note.x === null) : notes).map((item) => (
+              <li key={item.id}>
+                <span className="proofing-saved-note-meta">
+                  {t.booking.round} {item.round}
+                  {item.x !== null && <b>#{firstPinNumber + pins.indexOf(item)}</b>}
+                </span>
+                <p>{item.note}</p>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        {showFeedback ? (
+          <div className="proofing-photo-feedback">
+            <div className="proofing-marker-list" aria-label={t.workspaceUi.markedPoint}>
+              {markerRows.map((row, index) => (
+                <button
+                  type="button"
+                  key={row.key}
+                  aria-pressed={selectedIndex === index}
+                  onClick={() => focusPin(index)}
+                >
+                  <span className="proofing-marker-number">{firstPinNumber + index}</span>
+                  <span className="proofing-marker-preview">
+                    {row.note.trim() || t.workspaceUi.emptyMarkerNote}
+                  </span>
+                </button>
               ))}
+              {!markerRows.length && <p className="muted">{t.workspaceUi.pinHint}</p>}
+            </div>
+            <div className="proofing-marker-editor">
+              {selectedMarker ? (
+                <>
+                  <div className="proofing-marker-editor-heading">
+                    <label htmlFor={noteId}>
+                      {t.workspaceUi.markedPoint} #{firstPinNumber + selectedIndex}
+                    </label>
+                    {selectedMarker.draftIndex !== null && (
+                      <button
+                        type="button"
+                        className="proofing-remove-pin"
+                        onClick={() => {
+                          const index = selectedMarker.draftIndex;
+                          setActivePin(Math.max(0, selectedIndex - 1));
+                          onDraftChange({
+                            ...draft,
+                            pins: draft.pins.filter((_, position) => position !== index),
+                          });
+                        }}
+                      >
+                        {t.workspaceUi.removePin}
+                      </button>
+                    )}
+                  </div>
+                  <textarea
+                    id={noteId}
+                    value={selectedMarker.note}
+                    required={selectedMarker.draftIndex !== null}
+                    readOnly={selectedMarker.draftIndex === null}
+                    placeholder={t.workspaceUi.pinNote}
+                    onChange={(event) => {
+                      const index = selectedMarker.draftIndex;
+                      if (index === null) return;
+                      onDraftChange({
+                        ...draft,
+                        pins: draft.pins.map((pin, position) =>
+                          position === index ? { ...pin, note: event.target.value } : pin,
+                        ),
+                      });
+                    }}
+                  />
+                </>
+              ) : (
+                <p className="muted">{t.workspaceUi.selectMarkerHint}</p>
+              )}
+            </div>
+            <div className="proofing-general-comment">
               <Area
-                label={t.workspaceUi.feedback}
+                label={t.workspaceUi.generalPhotoComment}
                 value={draft.general}
                 onChange={(general) => onDraftChange({ ...draft, general })}
               />
             </div>
-          ) : null}
-        </div>
-      ) : null}
+          </div>
+        ) : null}
+      </div>
     </div>
   );
 }

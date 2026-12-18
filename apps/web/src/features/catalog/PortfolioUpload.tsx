@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import { ApprovedPhotoPicker, type ApprovedPhoto } from '../booking/ApprovedPhotoPicker';
+import { AlbumPhotoCarousel } from './AlbumPhotoCarousel';
 import { useQueryClient } from '@tanstack/react-query';
 import { Tooltip } from '@astryxdesign/core/Tooltip';
 import { PhotoFilename } from './PhotoFilename';
@@ -7,7 +9,7 @@ import { FittedImage } from '../../components/FittedImage';
 import { Action, Feedback, FilePicker, Form, Modal } from '../../components/ui';
 import { mustReplace, validatePhoto, type LocalPhoto } from './portfolio-drafts';
 import { post, upload, RequestError } from '../../lib/api';
-import { useTask } from '../../lib/hooks';
+import { useApi, useTask } from '../../lib/hooks';
 import { useStrings } from '../../lib/i18n';
 import type { Image } from '../../lib/types';
 import { refreshPortfolio, runPhotoBatch } from './photo-batch';
@@ -42,12 +44,15 @@ export function usePortfolioSelection(photos: Image[] = []) {
   const selected = drafts.find(({ id }) => id === selectedId);
   const mounted = useRef(true);
   const [saved, setSaved] = useState(0);
+  const controllers = useRef(new Map<string, AbortController>());
+  const [cancellable, setCancellable] = useState<string[]>([]);
 
   useEffect(() => {
     const urls = previews.current;
     mounted.current = true;
     return () => {
       mounted.current = false;
+      controllers.current.forEach((controller) => controller.abort());
       urls.forEach((url) => URL.revokeObjectURL(url));
     };
   }, []);
@@ -124,6 +129,10 @@ export function usePortfolioSelection(photos: Image[] = []) {
     setSelectedId(undefined);
   }
 
+  function cancel(id: string) {
+    controllers.current.get(id)?.abort();
+  }
+
   const [checking, setChecking] = useState(false);
   async function validate() {
     setCompleted(0);
@@ -159,16 +168,31 @@ export function usePortfolioSelection(photos: Image[] = []) {
     checkpoint?: (remaining: LocalPhoto[], saved: number) => void,
   ) {
     const remaining = new Map(drafts.map((d) => [d.id, d]));
+    const cancelled = new Set<string>();
+    controllers.current = new Map(drafts.map((d) => [d.id, new AbortController()]));
+    setCancellable(drafts.map((d) => d.id));
     const checkpointNow = () =>
-      checkpoint?.(snapshotPhotos([...remaining.values()]), saved + drafts.length - remaining.size);
+      checkpoint?.(
+        snapshotPhotos([...remaining.values()]),
+        saved + drafts.length - remaining.size - cancelled.size,
+      );
     setCompleted(0);
     const results = await runPhotoBatch(drafts, async (draft) => {
       if (!mounted.current) return;
       let storagePath = draft.storagePath;
+      const controller = controllers.current.get(draft.id)!;
       try {
-        storagePath ??= (await upload(draft.file, 'portfolio-images', portfolioId)).storagePath;
+        controller.signal.throwIfAborted();
+        storagePath ??= (
+          await upload(draft.file, 'portfolio-images', portfolioId, undefined, {
+            signal: controller.signal,
+          })
+        ).storagePath;
+        controller.signal.throwIfAborted();
         remaining.set(draft.id, { ...draft, storagePath });
         checkpointNow();
+        controllers.current.delete(draft.id);
+        setCancellable((items) => items.filter((id) => id !== draft.id));
         const { caption, provenance, sortOrder, tagIds } = draft;
         await post(
           `/v1/portfolios/${portfolioId}/images`,
@@ -185,6 +209,14 @@ export function usePortfolioSelection(photos: Image[] = []) {
         setCompleted((count) => count + 1);
         checkpointNow();
       } catch (error) {
+        controllers.current.delete(draft.id);
+        setCancellable((items) => items.filter((id) => id !== draft.id));
+        if (controller.signal.aborted) {
+          cancelled.add(draft.id);
+          remaining.delete(draft.id);
+          checkpointNow();
+          throw error;
+        }
         if (error instanceof RequestError && error.reason === 'file_not_found')
           storagePath = undefined;
         remaining.set(draft.id, { ...draft, storagePath, error: error as Error });
@@ -202,11 +234,14 @@ export function usePortfolioSelection(photos: Image[] = []) {
         release(drafts[index].preview);
       }
     });
-    const firstFailure = results.findIndex((result) => result.status === 'rejected');
+    const firstFailure = results.findIndex(
+      (result, index) => result.status === 'rejected' && !cancelled.has(drafts[index].id),
+    );
     setSelectedId(firstFailure >= 0 ? drafts[firstFailure].id : undefined);
     setSaved((count) => count + succeeded.size);
-    setDrafts((previous) => previous.filter(({ id }) => !succeeded.has(id)));
-    return mounted.current && succeeded.size === drafts.length;
+    drafts.filter((draft) => cancelled.has(draft.id)).forEach((draft) => release(draft.preview));
+    setDrafts((previous) => previous.filter(({ id }) => !succeeded.has(id) && !cancelled.has(id)));
+    return mounted.current && cancelled.size === 0 && succeeded.size === drafts.length;
   }
   return {
     drafts,
@@ -222,6 +257,8 @@ export function usePortfolioSelection(photos: Image[] = []) {
     close,
     addFiles,
     remove,
+    cancel,
+    cancellable,
     submit,
     invalid:
       checking ||
@@ -239,7 +276,11 @@ export function PortfolioSelection({
   pending,
   hideCount = false,
   allowCover = false,
+  hideThumbnails = false,
+  hideFields = false,
 }: {
+  hideFields?: boolean;
+  hideThumbnails?: boolean;
   hideCount?: boolean;
   allowCover?: boolean;
   selection: ReturnType<typeof usePortfolioSelection>;
@@ -250,61 +291,78 @@ export function PortfolioSelection({
   if (!drafts.length) return null;
   return (
     <>
-      <div className="portfolio-selection-head">
-        {!hideCount && (
-          <strong>
-            {drafts.length} {t.profileUi.photos}
-          </strong>
-        )}
-        {!pending ? <span className="muted">{t.portfolio.editSelection}</span> : null}
-      </div>
-      <div className="portfolio-upload-thumbnails">
-        {drafts.map((draft) => {
-          const attention = Boolean(draft.error) || isPhotoCaptionTooLong(draft.caption);
-          return (
-            <Tooltip
-              key={draft.id}
-              content={<span className="photo-full-filename">{draft.file.name}</span>}
-              touchTrigger="tap"
-            >
-              <button
-                type="button"
-                disabled={pending}
-                aria-pressed={draft.id === selected?.id}
-                aria-label={draft.file.name}
-                aria-describedby={attention ? 'photo-attention-' + draft.id : undefined}
-                onClick={() => setSelectedId(draft.id === selected?.id ? undefined : draft.id)}
-              >
-                <span className="photo-upload-thumbnail-frame">
-                  <FittedImage src={draft.preview} alt="" />
-                  {allowCover && drafts[0] === draft && (
-                    <small className="photo-badge">{t.site.cover}</small>
+      {!hideThumbnails && (
+        <>
+          <div className="portfolio-selection-head">
+            {!hideCount && (
+              <strong>
+                {drafts.length} {t.profileUi.photos}
+              </strong>
+            )}
+            {!pending ? <span className="muted">{t.portfolio.editSelection}</span> : null}
+          </div>
+          <div className="portfolio-upload-thumbnails">
+            {drafts.map((draft) => {
+              const attention = Boolean(draft.error) || isPhotoCaptionTooLong(draft.caption);
+              return (
+                <div className="portfolio-upload-item" key={draft.id}>
+                  <Tooltip
+                    content={<span className="photo-full-filename">{draft.file.name}</span>}
+                    touchTrigger="tap"
+                  >
+                    <button
+                      type="button"
+                      disabled={pending}
+                      aria-pressed={draft.id === selected?.id}
+                      aria-label={draft.file.name}
+                      aria-describedby={attention ? 'photo-attention-' + draft.id : undefined}
+                      onClick={() =>
+                        setSelectedId(draft.id === selected?.id ? undefined : draft.id)
+                      }
+                    >
+                      <span className="photo-upload-thumbnail-frame">
+                        <FittedImage src={draft.preview} alt="" />
+                        {allowCover && drafts[0] === draft && (
+                          <small className="photo-badge">{t.site.cover}</small>
+                        )}
+                        {(draft.caption ||
+                          draft.tagIds.length > 0 ||
+                          draft.provenance !== 'captured') && (
+                          <small className="photo-edited" title={t.site.changed}>
+                            ✓
+                          </small>
+                        )}
+                        {attention && (
+                          <small className="photo-badge photo-needs-attention" aria-hidden="true">
+                            !
+                          </small>
+                        )}
+                      </span>
+                      <PhotoFilename name={draft.file.name} />
+                      {attention && (
+                        <span id={'photo-attention-' + draft.id} className="sr-only">
+                          {t.portfolio.photoNeedsAttention}
+                        </span>
+                      )}
+                    </button>
+                  </Tooltip>
+                  {!pending && (
+                    <button
+                      type="button"
+                      className="portfolio-remove-item"
+                      aria-label={`${t.site.removeFile}: ${draft.file.name}`}
+                      onClick={() => selection.remove(draft)}
+                    >
+                      ×
+                    </button>
                   )}
-                  {(draft.caption ||
-                    draft.tagIds.length > 0 ||
-                    draft.provenance !== 'captured') && (
-                    <small className="photo-edited" title={t.site.changed}>
-                      ✓
-                    </small>
-                  )}
-                  {attention && (
-                    <small className="photo-badge photo-needs-attention" aria-hidden="true">
-                      !
-                    </small>
-                  )}
-                </span>
-                <PhotoFilename name={draft.file.name} />
-                {attention && (
-                  <span id={'photo-attention-' + draft.id} className="sr-only">
-                    {t.portfolio.photoNeedsAttention}
-                  </span>
-                )}
-              </button>
-            </Tooltip>
-          );
-        })}
-      </div>
-      {selected && !pending ? (
+                </div>
+              );
+            })}
+          </div>
+        </>
+      )}
+      {selected && !pending && !hideFields ? (
         <fieldset key={selected.id} className="photo-upload-fields" aria-label={selected.file.name}>
           <PhotoFields
             value={selected}
@@ -350,6 +408,23 @@ export function PortfolioSelection({
               <progress className="portfolio-progress" max={drafts.length} value={completed} />
             </>
           )}
+          {selection.cancellable.map((id) => {
+            const draft = drafts.find((item) => item.id === id);
+            return draft ? (
+              <div key={id}>
+                {draft.file.name}{' '}
+                <Action secondary onClick={() => selection.cancel(id)}>
+                  {t.cancel}
+                </Action>
+              </div>
+            ) : null;
+          })}
+          {selection.cancellable.length > 1 && (
+            <Action
+              secondary
+              onClick={() => selection.cancellable.forEach(selection.cancel)}
+            >{`${t.cancel} (${selection.cancellable.length})`}</Action>
+          )}
         </div>
       ) : (
         <>
@@ -365,44 +440,137 @@ export function PortfolioSelection({
   );
 }
 
-export function PortfolioUpload({ portfolioId, photos }: { portfolioId: string; photos: Image[] }) {
+export function PortfolioUpload({
+  portfolioId,
+  photos,
+  studioId,
+  allowApproved = false,
+}: {
+  portfolioId: string;
+  photos: Image[];
+  studioId?: string;
+  allowApproved?: boolean;
+}) {
   const t = useStrings();
+  const client = useQueryClient();
   const selection = usePortfolioSelection(photos);
-  const batch = useTask(async () => (await selection.validate()) && selection.submit(portfolioId));
+  const [approved, setApproved] = useState<ApprovedPhoto[]>([]);
+  const sources = useApi<(ApprovedPhoto & { imageId: string })[]>(
+    '/v1/me/portfolios/' + portfolioId + '/approved-photos',
+    allowApproved,
+  );
+  const attached =
+    sources.data?.filter((source) => photos.some((photo) => photo.id === source.imageId)) ?? [];
+  const [open, setOpen] = useState(false);
+  const batch = useTask(async () => {
+    if (
+      selection.drafts.length &&
+      (!(await selection.validate()) || !(await selection.submit(portfolioId)))
+    )
+      return;
+    try {
+      for (const photo of approved) {
+        await post(
+          '/v1/bookings/' + photo.bookingId + '/deliveries/' + photo.deliveryId + '/portfolio',
+          {
+            action: 'copy',
+            portfolioId,
+            studioId,
+            photo: photo.info,
+          },
+        );
+        setApproved((items) => items.filter((item) => item.deliveryId !== photo.deliveryId));
+      }
+      setOpen(false);
+      selection.close();
+    } finally {
+      await Promise.all([
+        refreshPortfolio(client, portfolioId),
+        client.invalidateQueries({
+          predicate: ({ queryKey }) => {
+            const path = queryKey[2];
+            return (
+              typeof path === 'string' &&
+              (path.startsWith('/v1/me/portfolio-bookings') ||
+                approved.some((photo) =>
+                  path.startsWith('/v1/bookings/' + photo.bookingId + '/workspace'),
+                ))
+            );
+          },
+        }),
+      ]);
+    }
+  });
   const pending = batch.isPending;
+  const invalid =
+    selection.invalid ||
+    approved.some((photo) => photo.info && isPhotoCaptionTooLong(photo.info.caption));
+  const close = () => {
+    if (pending) return;
+    setOpen(false);
+    selection.close();
+    setApproved([]);
+    batch.reset();
+  };
   const picker = (
     <FilePicker
       label={t.portfolio.upload}
       multiple
       disabled={pending}
-      onFiles={selection.addFiles}
+      onFiles={(files) => {
+        selection.addFiles(files);
+        setOpen(true);
+        batch.reset();
+      }}
     />
   );
-  return selection.drafts.length ? (
-    <Modal
-      title={t.portfolio.upload}
-      onClose={() => {
-        if (!pending) selection.close();
-      }}
-    >
-      <Form
-        onSubmit={() => {
-          if (!pending && !selection.invalid) batch.mutate();
-        }}
-      >
-        <PortfolioSelection selection={selection} pending={pending} />
-        <div className="row wrap">
-          <Action type="submit" pending={pending} disabled={selection.invalid}>
-            {selection.failed ? t.portfolio.retryUpload : t.portfolio.uploadSelection}
-          </Action>
-          {picker}
-          <Action secondary disabled={pending} onClick={selection.close}>
-            {t.cancel}
-          </Action>
-        </div>
-      </Form>
-    </Modal>
-  ) : (
-    picker
+  const approvedPicker = allowApproved && (
+    <ApprovedPhotoPicker
+      hidePreview
+      studioId={studioId}
+      value={approved}
+      attached={attached}
+      onChange={setApproved}
+      disabled={pending || sources.isPending}
+      onDone={() => setOpen(true)}
+    />
+  );
+  return (
+    <>
+      <div className="row wrap portfolio-upload-actions">
+        {picker}
+        {approvedPicker}
+        {allowApproved && <Feedback error={sources.error} />}
+      </div>
+      {open && (selection.drafts.length > 0 || approved.length > 0) && (
+        <Modal title={t.portfolio.upload} onClose={close}>
+          <Form
+            onSubmit={() => {
+              if (!pending && !invalid) batch.mutate();
+            }}
+          >
+            <AlbumPhotoCarousel
+              selection={selection}
+              approvedPhotos={approved}
+              onApprovedChange={setApproved}
+              studioId={studioId}
+              pending={pending}
+            />
+            <PortfolioSelection hideThumbnails hideFields selection={selection} pending={pending} />
+            <Feedback error={batch.error} />
+            <div className="row wrap portfolio-upload-actions">
+              <Action type="submit" pending={pending} disabled={invalid}>
+                {selection.failed ? t.portfolio.retryUpload : t.portfolio.uploadSelection}
+              </Action>
+              {picker}
+              {approvedPicker}
+              <Action secondary disabled={pending} onClick={close}>
+                {t.cancel}
+              </Action>
+            </div>
+          </Form>
+        </Modal>
+      )}
+    </>
   );
 }

@@ -660,6 +660,28 @@ export async function removePortfolioImage(tx: Transaction, userId: string, imag
   await tx.execute('update portfolio_images set is_hidden=true where id=$1', [imageId]);
 }
 
+/** Make a visible owned image the cover without altering the underlying storage object. */
+export async function setPortfolioCover(tx: Transaction, userId: string, imageId: string) {
+  const existing = await repo.findPortfolioImageOwnership(tx, imageId);
+  if (!existing) throw new ApiError(404, 'NOT_FOUND', 'portfolio_image_not_found');
+  await assertProviderOwnership(tx, userId, existing);
+  if (existing.status === 'hidden') throw new ApiError(409, 'CONFLICT', 'portfolio_moderated');
+  await repo.setPortfolioCover(tx, existing.id, imageId);
+}
+
+export async function movePortfolioImage(
+  tx: Transaction,
+  userId: string,
+  imageId: string,
+  direction: 'earlier' | 'later',
+) {
+  const existing = await repo.findPortfolioImageOwnership(tx, imageId);
+  if (!existing) throw new ApiError(404, 'NOT_FOUND', 'portfolio_image_not_found');
+  await assertProviderOwnership(tx, userId, existing);
+  if (existing.status === 'hidden') throw new ApiError(409, 'CONFLICT', 'portfolio_moderated');
+  await repo.movePortfolioImage(tx, existing.id, imageId, direction);
+}
+
 /** Edits the specified fields and only replaces manual tags when explicitly supplied. */
 export async function editPortfolioImage(
   tx: Transaction,

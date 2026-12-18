@@ -2,20 +2,21 @@
 
 Confirmed MVP source: `supabase/migrations/20261030000200_mvp_workflows.sql`, `apps/api/src/services/media.ts`, `docs/api/mvp.md` on the feature branch.
 
-| Bucket                                                                     | Public | Limit      | MIME |
-| -------------------------------------------------------------------------- | ------ | ---------- | ---- |
-| `avatars`, `profile-covers`, `portfolio-images`                            | Yes    | 2 MiB each | WebP |
-| `gallery-previews`, `brief-references`, `room-files`, `conversation-files` | No     | 2 MiB each | WebP |
-| `ai-artifacts`                                                             | No     | 5 MiB      | WebP |
-| `deliveries`                                                               | No     | 20 MiB     | WebP |
+| Bucket                                                                     | Public | Limit      | MIME                                                          |
+| -------------------------------------------------------------------------- | ------ | ---------- | ------------------------------------------------------------- |
+| `avatars`, `profile-covers`, `portfolio-images`                            | Yes    | 2 MiB each | WebP                                                          |
+| `gallery-previews`, `brief-references`, `room-files`, `conversation-files` | No     | 2 MiB each | WebP                                                          |
+| `ai-artifacts`                                                             | No     | 5 MiB      | WebP                                                          |
+| `deliveries`                                                               | No     | 50 MiB     | JPEG, PNG, WebP, ZIP, supported RAW originals as octet-stream |
 
 The legacy private `search-uploads` bucket retains its 24-hour cleanup for existing files.
 
 ## Convert previously uploaded photographs
 
-The API converts new uploads before storing them. Final deliveries use WebP quality 88 and
-preserve resolution up to the format's 16,383 px side limit. Deploy the updated API before
-applying the WebP-only delivery bucket migration.
+The API normalizes multipart image uploads before storing them. Signed delivery
+uploads preserve supported originals under
+`20261126000300_proofing_and_original_deliveries.sql`. The legacy conversion
+procedure below changes original bytes. Exclude originals that must be retained.
 
 `pnpm media:webp` inventories the configured Supabase project's FrameRoom buckets with the
 server-only Storage credentials. `pnpm media:webp --apply` replaces legacy JPEG and PNG bytes

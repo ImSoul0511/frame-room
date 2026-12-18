@@ -886,6 +886,56 @@ button.messenger-back {
 .modal > .row {
   margin-bottom: 25px;
 }
+.modal > .modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin: 0 0 1.25rem;
+}
+.modal > .modal-header h2 {
+  min-width: 0;
+  margin: 0;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.modal > .modal-header .icon-button {
+  flex: 0 0 auto;
+}
+.modal > p {
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.modal > .row:last-child:not(.modal-header) {
+  margin-bottom: 0;
+}
+.modal.service-delete-dialog {
+  max-width: 480px;
+  padding: 1.5rem;
+}
+.service-delete-dialog > p {
+  margin: 0 0 0.75rem;
+}
+.modal-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.625rem;
+  margin-top: 1.25rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--fr-line);
+}
+.modal-confirm-actions > button {
+  min-height: 2.5rem;
+}
+@media (max-width: 480px) {
+  .modal.service-delete-dialog {
+    padding: 1rem;
+  }
+  .modal-confirm-actions > button {
+    flex: 1 1 auto;
+    min-height: 2.75rem;
+  }
+}
 .sr-only {
   position: absolute;
   width: 1px;

@@ -172,6 +172,31 @@ describe('localized API boundary', () => {
 describe('gallery preview uploads', () => {
   const photo = new File(['fixture'], 'preview.jpg', { type: 'image/jpeg' });
 
+  it('does not start a cancelled upload', async () => {
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    const controller = new AbortController();
+    controller.abort();
+    await expect(
+      upload(photo, 'portfolio-images', 'portfolio', undefined, { signal: controller.signal }),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('does not return an attachment when cancellation races a successful response', async () => {
+    const controller = new AbortController();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        controller.abort();
+        return Response.json({ data: { storagePath: 'image.webp' } });
+      }),
+    );
+    await expect(
+      upload(photo, 'portfolio-images', 'portfolio', undefined, { signal: controller.signal }),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+  });
+
   it('sends original bytes for a retouch replacement', async () => {
     const fetch = vi
       .fn()

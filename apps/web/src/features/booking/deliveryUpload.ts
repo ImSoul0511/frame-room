@@ -1,5 +1,6 @@
 import { post, RequestError, supabase } from '../../lib/api';
 import { env } from '../../lib/env';
+import type { TransferControl } from './use-file-transfer';
 
 const chunkSize = 6 * 1024 * 1024;
 type Ticket = { storagePath: string; token: string; mimeType: string };
@@ -12,11 +13,17 @@ export type DeliveryUpload = {
   uploaded?: boolean;
 };
 
-export async function uploadDelivery(bookingId: string, transfer: DeliveryUpload) {
+export async function uploadDelivery(
+  bookingId: string,
+  transfer: DeliveryUpload,
+  control: TransferControl,
+) {
   const { file } = transfer;
   const target = transfer.originalImageId
     ? { originalImageId: transfer.originalImageId, round: transfer.round }
-    : {};
+    : transfer.round
+      ? { round: transfer.round }
+      : {};
   const path = `/v1/bookings/${bookingId}`;
   if (!supabase || !env.VITE_SUPABASE_URL) throw new RequestError(503, 'storage_not_configured');
   const ticket = (transfer.ticket ??= await post<Ticket>(`${path}/delivery-upload`, {
@@ -24,8 +31,9 @@ export async function uploadDelivery(bookingId: string, transfer: DeliveryUpload
     fileName: file.name,
     size: file.size,
   }));
+  control.signal.throwIfAborted();
   if (!transfer.uploaded) {
-    if (file.size > chunkSize) await uploadChunks(env.VITE_SUPABASE_URL, transfer, ticket);
+    if (file.size > chunkSize) await uploadChunks(env.VITE_SUPABASE_URL, transfer, ticket, control);
     else {
       const { error } = await supabase.storage
         .from('deliveries')
@@ -39,6 +47,8 @@ export async function uploadDelivery(bookingId: string, transfer: DeliveryUpload
     }
     transfer.uploaded = true;
   }
+  control.signal.throwIfAborted();
+  control.register();
   return post(`${path}/deliveries`, {
     ...target,
     storagePath: ticket.storagePath,
@@ -47,7 +57,12 @@ export async function uploadDelivery(bookingId: string, transfer: DeliveryUpload
   });
 }
 
-async function uploadChunks(base: string, transfer: DeliveryUpload, ticket: Ticket) {
+async function uploadChunks(
+  base: string,
+  transfer: DeliveryUpload,
+  ticket: Ticket,
+  { signal, progress }: TransferControl,
+) {
   const { file } = transfer;
   const endpoint = new URL('/storage/v1/upload/resumable', base);
   if (/^[a-z0-9]+\.supabase\.co$/.test(endpoint.hostname))
@@ -56,7 +71,7 @@ async function uploadChunks(base: string, transfer: DeliveryUpload, ticket: Tick
   let offset = 0;
   try {
     if (transfer.uploadUrl) {
-      const status = await fetch(transfer.uploadUrl, { method: 'HEAD', headers });
+      const status = await fetch(transfer.uploadUrl, { method: 'HEAD', headers, signal });
       if ([401, 403, 404, 410].includes(status.status)) {
         transfer.uploadUrl = undefined;
         transfer.ticket = undefined;
@@ -74,6 +89,7 @@ async function uploadChunks(base: string, transfer: DeliveryUpload, ticket: Tick
       };
       const response = await fetch(endpoint, {
         method: 'POST',
+        signal,
         headers: {
           ...headers,
           'Upload-Length': String(file.size),
@@ -90,10 +106,12 @@ async function uploadChunks(base: string, transfer: DeliveryUpload, ticket: Tick
     }
     if (!Number.isInteger(offset) || offset < 0 || offset > file.size)
       throw new RequestError(422, 'upload_failed');
+    progress(offset / file.size);
     while (offset < file.size) {
       const end = Math.min(offset + chunkSize, file.size);
       const response = await fetch(transfer.uploadUrl, {
         method: 'PATCH',
+        signal,
         headers: {
           ...headers,
           'Upload-Offset': String(offset),
@@ -104,8 +122,10 @@ async function uploadChunks(base: string, transfer: DeliveryUpload, ticket: Tick
       if (!response.ok || Number(response.headers.get('Upload-Offset')) !== end)
         throw new RequestError(422, 'upload_failed');
       offset = end;
+      progress(offset / file.size);
     }
   } catch (error) {
+    signal.throwIfAborted();
     if (error instanceof RequestError) throw error;
     throw new RequestError(422, 'upload_failed');
   }

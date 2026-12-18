@@ -447,6 +447,7 @@ type AlbumPhotoDraft = {
   provenance: Image['provenance'];
   error?: Error;
   attached?: boolean;
+  cancelled?: boolean;
 };
 
 function ServiceExampleAlbum({
@@ -474,10 +475,15 @@ function ServiceExampleAlbum({
   const [photos, setPhotos] = useState<AlbumPhotoDraft[]>([]);
   const previewUrls = useRef(new Set<string>());
   const transfers = useRef(new Map<string, { storagePath: string; imageId?: string }>());
+  const controllers = useRef(new Map<string, AbortController>());
+  const [cancellable, setCancellable] = useState<string[]>([]);
 
   useEffect(() => {
     const urls = previewUrls.current;
-    return () => urls.forEach((url) => URL.revokeObjectURL(url));
+    return () => {
+      controllers.current.forEach((controller) => controller.abort());
+      urls.forEach((url) => URL.revokeObjectURL(url));
+    };
   }, []);
 
   function updatePhoto(id: string, changes: Partial<AlbumPhotoDraft>) {
@@ -503,56 +509,93 @@ function ServiceExampleAlbum({
     onPhotosPendingChange(remaining.length > 0);
   });
   const saveAlbum = useTask(async () => {
-    const checked = await runPhotoBatch(photos, async (p) => {
-      if (p.attached) return;
-      try {
-        await validatePhoto(p.file);
-      } catch (error) {
-        updatePhoto(p.id, { error: error as Error });
-        throw error;
-      }
-    });
-    if (checked.some((r) => r.status === 'rejected')) return;
-    const input = portfolioInputSchema.parse({ title, description: '', genre, status: 'draft' });
-    const draft =
-      album ??
-      (await post<Portfolio>(
-        studioId ? `/v1/studios/${studioId}/portfolios` : '/v1/portfolios',
-        input,
-      ));
-    if (!album) onCreate(draft);
-    const results = await runPhotoBatch(photos, async (photo, sortOrder) => {
-      const stored = transfers.current.get(photo.id);
-      const transfer = stored ?? {
-        storagePath: (await upload(photo.file, 'portfolio-images', draft.id)).storagePath,
-      };
-      transfers.current.set(photo.id, transfer);
-      if (stored?.imageId) return;
-      const image = await post<Image>(
-        `/v1/portfolios/${draft.id}/images`,
-        {
-          storagePath: transfer.storagePath,
-          caption: photo.caption,
-          provenance: photo.provenance,
-          tagIds: photo.tagIds,
-          sortOrder,
-        },
-        photo.id,
-      );
-      transfers.current.set(photo.id, { storagePath: transfer.storagePath, imageId: image.id });
-      updatePhoto(photo.id, { attached: true, error: undefined });
-    });
-    await refreshPortfolio(client, draft.id);
-    results.forEach((result, index) => {
-      if (result.status === 'rejected') updatePhoto(photos[index].id, { error: result.reason });
-    });
-    if (results.some((r) => r.status === 'rejected')) return;
-    photos.forEach((photo) => revokePreview(photo.preview));
-    transfers.current.clear();
-    setPhotos([]);
-    setTitle('');
-    onPhotosPendingChange(false);
-    onAttach(draft.id);
+    const candidates = photos.filter((photo) => !photo.attached);
+    controllers.current = new Map(candidates.map((photo) => [photo.id, new AbortController()]));
+    setCancellable(candidates.map((photo) => photo.id));
+    candidates.forEach((photo) => updatePhoto(photo.id, { cancelled: false, error: undefined }));
+    try {
+      const checked = await runPhotoBatch(photos, async (p) => {
+        if (p.attached) return;
+        try {
+          controllers.current.get(p.id)!.signal.throwIfAborted();
+          await validatePhoto(p.file);
+          controllers.current.get(p.id)!.signal.throwIfAborted();
+        } catch (error) {
+          if (!controllers.current.get(p.id)?.signal.aborted)
+            updatePhoto(p.id, { error: error as Error });
+          throw error;
+        }
+      });
+      if (
+        checked.some(
+          (r, index) =>
+            r.status === 'rejected' && !controllers.current.get(photos[index].id)?.signal.aborted,
+        )
+      )
+        return;
+      if (
+        candidates.length &&
+        !candidates.some((photo) => !controllers.current.get(photo.id)?.signal.aborted)
+      )
+        return;
+      const input = portfolioInputSchema.parse({ title, description: '', genre, status: 'draft' });
+      const draft =
+        album ??
+        (await post<Portfolio>(
+          studioId ? `/v1/studios/${studioId}/portfolios` : '/v1/portfolios',
+          input,
+        ));
+      if (!album) onCreate(draft);
+      const results = await runPhotoBatch(photos, async (photo, sortOrder) => {
+        if (photo.attached) return;
+        const controller = controllers.current.get(photo.id)!;
+        controller.signal.throwIfAborted();
+        const stored = transfers.current.get(photo.id);
+        const transfer = stored ?? {
+          storagePath: (
+            await upload(photo.file, 'portfolio-images', draft.id, undefined, {
+              signal: controller.signal,
+            })
+          ).storagePath,
+        };
+        transfers.current.set(photo.id, transfer);
+        controller.signal.throwIfAborted();
+        if (stored?.imageId) return;
+        controllers.current.delete(photo.id);
+        setCancellable((ids) => ids.filter((id) => id !== photo.id));
+        const image = await post<Image>(
+          `/v1/portfolios/${draft.id}/images`,
+          {
+            storagePath: transfer.storagePath,
+            caption: photo.caption,
+            provenance: photo.provenance,
+            tagIds: photo.tagIds,
+            sortOrder,
+          },
+          photo.id,
+        );
+        transfers.current.set(photo.id, { storagePath: transfer.storagePath, imageId: image.id });
+        updatePhoto(photo.id, { attached: true, error: undefined });
+      });
+      await refreshPortfolio(client, draft.id);
+      results.forEach((result, index) => {
+        if (
+          result.status === 'rejected' &&
+          !controllers.current.get(photos[index].id)?.signal.aborted
+        )
+          updatePhoto(photos[index].id, { error: result.reason });
+      });
+      if (results.some((r) => r.status === 'rejected')) return;
+      photos.forEach((photo) => revokePreview(photo.preview));
+      transfers.current.clear();
+      setPhotos([]);
+      setTitle('');
+      onPhotosPendingChange(false);
+      onAttach(draft.id);
+    } finally {
+      controllers.current.clear();
+      setCancellable([]);
+    }
   });
   const pending = saveAlbum.isPending || remove.isPending;
   const valid =
@@ -575,6 +618,36 @@ function ServiceExampleAlbum({
             if (valid && !pending) saveAlbum.mutate();
           }}
         >
+          {cancellable.length > 0 && (
+            <div className="service-album-actions">
+              {cancellable.map((id) => {
+                const photo = photos.find((item) => item.id === id);
+                return photo ? (
+                  <Action
+                    key={id}
+                    secondary
+                    onClick={() => {
+                      controllers.current.get(id)?.abort();
+                      updatePhoto(id, { cancelled: true });
+                      setCancellable((ids) => ids.filter((item) => item !== id));
+                    }}
+                  >{`${t.cancel} · ${photo.file.name}`}</Action>
+                ) : null;
+              })}
+              {cancellable.length > 1 && (
+                <Action
+                  secondary
+                  onClick={() => {
+                    cancellable.forEach((id) => {
+                      controllers.current.get(id)?.abort();
+                      updatePhoto(id, { cancelled: true });
+                    });
+                    setCancellable([]);
+                  }}
+                >{`${t.cancel} (${cancellable.length})`}</Action>
+              )}
+            </div>
+          )}
           <fieldset className="photo-upload-fields" disabled={pending}>
             <div className="service-album-name-and-files">
               <Field
@@ -643,6 +716,7 @@ function ServiceExampleAlbum({
                         <Feedback error={photoSubmitError(photo.error)} />
                       </div>
                     )}
+                    {photo.cancelled && <p role="status">{t.statuses.cancelled}</p>}
                     <Action
                       secondary
                       disabled={pending}

@@ -347,6 +347,7 @@ describe('booking routes (105a)', () => {
     expect(tx.one).not.toHaveBeenCalled();
     tx.optional.mockResolvedValue({ round: 1 });
     tx.one.mockResolvedValue({ id: ADDON_ID });
+    tx.optional.mockResolvedValueOnce({ round: 1 }).mockResolvedValueOnce(null);
     expect((await send(link)).statusCode).toBe(200);
     expect(tx.one).toHaveBeenCalledWith(expect.stringContaining('insert into deliveries'), [
       BOOKING_ID,
@@ -1277,6 +1278,11 @@ describe('booking workspace (105d)', () => {
       });
       expect(response.statusCode).toBe(expected);
       if (expected !== 200) expect(response.json().data).toBeUndefined();
+      else
+        expect(tx.rows).toHaveBeenCalledWith(expect.stringContaining('as revision_reason'), [
+          BOOKING_ID,
+          false,
+        ]);
       await app.close();
     },
   );
@@ -1290,7 +1296,7 @@ describe('booking workspace (105d)', () => {
     tx.optional.mockResolvedValueOnce(null).mockResolvedValueOnce(null).mockResolvedValueOnce(null);
     tx.rows
       .mockResolvedValueOnce([]) // assigned photographers
-      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ version: 2, revisionReason: 'Change the location' }])
       .mockResolvedValueOnce([
         SAMPLE_DELIVERY,
         { driveUrl: 'https://drive.google.com/file/d/clip/view', fileName: 'Video' },
@@ -1306,6 +1312,11 @@ describe('booking workspace (105d)', () => {
     expect(res.statusCode).toBe(200);
     const data = res.json().data;
     expect(data.isProvider).toBe(true);
+    expect(data.briefs[0].revisionReason).toBe('Change the location');
+    expect(tx.rows).toHaveBeenCalledWith(
+      expect.stringContaining("e.details->>'briefId'=v.id::text"),
+      [BOOKING_ID, true],
+    );
     expect(data.deliveries).toEqual([
       { ...SAMPLE_DELIVERY, url: 'https://signed.example.com/file' },
       {
@@ -1333,6 +1344,10 @@ describe('booking workspace (105d)', () => {
     });
     expect(proofingRes.statusCode).toBe(200);
     expect(proofingRes.json().data.isClient).toBe(true);
+    expect(tx.rows).toHaveBeenCalledWith(expect.stringContaining('as revision_reason'), [
+      BOOKING_ID,
+      true,
+    ]);
     expect(proofingRes.json().data.deliveries).toEqual([]);
     await app.close();
   });
@@ -1358,8 +1373,8 @@ describe('booking workspace (105d)', () => {
       expect(res.statusCode).toBe(200);
       const hiddenRound = provider ? null : 2;
       expect(tx.rows).toHaveBeenCalledWith(
-        expect.stringContaining('i.proof_round is distinct from $3'),
-        ['gallery', false, hiddenRound],
+        expect.stringContaining('i.proof_round is distinct from $2'),
+        ['gallery', hiddenRound],
       );
       expect(tx.rows).toHaveBeenCalledWith(
         expect.stringContaining(

@@ -5,24 +5,30 @@ import * as projects from '../repositories/projects.js';
 import { requireCondition } from '../lib/errors.js';
 import type { MediaService } from './media.js';
 
+// A later booking makes the project visible again. Refresh the marker when
+// that booking is dismissed or archived. The project row is already locked.
+async function markRemoved(tx: Transaction, userId: string, id: string) {
+  await tx.execute(
+    `delete from private.project_archives a where a.user_id=$1 and a.project_id=$2
+     and exists (select 1 from bookings b where b.project_id=$2
+       and b.created_at > a.archived_at and private.can_read_booking(b.id))`,
+    [userId, id],
+  );
+  await tx.execute(
+    'insert into private.project_archives(user_id,project_id) values($1,$2) on conflict do nothing',
+    [userId, id],
+  );
+}
+
 export async function setProjectArchived(
   tx: Transaction,
   userId: string,
   id: string,
   archived: boolean,
 ) {
-  const current = await projects.findProject(tx, id, true);
-  requireCondition(
-    current.ownerId === userId || current.canManageProject,
-    403,
-    'project_owner_required',
-  );
+  await projects.findProject(tx, id, true);
   if (archived) {
-    requireCondition(current.bookingStatus === 'completed', 409, 'project_not_completed');
-    await tx.execute(
-      'insert into private.project_archives(user_id,project_id) values($1,$2) on conflict do nothing',
-      [userId, id],
-    );
+    await markRemoved(tx, userId, id);
   } else {
     await tx.execute('delete from private.project_archives where user_id=$1 and project_id=$2', [
       userId,
@@ -34,13 +40,32 @@ export async function setProjectArchived(
 
 export async function deleteProject(tx: Transaction, userId: string, id: string) {
   const current = await projects.findProject(tx, id, true);
-  requireCondition(
-    current.ownerId === userId || current.canManageProject,
-    403,
-    'project_owner_required',
+  if (current.ownerId !== userId && !current.canManageProject) {
+    // A provider can dismiss their own rejected work, never delete the client's project.
+    requireCondition(
+      current.bookingRole === 'photographer' || current.bookingRole === 'manager',
+      403,
+      'project_owner_required',
+    );
+    requireCondition(
+      ['rejected', 'cancelled'].includes(current.bookingStatus ?? '') &&
+        current.projectBookings?.every((b) => ['rejected', 'cancelled'].includes(b.status)),
+      409,
+      'project_has_booking',
+    );
+    await markRemoved(tx, userId, id);
+    return { deleted: true as const };
+  }
+  // Check all contracts, including ones outside the current workspace.
+  const booking = await tx.optional(
+    "select id from bookings where project_id=$1 and status not in ('rejected','cancelled') limit 1",
+    [id],
   );
-  const booking = await tx.optional('select id from bookings where project_id=$1 limit 1', [id]);
   requireCondition(!booking, 409, 'project_has_booking');
+  if (current.bookingStatus === 'cancelled') {
+    await markRemoved(tx, userId, id);
+    return { deleted: true as const };
+  }
   const activeJob = await tx.optional(
     "select id from ai_jobs where project_id=$1 and status in ('queued','running') limit 1",
     [id],

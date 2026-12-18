@@ -1,4 +1,4 @@
-import { BackControl } from '../../components/BackControl';
+import './booking-request.css';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { z } from 'zod';
@@ -29,7 +29,7 @@ import {
   NumberField,
   Select,
 } from '../../components/ui';
-import { useStrings } from '../../lib/i18n';
+import { useLanguage, useStrings } from '../../lib/i18n';
 import { SHOOT_TIME_ZONE } from './booking-schedule';
 import { shootLocalDateTime, shootTime } from './booking-time';
 
@@ -46,6 +46,7 @@ const bookingDraft = z.object({
 });
 
 export function BookingForm({
+  providerName,
   providerId,
   providerType,
   service,
@@ -56,6 +57,7 @@ export function BookingForm({
   onBooked,
   onPendingChange,
 }: {
+  providerName?: string;
   providerId?: string;
   providerType?: 'photographer' | 'studio';
   service: Pick<
@@ -82,6 +84,7 @@ export function BookingForm({
   onPendingChange?: (pending: boolean) => void;
 }) {
   const t = useStrings();
+  const { language } = useLanguage();
 
   const { session } = useAuth();
   const draftKey = JSON.stringify([
@@ -103,6 +106,27 @@ export function BookingForm({
   const [start, setStart] = useState(draft?.start ?? initialStart ?? '');
   const [quantity, setQuantity] = useState(quote?.terms.quantity ?? draft?.quantity ?? 1);
   const duration = bookingDurationMinutes(service, quantity);
+  const durationLabel =
+    Number.isFinite(duration) && duration > 0
+      ? [
+          Math.floor(duration / 60)
+            ? new Intl.NumberFormat(language === 'vi' ? 'vi-VN' : 'en-GB', {
+                style: 'unit',
+                unit: 'hour',
+                unitDisplay: 'long',
+              }).format(Math.floor(duration / 60))
+            : null,
+          duration % 60
+            ? new Intl.NumberFormat(language === 'vi' ? 'vi-VN' : 'en-GB', {
+                style: 'unit',
+                unit: 'minute',
+                unitDisplay: 'long',
+              }).format(duration % 60)
+            : null,
+        ]
+          .filter(Boolean)
+          .join(' ')
+      : '';
   const startsAt = shootTime(start);
   const endsAt = duration > 0 ? startsAt + duration * 60000 : NaN;
   const end = shootLocalDateTime(endsAt);
@@ -145,14 +169,22 @@ export function BookingForm({
     projectId ? 30_000 : undefined,
   );
   const [confirmation, setConfirmation] = useState<z.output<typeof initialBookingInputSchema>>();
+  const hasOtherConfirmed = (p: CreativeProject) =>
+    providerType === 'photographer' &&
+    (p.projectBookings ?? []).some(
+      (b) =>
+        b.status === 'confirmed' &&
+        (b.providerType !== 'photographer' || b.providerId !== providerId),
+    );
   const options = (projects.data ?? []).filter(
-    (p) => !p.studioId && p.ownerId === session?.user.id,
+    (p) => !p.studioId && p.ownerId === session?.user.id && !hasOtherConfirmed(p),
   );
   if (
     project &&
     !options.some((p) => p.id === project.id) &&
     project.ownerId === session?.user.id &&
-    !project.studioId
+    !project.studioId &&
+    !hasOtherConfirmed(project)
   )
     options.push(project);
   const chosen = options.find((p) => p.id === projectId);
@@ -224,12 +256,25 @@ export function BookingForm({
     },
     { label: t.workspaceUi.deliveryDue, days: service.deliveryDays, at: deadlines.deliveryDueAt },
   ];
+  const referenceController = useRef<AbortController | null>(null);
+  useEffect(() => () => referenceController.current?.abort(), []);
   const reference = useTask(async (file: File) => {
-    const result = await upload(file, 'brief-references');
-    setScope((current) => ({
-      ...current,
-      referencePaths: [...current.referencePaths, result.storagePath],
-    }));
+    const controller = new AbortController();
+    referenceController.current = controller;
+    try {
+      const result = await upload(file, 'brief-references', undefined, undefined, {
+        signal: controller.signal,
+      });
+      controller.signal.throwIfAborted();
+      setScope((current) => ({
+        ...current,
+        referencePaths: [...current.referencePaths, result.storagePath],
+      }));
+    } catch (error) {
+      if (!controller.signal.aborted) throw error;
+    } finally {
+      if (referenceController.current === controller) referenceController.current = null;
+    }
   });
   const set = <Key extends keyof typeof scope>(key: Key, value: (typeof scope)[Key]) =>
     setScope((current) => ({ ...current, [key]: value }));
@@ -342,123 +387,101 @@ export function BookingForm({
   };
   return (
     <>
-      <Form onSubmit={submit} noValidate>
-        {saveFailed && <p role="alert">{t.site.draftError}</p>}
-        {draft && <small className="muted">{t.site.restored}</small>}
-        {invalidFields.length ? (
-          <div ref={errorSummary} tabIndex={-1} role="alert" className="notice error">
-            {t.errors.invalid_input} {invalidFields.join(', ')}.
+      <Form onSubmit={submit} noValidate className="booking-request-form">
+        <header className="booking-package">
+          <div>
+            {providerName && <span className="eyebrow">{providerName}</span>}
+            <h2>{service.name}</h2>
+            {service.description && <p className="muted">{service.description}</p>}
           </div>
-        ) : null}
-        <p>
-          {service.description} · {currency(service.price)} /{' '}
-          {t.workspaceUi[`unit_${service.billingUnit ?? 'package'}`]}
-        </p>
-        {quote ? (
           <p>
-            {t.workspaceUi.quantity} · {quantity}
+            {currency(service.price)} / {t.workspaceUi[`unit_${service.billingUnit ?? 'package'}`]}
           </p>
-        ) : (
-          <NumberField
-            label={t.workspaceUi.quantity}
-            value={quantity}
-            min={1}
-            max={1000}
-            onChange={setQuantity}
+        </header>
+        <section className="booking-request-fields">
+          <h2>{t.site.projectSection}</h2>
+          {saveFailed && <p role="alert">{t.site.draftError}</p>}
+          {draft && <small className="muted">{t.site.restored}</small>}
+          {invalidFields.length ? (
+            <div ref={errorSummary} tabIndex={-1} role="alert" className="notice error">
+              {t.errors.invalid_input} {invalidFields.join(', ')}.
+            </div>
+          ) : null}
+          <Select
+            label={t.booking.project}
+            disabled={reference.isPending || task.isPending}
+            value={projectId}
+            onChange={(id) => {
+              perProject.current.set(projectId, {
+                name,
+                idea,
+                note,
+                people: scope.people,
+                referencePaths: scope.referencePaths,
+              });
+              setProject(id);
+              const target = projects.data?.find((entry) => entry.id === id);
+              const previous = perProject.current.get(id);
+              setName(previous?.name ?? target?.title ?? '');
+              setIdea(previous?.idea ?? target?.brief?.concept ?? target?.idea ?? '');
+              setNote(previous?.note ?? '');
+              set('people', previous?.people ?? 1);
+              set('referencePaths', previous?.referencePaths ?? target?.referencePaths ?? []);
+            }}
+          >
+            <option value="">{t.project.new}</option>
+            {options.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.title}
+              </option>
+            ))}
+          </Select>
+          {unavailable && !projects.isPending && !projects.error && (
+            <p role="alert">{t.errors.project_owner_required}</p>
+          )}
+          {locked && (
+            <p className="muted">
+              {t.project.locked} · {t.project.lockHint}
+            </p>
+          )}
+          {blocked && (
+            <p role="alert">
+              {blocked}{' '}
+              <Link
+                to={
+                  '/projects/' +
+                  projectId +
+                  (existing ? '?booking=' + existing.id : '?tab=settings')
+                }
+              >
+                {existing ? t.messaging.viewBooking : t.project.reviewTeam}
+              </Link>
+            </p>
+          )}
+          {projects.error && (
+            <div className="row wrap">
+              <small role="status">{t.booking.projectsUnavailable}</small>
+              <Action
+                secondary
+                onClick={() => void projects.refetch()}
+                pending={projects.isFetching}
+              >
+                {t.retry}
+              </Action>
+            </div>
+          )}
+          <Field
+            label={t.project.name}
+            value={name}
+            onChange={setName}
             required
-            error={
-              submittedAt && (!Number.isInteger(quantity) || quantity < 1 || quantity > 1000)
-                ? t.errors.invalid_input
-                : undefined
-            }
+            error={submittedAt && !name.trim() ? t.booking.titleRequired : undefined}
           />
-        )}
-        <p>
-          <strong>
-            {t.workspaceUi.estimate} ·{' '}
-            {invalidExtras
-              ? extras.isLoading
-                ? t.pending
-                : t.site.unavailableExtras
-              : currency(total)}
-          </strong>
-        </p>
-        <p>
-          {t.studio.photos} · {scope.photoCount * quantity} · {t.studio.retouched} ·{' '}
-          {scope.retouchedCount * quantity}
-        </p>
-        <Select
-          label={t.booking.project}
-          disabled={reference.isPending || task.isPending}
-          value={projectId}
-          onChange={(id) => {
-            perProject.current.set(projectId, {
-              name,
-              idea,
-              note,
-              people: scope.people,
-              referencePaths: scope.referencePaths,
-            });
-            setProject(id);
-            const target = projects.data?.find((entry) => entry.id === id);
-            const previous = perProject.current.get(id);
-            setName(previous?.name ?? target?.title ?? '');
-            setIdea(previous?.idea ?? target?.brief?.concept ?? target?.idea ?? '');
-            setNote(previous?.note ?? '');
-            set('people', previous?.people ?? 1);
-            set('referencePaths', previous?.referencePaths ?? target?.referencePaths ?? []);
-          }}
-        >
-          <option value="">{t.project.new}</option>
-          {options.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.title}
-            </option>
-          ))}
-        </Select>
-        {unavailable && !projects.isPending && !projects.error && (
-          <p role="alert">{t.errors.project_owner_required}</p>
-        )}
-        {locked && (
-          <p className="muted">
-            {t.project.locked} · {t.project.lockHint}
-          </p>
-        )}
-        {blocked && (
-          <p role="alert">
-            {blocked}{' '}
-            <Link
-              to={
-                '/projects/' + projectId + (existing ? '?booking=' + existing.id : '?tab=settings')
-              }
-            >
-              {existing ? t.messaging.viewBooking : t.project.reviewTeam}
-            </Link>
-          </p>
-        )}
-        {projects.error && (
-          <div className="row wrap">
-            <small role="status">{t.booking.projectsUnavailable}</small>
-            <Action secondary onClick={() => void projects.refetch()} pending={projects.isFetching}>
-              {t.retry}
-            </Action>
-          </div>
-        )}
-        <Field
-          label={t.project.name}
-          value={name}
-          onChange={setName}
-          required
-          error={submittedAt && !name.trim() ? t.booking.titleRequired : undefined}
-        />
-        <Field
-          label={t.workspaceUi.concept}
-          value={idea}
-          onChange={setIdea}
-          required
-          error={submittedAt && !idea.trim() ? t.booking.conceptRequired : undefined}
-        />
-        <div className="two-col">
+          <Field label={t.workspaceUi.concept} value={idea} onChange={setIdea} />
+          <h2>
+            {t.site.scheduleSection}
+            <small>UTC+7</small>
+          </h2>
           {hasAttendance && (
             <NumberField
               label={t.workspaceUi.shootSize}
@@ -468,145 +491,214 @@ export function BookingForm({
               required
             />
           )}
-          <DateField
-            label={t.booking.start}
-            value={start}
-            onChange={setStart}
-            error={
-              submittedAt && startInvalid
-                ? start
-                  ? t.booking.futureStartRequired
-                  : t.booking.startRequired
-                : undefined
-            }
-          />
-          <DateField
-            label={t.booking.end}
-            value={end}
-            error={durationInvalid ? t.errors.invalid_interval : undefined}
-          />
-        </div>
-        {deliverySchedule.map(
-          ({ label, days, at }) =>
-            days != null && (
-              <p key={label}>
-                {label} ·{' '}
-                {at ? (
-                  <time dateTime={at}>{dateTime(at, undefined, SHOOT_TIME_ZONE)}</time>
-                ) : (
-                  t.serviceUi.daysAfterShoot(days)
-                )}
-              </p>
-            ),
-        )}
-        <p className="muted">UTC+7</p>
-        {mismatched && inquiry && (
-          <p className="notice" role="alert">
-            {t.site.slotMismatch} {dateTime(inquiry.start, undefined, SHOOT_TIME_ZONE)} –{' '}
-            {dateTime(inquiry.end, undefined, SHOOT_TIME_ZONE)}
-          </p>
-        )}
-        {mismatched && (
-          <label className="checkbox-row">
-            <input
-              type="checkbox"
-              checked={acceptedMismatch === slotChoice}
-              required
-              onChange={(event) => setAcceptedMismatch(event.target.checked ? slotChoice : '')}
-            />
-            {t.site.confirmMismatch}
-            <span className="required-marker" aria-hidden="true">
-              {' '}
-              *
-            </span>
-          </label>
-        )}
-        {extras.error && (
-          <Action secondary onClick={() => void extras.refetch()}>
-            {t.retry}
-          </Action>
-        )}
-        {extras.isSuccess && missingExtras.length > 0 && (
-          <Action
-            secondary
-            onClick={() => setAddOns(addOns.filter((id) => !missingExtras.includes(id)))}
-          >
-            {t.site.removeFile}
-          </Action>
-        )}
-        <FilePicker
-          label={t.project.addReference}
-          onFile={(file) => reference.mutate(file)}
-          disabled={reference.isPending || scope.referencePaths.length >= 12}
-        />
-        {reference.isPending && <small role="status">{t.messaging.imageUploading}</small>}
-        {(scope.referencePaths.length > 0 || reference.isPending) && (
-          <div className="reference-images">
-            {scope.referencePaths.map((path, index) => (
-              <div key={path} className="reference-image-field">
-                <InlineImage
-                  source={{ kind: 'reference', value: path }}
-                  alt={`${t.project.reference} ${index + 1}`}
-                />
-                <Action
-                  secondary
-                  onClick={() =>
-                    set(
-                      'referencePaths',
-                      scope.referencePaths.filter((item) => item !== path),
-                    )
-                  }
-                >
-                  {t.delete}
-                </Action>
-              </div>
-            ))}
-            {reference.isPending && reference.variables && (
-              <InlineImage
-                source={{ kind: 'local', value: reference.variables }}
-                alt={`${t.project.reference} ${scope.referencePaths.length + 1}`}
-              />
-            )}
-          </div>
-        )}
-        {extras.data?.map((extra) => (
-          <label key={extra.id} className="checkbox-row">
-            <input
-              type="checkbox"
-              checked={addOns.includes(extra.id)}
-              onChange={(e) =>
-                setAddOns(
-                  e.target.checked ? [...addOns, extra.id] : addOns.filter((v) => v !== extra.id),
-                )
+          <div className="two-col">
+            <DateField
+              label={t.booking.start}
+              value={start}
+              onChange={setStart}
+              error={
+                submittedAt && startInvalid
+                  ? start
+                    ? t.booking.futureStartRequired
+                    : t.booking.startRequired
+                  : undefined
               }
             />
-            {extra.name} (+{currency(extra.price)})
-          </label>
-        ))}
-        <Area label={t.workspaceUi.deliveryNote} value={note} onChange={setNote} />
-        <Feedback error={task.error ?? reference.error ?? extras.error} />
-        {task.isPending && <small role="status">{t.messaging.sending}</small>}
-        <Action
-          type="submit"
-          pending={task.isPending}
-          disabled={
-            Boolean(blocked) ||
-            unavailable ||
-            reference.isPending ||
-            invalidExtras ||
-            (mismatched && acceptedMismatch !== slotChoice)
-          }
-        >
-          {t.booking.request}
-        </Action>
+            <DateField
+              label={durationLabel ? `${t.booking.end} (+${durationLabel})` : t.booking.end}
+              value={end}
+              error={durationInvalid ? t.errors.invalid_interval : undefined}
+            />
+          </div>
+          {deliverySchedule.map(
+            ({ label, days, at }) =>
+              days != null && (
+                <p key={label}>
+                  {label} ·{' '}
+                  {at ? (
+                    <time dateTime={at}>{dateTime(at, undefined, SHOOT_TIME_ZONE)}</time>
+                  ) : (
+                    t.serviceUi.daysAfterShoot(days)
+                  )}
+                </p>
+              ),
+          )}
+
+          {mismatched && inquiry && (
+            <p className="notice" role="alert">
+              {t.site.slotMismatch} {dateTime(inquiry.start, undefined, SHOOT_TIME_ZONE)} –{' '}
+              {dateTime(inquiry.end, undefined, SHOOT_TIME_ZONE)}
+            </p>
+          )}
+          {mismatched && (
+            <label className="checkbox-row">
+              <input
+                type="checkbox"
+                checked={acceptedMismatch === slotChoice}
+                required
+                onChange={(event) => setAcceptedMismatch(event.target.checked ? slotChoice : '')}
+              />
+              {t.site.confirmMismatch}
+              <span className="required-marker" aria-hidden="true">
+                {' '}
+                *
+              </span>
+            </label>
+          )}
+          {extras.error && (
+            <Action secondary onClick={() => void extras.refetch()}>
+              {t.retry}
+            </Action>
+          )}
+          {extras.isSuccess && missingExtras.length > 0 && (
+            <Action
+              secondary
+              onClick={() => setAddOns(addOns.filter((id) => !missingExtras.includes(id)))}
+            >
+              {t.site.removeFile}
+            </Action>
+          )}
+          <h2>{t.site.scopeSection}</h2>
+          <FilePicker
+            label={t.project.addReference}
+            onFile={(file) => reference.mutate(file)}
+            disabled={reference.isPending || scope.referencePaths.length >= 12}
+          />
+          {reference.isError && reference.variables && (
+            <div className="row wrap">
+              <Action secondary onClick={() => reference.mutate(reference.variables)}>
+                {t.retry}
+              </Action>
+              <Action secondary onClick={() => reference.reset()}>
+                {t.site.removeFile}
+              </Action>
+            </div>
+          )}
+          {reference.isPending && (
+            <div role="status">
+              <progress aria-label={t.messaging.imageUploading} />
+              <small>{t.messaging.imageUploading}</small>{' '}
+              <Action secondary onClick={() => referenceController.current?.abort()}>
+                {t.cancel}
+              </Action>
+            </div>
+          )}
+          {(scope.referencePaths.length > 0 || reference.isPending) && (
+            <div className="reference-images">
+              {scope.referencePaths.map((path, index) => (
+                <div key={path} className="reference-image-field">
+                  <InlineImage
+                    source={{ kind: 'reference', value: path }}
+                    alt={`${t.project.reference} ${index + 1}`}
+                  />
+                  <Action
+                    secondary
+                    onClick={() =>
+                      set(
+                        'referencePaths',
+                        scope.referencePaths.filter((item) => item !== path),
+                      )
+                    }
+                  >
+                    {t.delete}
+                  </Action>
+                </div>
+              ))}
+              {reference.isPending && reference.variables && (
+                <InlineImage
+                  source={{ kind: 'local', value: reference.variables }}
+                  alt={`${t.project.reference} ${scope.referencePaths.length + 1}`}
+                />
+              )}
+            </div>
+          )}
+          <Area label={t.workspaceUi.deliveryNote} value={note} onChange={setNote} />
+        </section>
+        <aside className="booking-request-summary">
+          {quote ? (
+            <p>
+              {t.workspaceUi.quantity} · {quantity}
+            </p>
+          ) : (
+            <NumberField
+              label={t.workspaceUi.quantity}
+              value={quantity}
+              min={1}
+              max={1000}
+              onChange={setQuantity}
+              required
+              error={
+                submittedAt && (!Number.isInteger(quantity) || quantity < 1 || quantity > 1000)
+                  ? t.errors.invalid_input
+                  : undefined
+              }
+            />
+          )}
+          {extras.data?.map((extra) => (
+            <label key={extra.id} className="checkbox-row">
+              <input
+                type="checkbox"
+                checked={addOns.includes(extra.id)}
+                onChange={(e) =>
+                  setAddOns(
+                    e.target.checked ? [...addOns, extra.id] : addOns.filter((v) => v !== extra.id),
+                  )
+                }
+              />
+              {extra.name} (+{currency(extra.price)})
+            </label>
+          ))}
+          <p className="booking-request-total" aria-live="polite">
+            <strong>
+              {t.workspaceUi.estimate} ·{' '}
+              {invalidExtras
+                ? extras.isLoading
+                  ? t.pending
+                  : t.site.unavailableExtras
+                : currency(total)}
+            </strong>
+          </p>
+          <dl className="booking-request-counts">
+            <div>
+              <dt>{t.studio.photos}</dt>
+              <dd>{scope.photoCount * quantity}</dd>
+            </div>
+            <div>
+              <dt>{t.studio.retouched}</dt>
+              <dd>{scope.retouchedCount * quantity}</dd>
+            </div>
+          </dl>
+
+          <Feedback error={task.error ?? reference.error ?? extras.error} />
+          {task.isPending && <small role="status">{t.messaging.sending}</small>}
+          <Action
+            type="submit"
+            pending={task.isPending}
+            disabled={
+              Boolean(blocked) ||
+              unavailable ||
+              reference.isPending ||
+              invalidExtras ||
+              (mismatched && acceptedMismatch !== slotChoice)
+            }
+          >
+            {t.booking.request}
+          </Action>
+        </aside>
       </Form>
       {confirmation && (
-        <Modal title={t.project.lockTitle} onClose={() => setConfirmation(undefined)}>
+        <Modal
+          className="team-lock-dialog"
+          title={t.project.lockTitle}
+          onClose={() => setConfirmation(undefined)}
+        >
           <p>{t.project.lockInfo}</p>
           <p>{t.project.lockDetail}</p>
           {blocked && <p role="alert">{blocked}</p>}
-          <div className="row wrap">
-            <BackControl onClick={() => setConfirmation(undefined)} />
+          <div className="team-lock-actions">
+            <Action secondary onClick={() => setConfirmation(undefined)}>
+              {t.back}
+            </Action>
             <Action
               disabled={Boolean(blocked) || unavailable}
               pending={task.isPending}

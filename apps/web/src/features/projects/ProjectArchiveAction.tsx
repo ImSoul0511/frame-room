@@ -5,8 +5,17 @@ import { Action, Feedback, Modal } from '../../components/ui';
 import { patch } from '../../lib/api';
 import { useTask } from '../../lib/hooks';
 import { useStrings } from '../../lib/i18n';
+import './project-archive.css';
 
-export function ProjectArchiveAction({ id, archived }: { id: string; archived: boolean }) {
+export function ProjectArchiveAction({
+  id,
+  title,
+  archived,
+}: {
+  id: string;
+  title: string;
+  archived: boolean;
+}) {
   const client = useQueryClient();
   const [open, setOpen] = useState(false);
   const t = useStrings();
@@ -42,17 +51,24 @@ export function ProjectArchiveAction({ id, archived }: { id: string; archived: b
       </Action>
       {open && (
         <Modal
+          className="project-archive-dialog"
           title={archived ? t.project.restore : t.project.archive}
-          onClose={() => !change.isPending && setOpen(false)}
+          closeDisabled={change.isPending}
+          onClose={() => setOpen(false)}
         >
-          <p>{archived ? t.project.restoreDescription : t.project.archiveDescription}</p>
+          <p>
+            <strong>
+              “<bdi>{title}</bdi>”
+            </strong>{' '}
+            {archived ? t.project.restoreResult : t.project.archiveResult}
+          </p>
           <Feedback error={change.error} />
-          <div className="row wrap">
-            <Action pending={change.isPending} onClick={() => change.mutate()}>
-              {archived ? t.project.restore : t.project.archive}
-            </Action>
+          <div className="project-archive-actions">
             <Action secondary disabled={change.isPending} onClick={() => setOpen(false)}>
               {t.cancel}
+            </Action>
+            <Action pending={change.isPending} onClick={() => change.mutate()}>
+              {archived ? t.project.restore : t.project.archive}
             </Action>
           </div>
         </Modal>

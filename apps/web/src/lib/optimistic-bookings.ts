@@ -158,7 +158,8 @@ export function bookingUpdate(m: Mutation): CacheUpdate | null {
         gallery: {
           ...gallery,
           status: 'selection_submitted',
-          approvedRound: body.approve ? gallery.round : null,
+          approvedRound: body.approve || body.skipRetouch ? gallery.round : null,
+          skippedRetouch: Boolean(body.skipRetouch),
           ...entity(result),
         },
         photoFeedback: [

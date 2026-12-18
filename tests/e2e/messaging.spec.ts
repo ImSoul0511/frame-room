@@ -286,20 +286,79 @@ test('service inquiry fills the composer, protects a draft and never auto-sends'
   await page.route('**/v1/photographers/*/availability*', (route) =>
     route.fulfill({ json: { data: { availabilityPublic: false, slots: [] } } }),
   );
+  await page.route('**/v1/services/' + serviceId, (route) =>
+    route.fulfill({ json: { data: { service, provider: { displayName: 'Alex' } } } }),
+  );
   const path =
     '/providers/photographer/' + photographerId + '?intent=contact&askService=' + serviceId;
   await page.goto(path);
   const field = page.locator('#quick-chat textarea');
   await expect(field).toHaveValue(/Hello Alex[\s\S]+Portrait session/);
+  const packageCard = page.locator('#quick-chat .messenger-service-attachment');
+  await expect(packageCard).toContainText('Portrait session');
+  await expect(packageCard).toContainText('Alex');
+  await expect(field).not.toHaveValue(/\/services\//);
   await expect
     .poll(() => field.evaluate((el) => el.getBoundingClientRect().height))
     .toBeGreaterThan(40);
   await field.fill('My draft');
   await expect(field).toHaveValue('My draft');
+  await page
+    .locator('#quick-chat .messenger-attachment-ready')
+    .getByRole('button', { name: 'Delete' })
+    .click();
+  await expect(packageCard).toHaveCount(0);
   page.once('dialog', (prompt) => prompt.dismiss());
   await page.goto(path);
   await expect(field).toHaveValue('My draft');
   expect(sentMessages).toHaveLength(0);
+});
+
+test('package cards preserve message text and explain current and unavailable catalog details', async ({
+  page,
+}) => {
+  const { directMessages } = await prepare(page);
+  const retiredId = '88888888-8888-4888-8888-888888888888';
+  const missingId = '99999999-9999-4999-8999-999999999999';
+  for (const [id, text, packageId] of [
+    ['current', 'Original inquiry', serviceId],
+    ['retired', 'Earlier discussion', retiredId],
+    ['missing', 'Historic discussion', missingId],
+  ])
+    directMessages.push({
+      id,
+      text: `${text}\n/services/${packageId}`,
+      type: 'text',
+      senderId: providerUserId,
+      senderName: 'Alex',
+      createdAt: new Date().toISOString(),
+    });
+  await page.route('**/v1/services/*', (route) => {
+    const id = new URL(route.request().url()).pathname.split('/').at(-1);
+    return id === missingId
+      ? route.fulfill({ status: 404, json: {} })
+      : route.fulfill({
+          json: {
+            data: {
+              service: { ...service, id, isActive: id !== retiredId },
+              provider: { displayName: 'Alex' },
+            },
+          },
+        });
+  });
+  await page.setViewportSize({ width: 375, height: 800 });
+  await page.goto('/messages?conversation=direct-thread');
+  const history = page.getByRole('log');
+  await expect(history).toContainText('Original inquiry');
+  await expect(history).toContainText('Earlier discussion');
+  await expect(history).toContainText('Historic discussion');
+  await expect(history.getByText('Current package details')).toHaveCount(2);
+  await expect(history).toContainText('120 minutes');
+  await expect(history).toContainText('This package is currently inactive');
+  await expect(history).toContainText(
+    'This package is no longer available or you cannot access it.',
+  );
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
 });
 test('floating chat scrolls many conversations and keeps Froom without redundant copy', async ({
   page,
@@ -315,6 +374,7 @@ test('floating chat scrolls many conversations and keeps Froom without redundant
           providerName: 'Studio ' + i,
           photographerId,
           clientName: 'Client',
+          latestMessageAt: '2030-01-01T00:00:00Z',
         })),
       },
     }),
@@ -328,6 +388,13 @@ test('floating chat scrolls many conversations and keeps Froom without redundant
   await page.reload();
   await page.locator('button.floating-chat').click();
   const list = chat.locator('.messenger-conversations');
+  await expect(list.locator('.messenger-conversation')).toHaveCount(61);
+  await expect(list.locator('.messenger-conversation').first()).toHaveClass(/assistant-list-row/);
+  const search = chat.getByRole('searchbox', { name: 'Search' });
+  await search.fill('Studio 59');
+  await expect(list.locator('.messenger-conversation')).toHaveCount(2);
+  await expect(list).toContainText('Studio 59');
+  await search.clear();
   await expect(list.locator('.messenger-conversation')).toHaveCount(61);
   for (const width of [1280, 375]) {
     await page.setViewportSize({ width, height: width === 375 ? 510 : 760 });
@@ -1062,9 +1129,7 @@ test('Froom appears in the personal inbox with its own avatar and conversation',
   await expect(thread).toContainText('Hi, I’m Froom!');
 });
 
-test('the personal inbox reorders Froom by message time and keeps that order after reload', async ({
-  page,
-}) => {
+test('the personal inbox keeps Froom first across activity and reload', async ({ page }) => {
   await prepare(page);
   await page.route('**/v1/conversations?scope=direct', (route) =>
     route.fulfill({
@@ -1092,7 +1157,7 @@ test('the personal inbox reorders Froom by message time and keeps that order aft
 
   await page.goto('/messages');
   const rows = page.locator('.messenger-conversations .messenger-conversation-name');
-  await expect(rows).toHaveText(['Taylor', 'Alex', /^Froom/]);
+  await expect(rows).toHaveText([/^Froom/, 'Taylor', 'Alex']);
   const froom = page.getByRole('button', { name: /^Froom/ });
   await expect(froom).toHaveCSS('border-top-width', '0px');
   await expect(froom).toHaveCSS('background-image', /^linear-gradient/);
@@ -1106,7 +1171,7 @@ test('the personal inbox reorders Froom by message time and keeps that order aft
   await expect(rows).toHaveText([/^Froom/, 'Taylor', 'Alex']);
   await froom.click();
   await thread.getByRole('button', { name: 'New conversation' }).click();
-  await expect(rows).toHaveText(['Taylor', 'Alex', /^Froom/]);
+  await expect(rows).toHaveText([/^Froom/, 'Taylor', 'Alex']);
 });
 
 test('quick chat and the full inbox reuse recently loaded message history', async ({ page }) => {
@@ -1441,14 +1506,16 @@ test('the customer can book from a received quote in compact chat without provid
   await expect(options.getByRole('button', { name: 'Send package' })).toHaveCount(0);
   const booking = page.getByRole('dialog', { name: 'Create brief and book' });
   await options.locator('.list-row').filter({ hasText: service.name }).getByRole('button').click();
-  await expect(booking.getByText(service.name, { exact: true })).toBeVisible();
+  await expect(booking.getByRole('heading', { name: service.name, exact: true })).toBeVisible();
   await booking.getByRole('button', { name: 'Back' }).click();
   await options
     .locator('.list-row')
     .filter({ hasText: 'Custom portraits' })
     .getByRole('button')
     .click();
-  await expect(booking.getByText('Custom portraits', { exact: true })).toBeVisible();
+  await expect(
+    booking.getByRole('heading', { name: 'Custom portraits', exact: true }),
+  ).toBeVisible();
   await booking.getByLabel(/^Project name/).fill('Portraits next year');
   await booking.getByLabel(/^Concept/).fill('Outdoor headshots');
   await booking.getByLabel('Starts', { exact: true }).fill('2040-01-01T10:00');

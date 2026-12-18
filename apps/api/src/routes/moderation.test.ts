@@ -269,6 +269,8 @@ describe('booking completion holds', () => {
     expect(list.statusCode).toBe(200);
     expect(list.json().data).toEqual({ items: [heldBooking], hasNext: false });
     expect(executedSql[1]?.params).toEqual([50]);
+    expect(executedSql[1]?.sql).toContain('case when private.is_admin()');
+    expect(executedSql[1]?.sql).toContain("e.event in ('held','resumed')");
     const updated = await app.inject({ method: 'PATCH', url: path, headers, payload });
     expect(updated.statusCode).toBe(200);
     expect(updated.json().data).toEqual(heldBooking);

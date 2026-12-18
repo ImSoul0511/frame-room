@@ -23,7 +23,12 @@ export async function runPhotoBatch<T>(
 }
 
 export function refreshPortfolio(client: QueryClient, id: string) {
-  const paths = ['/v1/me/portfolios', `/v1/me/portfolios/${id}`, `/v1/portfolios/${id}`];
+  const paths = [
+    `/v1/me/portfolios/${id}/approved-photos`,
+    '/v1/me/portfolios',
+    `/v1/me/portfolios/${id}`,
+    `/v1/portfolios/${id}`,
+  ];
   return client.invalidateQueries({
     predicate: ({ queryKey }) => queryKey[0] === 'api' && paths.includes(String(queryKey[2])),
   });

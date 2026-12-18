@@ -161,6 +161,7 @@ export function PhotoDiscoveryGrid({
           <Link
             key={photo.id}
             {...tileProps}
+            state={{ fromPhotoGrid: true }}
             to={`/portfolios/${photo.portfolioId}/photos/${photo.id}${project ? `?project=${encodeURIComponent(project)}` : ''}`}
           >
             {content}

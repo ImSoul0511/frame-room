@@ -72,9 +72,64 @@ test('a completed project can be archived, opened with its delivery and restored
   await expect(button('Xóa dự án')).toBeDisabled();
   await expect(button('Lưu trữ dự án')).toHaveCount(0);
   status = 'completed';
-  await page.reload();
+  const capture = async (view: string) => {
+    for (const [width, theme] of [
+      [1280, 'light'],
+      [375, 'dark'],
+    ] as const) {
+      await page.setViewportSize({ width, height: 900 });
+      if ((await page.locator('html').getAttribute('data-theme')) !== theme)
+        await page.locator('.theme-switcher').click();
+      await expect(view.endsWith('list') ? card : page.locator('.project-heading')).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      await page.screenshot({
+        path: `.artifacts/archive-after-${view}-${width}.png`,
+        fullPage: true,
+      });
+    }
+  };
+  await page.goto('/projects');
+  await expect(card).toContainText(details.title);
+  await expect(card).toContainText('Hoàn thành');
+  await expect(button('Lưu trữ dự án')).toHaveCount(0);
+  await capture('list');
+  await card.click();
+  await expect(page.getByRole('tab', { name: 'Cài đặt dự án' })).toBeVisible();
+  await expect(button('Lưu trữ dự án')).toHaveCount(0);
+  await capture('details');
+  await page.getByRole('tab', { name: 'Ảnh & retouch' }).click();
+  await expect(page.getByText('Frame.jpg')).toBeVisible();
+  await expect(button('Lưu trữ dự án')).toHaveCount(0);
+  await page.getByRole('tab', { name: 'Cài đặt dự án' }).click();
   await expect(button('Lưu trữ dự án')).toBeEnabled();
+  await expect(
+    page.getByRole('tabpanel').getByRole('button', { name: 'Lưu trữ dự án' }),
+  ).toBeVisible();
+  await capture('settings');
   await expect(button('Xóa dự án')).toHaveCount(0);
+  const dialog = page.getByRole('dialog');
+  for (const [width, theme] of [
+    [1280, 'light'],
+    [375, 'dark'],
+    [320, 'light'],
+  ] as const) {
+    await page.setViewportSize({ width, height: 800 });
+    if ((await page.locator('html').getAttribute('data-theme')) !== theme)
+      await page.locator('.theme-switcher').click();
+    await button('Lưu trữ dự án').click();
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText(details.title);
+    await dialog.screenshot({ path: `.artifacts/project-modal-after-${width}.png` });
+    expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    const cancel = await dialog.getByRole('button', { name: 'Hủy', exact: true }).boundingBox();
+    const confirm = await dialog.getByRole('button', { name: 'Lưu trữ dự án' }).boundingBox();
+    expect(cancel!.x).toBeLessThan(confirm!.x);
+    expect(cancel!.y).toBe(confirm!.y);
+    expect(confirm!.height).toBeGreaterThanOrEqual(40);
+    await dialog.getByRole('button', { name: 'Hủy', exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    expect(writes).toEqual([]);
+  }
   await button('Lưu trữ dự án').click();
   await page.getByRole('dialog').getByRole('button', { name: 'Lưu trữ dự án' }).click();
   await expect(page).toHaveURL('/projects?archived=true');
@@ -91,7 +146,12 @@ test('a completed project can be archived, opened with its delivery and restored
   await expect(button('Khôi phục dự án')).toBeVisible();
   await page.setViewportSize({ width: 375, height: 800 });
   await page.goto('/projects?archived=true');
-  await expect(button('Khôi phục dự án')).toBeVisible();
+  await expect(button('Khôi phục dự án')).toHaveCount(0);
+  await capture('archived-list');
+  await card.click();
+  await expect(button('Khôi phục dự án')).toHaveCount(0);
+  await capture('archived-details');
+  await page.getByRole('tab', { name: 'Cài đặt dự án' }).click();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
   await button('Khôi phục dự án').click();
   await page.getByRole('dialog').getByRole('button', { name: 'Khôi phục dự án' }).click();
@@ -222,7 +282,8 @@ test('role-specific stages, sorting, portfolio consent and star ratings', async 
   await expect(cards.first()).toContainText('Đến lượt bạn chốt danh sách ảnh');
   await expect(cards.first()).toHaveAttribute('data-action', 'true');
   await page.goto('/projects/' + project + '?tab=photos');
-  await expect(page.getByText('Vai trò của bạn · Khách hàng')).toBeVisible();
+  await expect(page.locator('.project-heading h1')).toBeVisible();
+  await expect(page.locator('.project-heading')).not.toContainText('Vai trò của bạn');
   await page.getByRole('button', { name: 'Cho phép dùng ảnh' }).click();
   await expect(page.getByText(/Đã cho phép dùng ảnh/)).toBeVisible();
   await expect(page.getByRole('spinbutton')).toHaveCount(0);
@@ -234,7 +295,8 @@ test('role-specific stages, sorting, portfolio consent and star ratings', async 
   await expect.poll(() => rating).toBe(4);
   provider = true;
   await page.reload();
-  await expect(page.getByText('Vai trò của bạn · Nhiếp ảnh gia')).toBeVisible();
+  await expect(page.locator('.project-heading h1')).toBeVisible();
+  await expect(page.locator('.project-heading')).not.toContainText('Vai trò của bạn');
   await page.getByRole('button', { name: 'Sao chép vào bản nháp' }).click();
   await expect(page.getByText('Đã thêm vào bộ ảnh nháp')).toBeVisible();
 });

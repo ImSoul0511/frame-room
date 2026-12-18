@@ -63,7 +63,10 @@ export async function getReport(
 ) {
   await requireAdminRead(tx);
   const report = await tx.one<ModerationTarget>(
-    'select id,target_type,target_id,reason,description,status,outcome,created_at from content_reports where id=$1',
+    `select id,target_type,target_id,reason,description,status,outcome,created_at,
+       (status='open' and exists (
+         select 1 from private.moderation_events e where e.report_id=r.id and e.action='deferred'
+       )) as awaiting_verification from content_reports r where id=$1`,
     [id],
   );
   const targets = {

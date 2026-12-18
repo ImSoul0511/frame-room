@@ -22,8 +22,8 @@ const primaryBooking = `left join lateral (
 ) b on true`;
 const projection = `p.*, b.id as booking_id,
   case when p.owner_id=auth.uid() then (
-    select count(*)::int from private.project_invitations i join photographers ph on ph.user_id=i.user_id
-    where i.project_id=p.id and i.response is null
+    select count(*)::int from private.project_invitations i left join photographers ph on ph.user_id=i.user_id
+    where i.project_id=p.id and i.response is null and (i.studio_id is not null or ph.id is not null)
   ) else 0 end as pending_photographers,
   case when p.owner_id=auth.uid() then coalesce((
     select jsonb_agg(jsonb_build_object('provider_id',coalesce(r.photographer_id,r.studio_id),
@@ -55,6 +55,12 @@ const projection = `p.*, b.id as booking_id,
   (select s.name from studios s where s.id=b.studio_id) as service_studio_name,
   (coalesce(p.owner_id=auth.uid(),false) or private.is_manager(p.studio_id)) as can_manage_project,
   (select c.id from conversations c where c.project_id=p.id and private.can_read_conversation(c.id)) as group_id`;
+// Rejected work dismissed by a provider stays out of both lists. A new
+// booking must not inherit a previous booking's visibility marker.
+const removedFromList = `exists (select 1 from private.project_archives a
+  where a.user_id=auth.uid() and a.project_id=p.id
+    and (b.id is null or a.archived_at >= b.created_at))`;
+
 export async function findProject(
   tx: Transaction,
   id: string,
@@ -64,8 +70,7 @@ export async function findProject(
   const row = await tx.optional<CreativeProject>(
     `select ${projection}, coalesce(private.can_read_booking(b.id),false) as can_access_booking,
        case when private.can_read_booking(b.id) then b.status end as booking_status,
-       exists (select 1 from private.project_archives a
-               where a.user_id=auth.uid() and a.project_id=p.id) as archived
+       ${removedFromList} as archived
      from creative_projects p ${primaryBooking}
      where p.id=$1 and p.deleted_at is null and private.can_read_project_details(p.id)
        and ${studioScope}${lock ? ' for update of p' : ''}`,
@@ -98,8 +103,7 @@ export async function listProjects(tx: Transaction, archived = false, studioId?:
      left join galleries g on g.booking_id=b.id and b.status='proofing'
      where p.deleted_at is null and private.can_read_project_details(p.id)
        and ${studioScope}
-       and exists (select 1 from private.project_archives a
-                   where a.user_id=auth.uid() and a.project_id=p.id) = $1
+       and ${removedFromList} = $1
      order by p.updated_at desc,p.id limit 100`,
     [archived, studioId ?? null],
   );

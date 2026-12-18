@@ -23,6 +23,95 @@ const terms = {
 };
 const bookingPath = `/bookings/new?providerType=photographer&providerId=${providerId}&service=${serviceId}`;
 
+test('provider requests a revision of the exact proposed brief', async ({ page }, testInfo) => {
+  await prepare(page, 'en');
+  await page.clock.install();
+  const bookingId = '88888888-8888-4888-8888-888888888888';
+  const content = {
+    title: 'Portrait',
+    concept: 'Soft light',
+    shotList: [],
+    lighting: [],
+    checklist: [],
+    milestones: [],
+    requirements: {
+      genre: 'portrait',
+      location: '',
+      people: 1,
+      photoCount: 20,
+      retouchedCount: 5,
+      revisionLimit: 2,
+      budget: 1500000,
+      crew: '',
+      notes: '',
+      referencePaths: [],
+    },
+  };
+  let newerProposal = false;
+  let closed = false;
+  await page.route(`**/v1/bookings/${bookingId}/workspace*`, (route) =>
+    route.fulfill({
+      json: {
+        data: {
+          booking: {
+            id: bookingId,
+            status: 'pending',
+            serviceName: 'Portrait',
+            scheduledStart: '2040-01-01T03:00:00Z',
+            scheduledEnd: '2040-01-01T05:00:00Z',
+            totalPrice: 1500000,
+            version: 1,
+          },
+          project: { title: 'Portrait', referencePaths: [] },
+          isClient: false,
+          isProvider: true,
+          canManage: true,
+          briefs: [
+            {
+              id: newerProposal ? hourlyServiceId : quoteId,
+              version: newerProposal ? 2 : 1,
+              status: closed ? 'closed' : 'open',
+              revisionReason: closed ? 'Please clarify the location' : null,
+              clientApproved: true,
+              providerApproved: false,
+              content,
+            },
+          ],
+          proofing: { quota: 5, revisions: 2 },
+          resources: [],
+          photographers: [],
+          images: [],
+          selections: [],
+          deliveries: [],
+          photoFeedback: [],
+          milestones: [],
+          messages: [],
+          decisions: [],
+        },
+      },
+    }),
+  );
+  let sent: unknown;
+  await page.route(`**/v1/bookings/${bookingId}/brief-versions/${quoteId}/revision`, (route) => {
+    sent = route.request().postDataJSON();
+    return route.fulfill({ json: { data: {} } });
+  });
+  await page.goto(`/bookings/${bookingId}`);
+  await page.getByRole('button', { name: 'Request a brief revision' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('brief-revision-request.png') });
+  newerProposal = true;
+  await page.clock.fastForward(31_000);
+  await expect(page.locator('.booking-brief')).toContainText('Version 2');
+  await dialog.getByLabel('Reason').fill('Please clarify the location');
+  await dialog.getByRole('button', { name: 'Send' }).click();
+  await expect.poll(() => sent).toEqual({ reason: 'Please clarify the location' });
+  closed = true;
+  await page.clock.fastForward(31_000);
+  await expect(page.locator('.booking-brief')).toContainText('Please clarify the location');
+});
+
 async function prepare(page: Page, language = 'vi') {
   const projectUrl = process.env.VITE_SUPABASE_URL?.replace(/\/$/, '');
   test.skip(!projectUrl, 'Requires Auth configuration; all requests use isolated fixtures.');
@@ -92,9 +181,7 @@ async function prepare(page: Page, language = 'vi') {
   return submissions;
 }
 
-test('locked roster shows provider status and allows only eligible project requests', async ({
-  page,
-}) => {
+test('project hides the roster while booking still enforces team eligibility', async ({ page }) => {
   const submissions = await prepare(page, 'en');
   const projectId = '77777777-7777-4777-8777-777777777777';
   const other = '88888888-8888-4888-8888-888888888888';
@@ -166,22 +253,19 @@ test('locked roster shows provider status and allows only eligible project reque
       await page.setViewportSize({ width, height: 820 });
       await page.goto('/projects/' + projectId + '?viewport=' + width + '#' + theme);
       await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
-      const panel = page.locator('.project-roster');
-      await expect(panel.getByText('Team locked')).toBeVisible();
-      await expect(panel.getByText('Minh')).toBeVisible();
-      await expect(panel.locator('.status-completed')).toBeVisible();
-      await expect(panel.getByRole('link', { name: 'Book a shoot' })).toHaveCount(1);
-      await expect(page.getByRole('button', { name: 'Invite member' })).toHaveCount(0);
-      await expect(panel.getByRole('link', { name: 'View booking' })).toHaveAttribute(
-        'href',
-        new RegExp('booking=' + booking),
-      );
+      const panel = page.locator('.project-heading');
+      await expect(panel).toBeVisible();
+      await expect(page.locator('.project-roster')).toHaveCount(0);
+      await expect(page.getByText('Team locked', { exact: true })).toHaveCount(0);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
         width,
       );
       await panel.screenshot({ path: '.artifacts/prj03-' + theme + '-' + width + '.png' });
     }
-  await page.locator('.project-roster').getByRole('link', { name: 'Book a shoot' }).click();
+  await page.goto(
+    '/bookings/new?' +
+      new URLSearchParams({ project: projectId, providerType: 'photographer', providerId }),
+  );
   await page.getByRole('link', { name: /Two-hour shoot.*Package/ }).click();
   await page.getByLabel('Starts', { exact: true }).fill('2040-01-01T09:00');
   const send = page.getByRole('button', { name: 'Send booking invitation' });
@@ -252,14 +336,33 @@ test('package duration fixes the end across midnight regardless of quantity', as
   await expect(end).toHaveValue('2041-01-01T01:30');
   await start.fill('2040-12-31T23:45');
   await expect(end).toHaveValue('2041-01-01T01:45');
+  await start.blur();
+  for (const width of [375, 768, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+    const [fields, summary] = await page
+      .locator('.booking-request-form > :is(section,aside)')
+      .evaluateAll((panels) => panels.map((panel) => panel.getBoundingClientRect().toJSON()));
+    if (width === 1280) expect(summary.left).toBeGreaterThan(fields.right);
+    else expect(summary.top).toBeGreaterThan(fields.bottom);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width,
+    );
+    await page.screenshot({ path: `.artifacts/recovery-booking-${width}.png`, fullPage: true });
+  }
   await page.getByRole('button', { name: 'Gửi lời mời đặt lịch', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Chốt đội ngũ dự án?' });
   await expect(dialog).toBeVisible();
+  await dialog.screenshot({ path: '.artifacts/recovery-lock.png' });
+  const heights = await dialog
+    .locator('.team-lock-actions button')
+    .evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect().height));
+  expect(heights[0]).toEqual(heights[1]);
   expect(submissions).toHaveLength(0);
   await dialog.getByRole('button', { name: 'Quay lại' }).click();
   await expect(start).toHaveValue('2040-12-31T23:45');
   await page.getByRole('button', { name: 'Gửi lời mời đặt lịch' }).click();
-  await dialog.getByRole('button', { name: 'Chốt và tạo booking' }).click();
+  await dialog.getByRole('button', { name: 'Chốt và tạo yêu cầu đặt chụp' }).click();
   await expect.poll(() => submissions.length).toBe(1);
   expect(submissions[0]).toMatchObject({
     serviceId,
@@ -494,13 +597,13 @@ test('sending an invitation opens its project with a pending booking', async ({ 
   await expect(page.getByLabel(/^Ý tưởng/)).toHaveValue('Ánh sáng tự nhiên');
   await expect(page.getByLabel('Bắt đầu', { exact: true })).toHaveValue('2040-01-01T10:00');
   await page.getByRole('button', { name: 'Gửi lời mời đặt lịch' }).click();
-  await page.getByRole('button', { name: 'Chốt và tạo booking' }).click();
+  await page.getByRole('button', { name: 'Chốt và tạo yêu cầu đặt chụp' }).click();
   await expect(page).toHaveURL(`/projects/${projectId}?tab=details`);
   await expect(page.getByRole('tab', { name: 'Thông tin dự án', exact: true })).toHaveAttribute(
     'aria-selected',
     'true',
   );
-  await expect(page.getByText('Chờ xác nhận', { exact: true })).toBeVisible();
+  await expect(page.locator('.project-heading .status')).toHaveText('Chờ xác nhận');
   await expect(page.getByText('Đã gửi lời mời. Đang chờ nhiếp ảnh gia xác nhận.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Nhắn tin', exact: true })).toHaveCount(0);
   await expect(
@@ -552,4 +655,74 @@ test('hourly bookings update the end and deadline when the quantity changes', as
   await expect(
     page.locator('p').filter({ hasText: 'Retouched photo deadline' }).locator('time'),
   ).toHaveAttribute('datetime', '2040-01-04T06:00:00.000Z');
+});
+
+test('busy photographer reports a conflict and lets the customer change the time', async ({
+  page,
+}) => {
+  await prepare(page);
+  let attempts = 0;
+  await page.route('**/v1/booking-requests', (r) => {
+    attempts++;
+    return r.fulfill({
+      status: 409,
+      json: {
+        error: {
+          code: 'CONFLICT',
+          message: 'Schedule conflict',
+          details: [{ reason: 'slot_overlap' }],
+        },
+      },
+    });
+  });
+  await page.goto(bookingPath);
+  await page.getByLabel(/^Tên dự án/).fill('Chụp chân dung');
+  await page.getByLabel(/^Ý tưởng/).fill('Chụp ngoài trời');
+  await page.getByLabel('Bắt đầu', { exact: true }).fill('2040-01-01T09:00');
+  await page.getByRole('button', { name: 'Gửi lời mời đặt lịch', exact: true }).click();
+  await page.getByRole('button', { name: 'Chốt và tạo yêu cầu đặt chụp' }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Có lịch trùng' })).toBeVisible();
+  await expect.poll(() => attempts).toBe(1);
+  await expect(page.getByLabel(/^Tên dự án/)).toHaveValue('Chụp chân dung');
+  await page.getByLabel('Bắt đầu', { exact: true }).fill('2040-01-02T09:00');
+  await page.getByRole('button', { name: 'Gửi lời mời đặt lịch', exact: true }).click();
+  await page.getByRole('button', { name: 'Chốt và tạo yêu cầu đặt chụp' }).click();
+  await expect.poll(() => attempts).toBe(2);
+});
+
+test('confirmed project cannot be selected for another photographer', async ({ page }) => {
+  await prepare(page);
+  const projectId = '77777777-7777-4777-8777-777777777777';
+  await page.route('**/v1/creative-projects', (r) =>
+    r.fulfill({
+      json: {
+        data: [
+          {
+            id: projectId,
+            ownerId: userId,
+            title: 'Đã xác nhận',
+            bookingStatus: 'confirmed',
+            projectBookings: [
+              {
+                providerId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+                providerType: 'photographer',
+                status: 'confirmed',
+              },
+            ],
+          },
+          {
+            id: '88888888-8888-4888-8888-888888888888',
+            ownerId: userId,
+            title: 'Chưa đặt lịch',
+            projectBookings: [],
+          },
+        ],
+      },
+    }),
+  );
+  await page.goto(bookingPath);
+  const select = page.getByLabel('Dự án', { exact: true });
+  await select.click();
+  await expect(page.getByRole('option', { name: 'Đã xác nhận' })).toHaveCount(0);
+  await expect(page.getByRole('option', { name: 'Chưa đặt lịch' })).toBeVisible();
 });

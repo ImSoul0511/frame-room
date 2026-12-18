@@ -8,6 +8,8 @@ export type Notice = {
   bookingId: string | null;
   studioId: string | null;
   event: string;
+  projectTitle?: string | null;
+  inviter?: string | null;
   createdAt: string;
   dueAt?: string | null;
   readAt: string | null;
@@ -20,7 +22,9 @@ export function useNotificationSummary(enabled = true, poll?: number) {
   return useApi<{ items: Notice[]; unreadCount: number }>(summaryPath, enabled, poll, 30_000);
 }
 
-export function notificationDestination({ bookingId, studioId, event }: Notice) {
+export function notificationDestination({ id, bookingId, studioId, event }: Notice) {
+  if (event === 'projectInvitation')
+    return '/projects?tab=invitations&invitation=' + encodeURIComponent(id);
   if (bookingId) {
     const path = '/bookings/' + encodeURIComponent(bookingId);
     if (

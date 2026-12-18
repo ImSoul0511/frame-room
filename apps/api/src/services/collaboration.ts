@@ -56,12 +56,30 @@ export async function selectedOriginal(tx: Transaction, bookingId: string, image
   const original = await tx.optional<{ caption: string }>(
     `select i.caption from galleries g
      join gallery_selections s on s.gallery_id=g.id and s.round=1
-     join gallery_images i on i.id=s.image_id and i.gallery_id=g.id and i.proof_round=1
+     join gallery_images i on i.id=s.image_id and i.gallery_id=g.id and i.original_image_id is null
      where g.booking_id=$1 and s.image_id=$2`,
     [bookingId, imageId],
   );
   requireCondition(original, 422, 'invalid_selection');
   return original;
+}
+
+async function includeRetouchTargets(
+  tx: Transaction,
+  galleryId: string,
+  imageIds: string[],
+  actorId: string,
+) {
+  if (!imageIds.length) return;
+  // The first-round selection is the cumulative set of originals to retouch.
+  // Feedback in later rounds can add another photo without removing prior picks.
+  await tx.execute(
+    `insert into gallery_selections(gallery_id,image_id,round,selected_by)
+     select distinct i.gallery_id,coalesce(i.original_image_id,i.id),1,$3::uuid
+     from gallery_images i where i.gallery_id=$1 and i.id=any($2::uuid[])
+     on conflict do nothing`,
+    [galleryId, imageIds, actorId],
+  );
 }
 export async function sendMessage(
   tx: Transaction,
@@ -220,6 +238,24 @@ export async function submitSelection(
   requireCondition(input.round === undefined || input.round === g.round, 409, 'stale_version');
   const review = terms.mode === 'album' || terms.quota === 0 || (terms.mode && g.round > 1);
   const hasNotes = Boolean(input.feedback?.length || input.albumNote?.trim());
+  if (input.skipRetouch) {
+    requireCondition(
+      isRetouch(b) &&
+        g.round === 1 &&
+        input.round === 1 &&
+        !input.approve &&
+        !hasNotes &&
+        !input.imageIds.length &&
+        !driveNames.length &&
+        !input.driveSelections?.length,
+      422,
+      'invalid_selection',
+    );
+    return tx.one(
+      `update galleries set status='selection_submitted',approved_round=round where id=$1 returning *`,
+      [g.id],
+    );
+  }
   if (input.approve)
     requireCondition(
       review && input.round === g.round && !hasNotes && !(terms.mode === 'print' && g.round === 1),
@@ -246,8 +282,8 @@ export async function submitSelection(
   const feedbackImageIds = [...new Set(feedback.map((item) => item.imageId))];
   const feedbackImages = feedbackImageIds.length
     ? await tx.rows<{ id: string }>(
-        'select id from gallery_images where gallery_id=$1 and id=any($2::uuid[]) and ($3::int is null or proof_round=$3)',
-        [g.id, feedbackImageIds, isRetouch(b) && g.round > 1 ? g.round : null],
+        'select id from gallery_images where gallery_id=$1 and id=any($2::uuid[]) and proof_round<=$3',
+        [g.id, feedbackImageIds, g.round],
       )
     : [];
   requireCondition(
@@ -301,6 +337,7 @@ export async function submitSelection(
       'insert into photo_feedback(image_id,round,author_id,note,x,y) values($1,$2,$3,$4,$5,$6)',
       [item.imageId, g.round, userId, item.note, item.x, item.y],
     );
+  if (isRetouch(b) && g.round > 1) await includeRetouchTargets(tx, g.id, feedbackImageIds, userId);
   for (const source of sources) {
     requireCondition(new Set(source.names).size === source.names.length, 422, 'invalid_selection');
     const saved = await tx.optional(
@@ -314,11 +351,21 @@ export async function submitSelection(
       'update gallery_drive_sources set selected_names=$3 where gallery_id=$1 and round=$2',
       [g.id, g.round, driveNames],
     );
+  const requestNextRound = Boolean(
+    terms.mode && g.round > 1 && hasNotes && g.round <= terms.revisions,
+  );
   const submitted = await tx.one(
     `update galleries set status='selection_submitted',
-      approved_round=case when $2 then round end where id=$1 returning *`,
-    [g.id, Boolean(input.approve)],
+      approved_round=case when $2 then round end,
+      revision_requested_at=case when $3 then now() else revision_requested_at end
+      where id=$1 returning *`,
+    [g.id, Boolean(input.approve), requestNextRound],
   );
+  if (requestNextRound)
+    await tx.execute("select private.notify_booking_parties($1,'proofRevisionRequested',$2)", [
+      bookingId,
+      userId,
+    ]);
   if (input.approve) await stageApprovedRetouches(tx, b, g.round);
   return submitted;
 }
@@ -373,17 +420,38 @@ export async function reopenSelection(tx: Transaction, bookingId: string) {
   const b = await booking(tx, bookingId, true);
   await providerSide(tx, bookingId);
   requireCondition(b.status === 'proofing', 422, 'selection_locked');
-  const gallery = await tx.one<{ round: number; revisionRequestedAt: string | null }>(
-    "select * from galleries where booking_id=$1 and status='selection_submitted' for update",
-    [bookingId],
-  );
+  const gallery = await tx.one<{
+    id: string;
+    round: number;
+    revisionRequestedAt: string | null;
+    approvedRound: number | null;
+  }>("select * from galleries where booking_id=$1 and status='selection_submitted' for update", [
+    bookingId,
+  ]);
   requireCondition(
     gallery.round <=
       Math.max(proofingTerms(b).mode === 'print' ? 1 : 0, proofingTerms(b).revisions),
     422,
     'revision_limit',
   );
-  requireCondition(gallery.revisionRequestedAt, 422, 'revision_request_required');
+  // Feedback already submitted before automatic revision requests was introduced
+  // must still let the provider prepare the next proof.
+  const submittedFeedback =
+    !gallery.revisionRequestedAt && gallery.round > 1 && gallery.approvedRound !== gallery.round
+      ? await tx.optional(
+          `select g.id from galleries g where g.id=$1 and (
+            exists(select 1 from photo_feedback f join gallery_images i on i.id=f.image_id
+              where i.gallery_id=g.id and f.round=g.round)
+            or exists(select 1 from gallery_round_notes n where n.gallery_id=g.id
+              and n.round=g.round and length(trim(n.note))>0))`,
+          [gallery.id],
+        )
+      : undefined;
+  requireCondition(
+    gallery.revisionRequestedAt || submittedFeedback,
+    422,
+    'revision_request_required',
+  );
   const updated = await tx.one(
     'update galleries set status=$2,round=round+1,revision_requested_at=null,approved_round=null where booking_id=$1 returning *',
     [bookingId, proofingTerms(b).mode ? 'draft' : 'open_for_selection'],
@@ -422,6 +490,11 @@ export async function publishProof(tx: Transaction, bookingId: string, round: nu
   return published;
 }
 
+// Only a first-round retouch approval without local or Drive picks means keep the originals.
+export const skippedRetouchSql = `(g.round=1 and g.approved_round is not distinct from 1
+  and not exists(select 1 from gallery_selections s where s.gallery_id=g.id and s.round=1)
+  and not exists(select 1 from gallery_drive_sources d where d.gallery_id=g.id and d.round=1 and cardinality(d.selected_names)>0))`;
+
 export async function requestSelectionRevision(
   tx: Transaction,
   bookingId: string,
@@ -430,8 +503,8 @@ export async function requestSelectionRevision(
   const b = await booking(tx, bookingId, true);
   requireCondition(b.clientId === actorId);
   requireCondition(b.status === 'proofing', 422, 'selection_locked');
-  const gallery = await tx.one<{ round: number }>(
-    "select round from galleries where booking_id=$1 and status='selection_submitted' for update",
+  const gallery = await tx.one<{ round: number; skipped: boolean }>(
+    `select round,${skippedRetouchSql} as skipped from galleries g where booking_id=$1 and status='selection_submitted' for update`,
     [bookingId],
   );
   requireCondition(
@@ -440,6 +513,7 @@ export async function requestSelectionRevision(
     422,
     'revision_limit',
   );
+  requireCondition(!gallery.skipped || !isRetouch(b), 422, 'selection_locked');
   const requested = await tx.one(
     'update galleries set approved_round=null,revision_requested_at=now() where booking_id=$1 and revision_requested_at is null returning *',
     [bookingId],
@@ -462,18 +536,20 @@ export async function addPhotoFeedback(
   requireCondition(b.status === 'proofing', 422, 'selection_locked');
   const g = await tx.one<{ id: string; round: number; status: string }>(
     `select g.* from galleries g join gallery_images i on i.gallery_id=g.id
-     where g.booking_id=$1 and i.id=$2 and (not $3::boolean or g.round=i.proof_round) for update of g`,
-    [bookingId, input.imageId, isRetouch(b)],
+     where g.booking_id=$1 and i.id=$2 and i.proof_round<=g.round for update of g`,
+    [bookingId, input.imageId],
   );
   requireCondition(
     g.status === 'open_for_selection' && g.round === input.round,
     422,
     'selection_locked',
   );
-  return tx.one(
+  const saved = await tx.one(
     'insert into photo_feedback(image_id,round,author_id,note,x,y) values($1,$2,$3,$4,$5,$6) returning *',
     [input.imageId, input.round, actorId, input.note, input.x, input.y],
   );
+  if (isRetouch(b) && g.round > 1) await includeRetouchTargets(tx, g.id, [input.imageId], actorId);
+  return saved;
 }
 
 export async function requireDeliveryRound(tx: Transaction, b: ProofingBooking) {

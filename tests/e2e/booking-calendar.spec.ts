@@ -360,6 +360,114 @@ test('cancelled and rejected bookings leave the list empty', async ({ page }) =>
   await expect(page.locator('.agenda-timeline')).toHaveCount(0);
 });
 
+test('personal and studio booking details share agreement layout', async ({ page }) => {
+  await prepare(page, undefined, 'en', 'manager');
+  const booking = {
+    ...confirmed[0],
+    id: 'parity',
+    studioId,
+    projectId: 'p',
+    totalPrice: 600000,
+    version: 1,
+    agreedBriefVersion: 1,
+  };
+  let provider = true;
+  await page.route('**/v1/bookings/parity/workspace**', (route) =>
+    route.fulfill({
+      json: {
+        data: {
+          booking,
+          project: { id: 'p', title: 'Portrait campaign', referencePaths: [] },
+          isClient: !provider,
+          isProvider: provider,
+          canManage: provider,
+          cancellation: null,
+          briefs: [
+            {
+              id: 'brief',
+              version: 1,
+              status: 'agreed',
+              clientApproved: true,
+              providerApproved: true,
+              content: {
+                title: 'Portrait',
+                concept: 'Natural light',
+                shotList: [],
+                lighting: [],
+                checklist: [],
+                milestones: [],
+                requirements: {
+                  genre: 'portrait',
+                  location: 'Hanoi',
+                  photoCount: 30,
+                  retouchedCount: 5,
+                  revisionLimit: 2,
+                  referencePaths: [],
+                },
+              },
+            },
+          ],
+          proofing: { mode: 'select', quota: 5, revisions: 2 },
+          gallery: null,
+          images: [],
+          selections: [],
+          deliveries: [],
+          resources: [],
+          photographers: [],
+        },
+      },
+    }),
+  );
+  for (const [label, path] of [
+    ['personal', '/bookings/parity'],
+    ['studio', `/studio/${studioId}/bookings/parity`],
+  ]) {
+    await page.goto(path);
+    const facts = page.locator('.project-agreement-info');
+    await expect(facts).toBeVisible();
+    await expect(facts).toHaveCSS('display', 'grid');
+    await expect(page.locator('.project-agreement-metrics')).toHaveCSS('display', 'grid');
+    await expect(page.locator('.booking-progress')).toBeVisible();
+    await expect(page.locator('.booking-progress time')).toContainText('7:00 PM');
+    await expect(page.getByRole('button', { name: 'Confirm shoot completed' })).toBeEnabled();
+    for (const width of [1280, 375]) {
+      await page.setViewportSize({ width, height: 900 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        width,
+      );
+      await page.screenshot({
+        path: `.artifacts/booking-parity-${label}-${width}.png`,
+        fullPage: true,
+      });
+    }
+  }
+  let requestBody: unknown;
+  await page.route('**/v1/bookings/parity/transitions', (route) => {
+    requestBody = route.request().postDataJSON();
+    return route.fulfill({ json: { data: { ...booking, status: 'in_progress', version: 2 } } });
+  });
+  const finish = page.getByRole('button', { name: 'Confirm shoot completed' });
+  // The fixture clock is 2030-12-06 17:30 UTC. Exercise early, ongoing and overdue shoots.
+  for (const slot of [
+    confirmed[0],
+    confirmed[1],
+    { scheduledStart: '2030-12-04T16:00:00Z', scheduledEnd: '2030-12-04T18:00:00Z' },
+  ]) {
+    booking.scheduledStart = slot.scheduledStart;
+    booking.scheduledEnd = slot.scheduledEnd;
+    requestBody = undefined;
+    await page.reload();
+    await finish.click();
+    await expect.poll(() => requestBody).toMatchObject({ version: 1, to: 'in_progress' });
+    expect(requestBody).not.toHaveProperty('scheduledStart');
+    expect(requestBody).not.toHaveProperty('scheduledEnd');
+  }
+  provider = false;
+  await page.goto('/bookings/parity');
+  await expect(page.locator('.booking-progress')).toBeVisible();
+  await expect(finish).toHaveCount(0);
+});
+
 async function captureDashboard(page: Page, state: 'populated' | 'empty') {
   const dashboard = page.locator('.studio-dashboard');
   for (const width of [1280, 1024, 375, 320]) {

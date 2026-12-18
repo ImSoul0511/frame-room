@@ -21,20 +21,19 @@
   overflow-wrap: anywhere;
 }
 .project-heading .eyebrow,
-.project-heading-title h1 {
+.project-heading-copy h1 {
   margin: 0;
 }
 .project-heading-title,
-.project-heading-meta,
 .project-heading-studios {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem 1rem;
 }
-.project-heading .project-heading-title h1 {
+.project-heading .project-heading-copy h1 {
   min-width: 0;
-  font-size: clamp(1.85rem, 4.2vw, 3.25rem);
+  font-size: clamp(1.65rem, 4.2cqi, 2.35rem);
   line-height: 1.08;
 }
 .project-heading-title .status {
@@ -42,10 +41,7 @@
   white-space: normal;
 }
 .project-heading-meta {
-  color: var(--fr-muted);
   font-size: 0.875rem;
-}
-.project-heading-meta strong {
   color: var(--fr-ink);
 }
 .project-heading-studios {
@@ -65,8 +61,26 @@
   gap: var(--project-gap);
   align-items: start;
 }
-.project-workspace > .project-group-link + .project-content {
-  margin-block-start: 1rem;
+.project-heading-actions,
+.project-room-list {
+  display: flex;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+.project-room-list {
+  margin-top: 1rem;
+  flex-direction: column;
+}
+.project-room-list .project-group-link {
+  height: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  justify-content: start;
+  text-align: left;
+}
+.project-workspace .project-content {
+  scroll-margin-top: 7rem;
 }
 .project-content-main {
   display: grid;
@@ -101,9 +115,6 @@
   gap: 0.375rem 1.25rem;
   flex-wrap: wrap;
   margin: 0 0 var(--project-gap);
-}
-.project-workspace > .project-group-link + .tabs {
-  margin-block-start: 0.625rem;
 }
 .project-overview-facts,
 .project-agreement-info,
@@ -255,8 +266,7 @@ a.project-identity:focus-visible strong {
   font-size: 0.8125rem;
 }
 @container (min-width: 46rem) {
-  .project-content-details:has(.project-content-main),
-  .project-content-settings {
+  .project-content-details:has(.project-content-main) {
     grid-template-columns: minmax(0, 2.25fr) minmax(15.5rem, 1fr);
   }
 }
@@ -296,4 +306,180 @@ a.project-identity:focus-visible strong {
   .project-workspace > .project-heading {
     overflow: visible;
   }
+}
+.project-workspace > .page-heading.project-heading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  padding: 18px 22px;
+  margin-bottom: 16px;
+  border-radius: 14px;
+}
+.project-heading .project-heading-actions {
+  justify-content: flex-end;
+  max-width: 20rem;
+  gap: 8px;
+}
+.project-heading-actions > button,
+.project-heading-actions > .button-link {
+  min-height: 40px;
+  padding-inline: 16px;
+}
+.project-heading .project-heading-actions > button:first-child {
+  background: var(--fr-ink);
+  color: var(--fr-paper);
+}
+@container (max-width:660px) {
+  .project-workspace > .page-heading.project-heading {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+    padding: 16px;
+  }
+  .project-heading .project-heading-actions {
+    max-width: none;
+    justify-content: start;
+  }
+  .project-heading-actions:empty {
+    display: none;
+  }
+  .project-heading-actions > :only-child {
+    width: 100%;
+  }
+}
+
+.project-members {
+  container-type: inline-size;
+}
+.project-members .project-member-list {
+  display: grid;
+  gap: 1.5rem;
+  margin-top: 1.25rem;
+}
+.project-team {
+  min-width: 0;
+}
+.project-team h3 {
+  font-size: 1.05rem;
+  font-family: inherit;
+  font-weight: 600;
+  margin: 0 0 0.5rem;
+  padding-bottom: 0.65rem;
+  border-bottom: 1px solid var(--fr-line);
+}
+.project-team h3 small {
+  font-weight: 400;
+  color: var(--fr-muted);
+}
+.project-team ul {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.project-team .project-member-identity {
+  display: grid;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.project-team .project-member-actions {
+  flex-wrap: wrap;
+}
+.project-workspace .project-team:first-child .project-member-actions {
+  flex-basis: 100%;
+  justify-content: flex-start;
+  gap: 0.65rem;
+}
+@container (min-width:42rem) {
+  .project-members .project-member-list {
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  }
+  .project-members form {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+    gap: 0.75rem;
+  }
+  .project-members form > :nth-child(n + 3) {
+    grid-column: 1/-1;
+  }
+  .project-content-settings > .panel:not(.project-members) {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    column-gap: 1rem;
+    align-items: center;
+  }
+  .project-content-settings > .panel:not(.project-members) h2 {
+    font-size: 1.3rem;
+  }
+  .project-content-settings > .panel:not(.project-members) button {
+    grid-column: 2;
+    grid-row: 1/3;
+  }
+}
+
+.project-workspace .project-members form > button {
+  align-self: end;
+}
+.project-workspace .project-member-actions:has(> .button-link) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr));
+  grid-auto-rows: 1fr;
+  max-width: 20rem;
+}
+.project-workspace .project-member-actions:has(> .button-link) > :is(.button-link, button) {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  min-height: 2.25rem;
+  padding: 0.375rem 0.5rem;
+  border-radius: 0.75rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.3;
+  text-align: center;
+}
+@container (max-width:23rem) {
+  .project-workspace .project-team .project-member-actions {
+    flex-basis: 100%;
+    justify-content: flex-start;
+  }
+}
+
+.project-member-actions:empty {
+  display: none;
+}
+
+.project-content-sidebar {
+  display: grid;
+  gap: var(--project-gap);
+  min-width: 0;
+  align-content: start;
+}
+.project-content-sidebar > :is(.project-members, .booking-progress) {
+  margin: 0;
+  padding: var(--project-panel-padding);
+  border: 1px solid var(--fr-line);
+  border-radius: var(--fr-radius-card);
+  background: var(--fr-surface);
+  min-width: 0;
+}
+.project-content-sidebar .booking-progress ol[data-count] {
+  grid-template-columns: 1fr;
+  gap: 0;
+}
+.project-content-sidebar .booking-progress li {
+  flex-direction: row;
+  text-align: left;
+  padding: 3px 0;
+  gap: 0.75rem;
+}
+.project-content-sidebar .booking-progress li > span:first-child {
+  width: 22px;
+  height: 22px;
+  flex: none;
+}
+.project-content-sidebar .booking-progress li:not(:last-child):after {
+  top: 25px;
+  left: 10px;
+  width: 2px;
+  height: 6px;
 }
