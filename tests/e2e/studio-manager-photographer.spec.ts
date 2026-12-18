@@ -303,7 +303,7 @@ test('a sole studio manager creates a photographer profile without losing manage
   }
   await page.goto(`/studio/${studioId}`);
   await page.getByRole('button', { name: 'Team', exact: true }).click();
-  await expect(page.getByText(/Appoint another manager/)).toBeVisible();
+  await expect(page.getByText(/Appoint another manager/)).toBeHidden();
   await page.getByRole('button', { name: 'Create photographer profile', exact: true }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('button', { name: /City/ }).click();
@@ -316,8 +316,8 @@ test('a sole studio manager creates a photographer profile without losing manage
   await expect.poll(() => photographer).toMatchObject({ contactEmail: null });
   await expect(page.locator('.studio-team-role')).toContainText('Studio manager');
   await expect(page.locator('.studio-team-role')).toContainText('Photographer');
-  await expect(page.locator('.studio-overflow')).toHaveCount(0);
-  await expect(page.getByRole('heading', { name: 'Manage members' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Remove member' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { level: 1, name: 'Members' })).toBeVisible();
   await page.getByRole('button', { name: 'Invite member', exact: true }).click();
   await page.getByRole('combobox', { name: 'Role', exact: true }).click();
   await page.getByRole('option', { name: 'Manager', exact: true }).click();
@@ -330,7 +330,10 @@ test('a sole studio manager creates a photographer profile without losing manage
   await expect(lookup).toHaveValue('Linh · @linh');
   await dialog.getByRole('button', { name: 'Invite member', exact: true }).click();
   await expect.poll(() => sentInvitation).toEqual({ userId: inviteeId, role: 'manager' });
-  await expect(page.locator('.studio-team-role').last()).toContainText('Manager · Pending');
+  await page.getByRole('button', { name: 'Sent invitations (1)' }).click();
+  const sent = page.getByRole('list', { name: 'Sent invitations' });
+  await expect(sent.locator('.studio-team-role-chip')).toHaveText('Manager');
+  await expect(sent.locator('.studio-team-role .status')).toHaveText('Pending');
   expect(photographer).not.toBeNull();
   expect(memberMutations).toEqual([]);
 

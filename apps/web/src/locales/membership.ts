@@ -1,4 +1,9 @@
 export const membershipEnglish = {
+  members: 'Members',
+  memberColumn: 'Member',
+  roleColumn: 'Studio roles',
+  recipientColumn: 'Recipient',
+  invitationColumn: 'Role and status',
   title: 'Membership',
   leaveNote:
     'Leaving removes your access to the studio workspace and team chat. Existing bookings, projects and their history are retained. Separate invitations to individual projects still apply.',
@@ -23,6 +28,11 @@ export const membershipEnglish = {
   sentNotice: 'Invitation sent.',
 };
 export const membershipVietnamese = {
+  members: 'Thành viên',
+  memberColumn: 'Thành viên',
+  roleColumn: 'Vai trò trong studio',
+  recipientColumn: 'Người nhận',
+  invitationColumn: 'Vai trò và trạng thái',
   title: 'Tư cách thành viên',
   leaveNote:
     'Khi rời studio, bạn sẽ mất quyền truy cập không gian làm việc và nhóm trò chuyện của studio. Lịch chụp, dự án và lịch sử vẫn được giữ lại. Quyền truy cập được cấp riêng cho từng dự án vẫn có hiệu lực.',

@@ -1,14 +1,15 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { api, patch, dateTime, RequestError } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { useApi, useTask } from '../../lib/hooks';
 import { useStrings } from '../../lib/i18n';
 import type { Studio, Member } from '../../lib/types';
-import { Action, Feedback, QueryState, Modal, Select, Field } from '../../components/ui';
+import { Action, Feedback, QueryState, Modal, Select, Field, Status } from '../../components/ui';
 import { UserAvatar } from '../../components/UserAvatar';
 import { PhotographerForm } from '../catalog/ProviderForms';
+import { SHOOT_TIME_ZONE } from '../booking/booking-schedule';
 import { StudioInvite } from './StudioInvite';
 import './studio-membership.css';
 
@@ -42,7 +43,13 @@ function Overflow({ name, children }: { name: string; children: ReactNode }) {
       }}
     >
       <summary aria-label={t.membership.actions.replace('{name}', name)}>•••</summary>
-      <div onClick={collapse}>{children}</div>
+      <div
+        onClick={(e) => {
+          if ((e.target as HTMLElement).closest('button:enabled')) collapse();
+        }}
+      >
+        {children}
+      </div>
     </details>
   );
 }
@@ -57,6 +64,15 @@ export function StudioTeam({ studio }: { studio: Studio }) {
   const invitations = useApi<Invitation[]>(base + '/invitations', true, 30000);
   const [modal, setModal] = useState<'profile' | 'invite'>();
   const [change, setChange] = useState<Change>();
+  const [params, setParams] = useSearchParams();
+  const sentView = params.get('teamView') === 'invitations';
+  function selectView(sent: boolean) {
+    if (sent === sentView) return;
+    const next = new URLSearchParams(params);
+    if (sent) next.set('teamView', 'invitations');
+    else next.delete('teamView');
+    setParams(next);
+  }
   const [search, setSearch] = useState('');
   const [role, setRole] = useState('');
   const [notice, setNotice] = useState<'invited' | 'saved'>();
@@ -86,8 +102,8 @@ export function StudioTeam({ studio }: { studio: Studio }) {
     role === 'manager' ? t.studio.manager : t.studio.member;
   return (
     <section className="studio-team">
-      <div className="row between wrap">
-        <h2>{t.studio.manageMembers}</h2>
+      <header className="studio-team-header row between wrap">
+        <h1>{p.members}</h1>
         <Action
           onClick={() => {
             setNotice(undefined);
@@ -96,111 +112,155 @@ export function StudioTeam({ studio }: { studio: Studio }) {
         >
           {t.studio.invite}
         </Action>
-      </div>
+      </header>
+      <nav className="studio-team-tabs" aria-label={p.members}>
+        <button type="button" aria-pressed={!sentView} onClick={() => selectView(false)}>
+          {p.members}
+          {team.isSuccess && ` (${team.data.length})`}
+        </button>
+        <button type="button" aria-pressed={sentView} onClick={() => selectView(true)}>
+          {p.sent}
+          {invitations.isSuccess && ` (${invitations.data.length})`}
+        </button>
+      </nav>
       <Feedback
         success={notice === 'invited' ? p.sentNotice : notice === 'saved' ? t.saved : null}
       />
-      {me?.role === 'manager' && !me.photographerId && !team.error && (
-        <div className="studio-role-summary">
-          <h3>{t.workspaceUi.managerRoleTitle}</h3>
-          <p className="muted">{t.workspaceUi.managerPhotographerMissing}</p>
-          <Action secondary onClick={() => setModal('profile')}>
-            {t.workspaceUi.createPhotographerProfile}
-          </Action>
-        </div>
-      )}
-      <div className="studio-team-filters">
-        <Field label={p.search} value={search} onChange={setSearch} />
-        <Select label={p.filter} value={role} onChange={setRole}>
-          <option value="">{t.all}</option>
-          <option value="manager">{t.studio.manager}</option>
-          <option value="photographer">{t.studio.member}</option>
-        </Select>
-      </div>
-      <QueryState query={team} empty={!members?.length} emptyMessage={p.noMembers} />
-      {!team.error &&
-        members?.map((m) => {
-          const manager = m.role === 'manager';
-          const self = m.userId === user;
-          const canDemote = Boolean(m.photographerId) && managers !== 1;
-          const pick = (action: 'promote' | 'demote' | 'remove') => {
-            setNotice(undefined);
-            setChange({ person: m, action });
-          };
-          return (
-            <article className="studio-team-row" key={m.userId}>
-              <UserAvatar name={m.displayName} avatarPath={m.avatarPath} />
-              <div className="studio-team-identity">
-                <strong>{m.displayName}</strong>
-                {self && <span className="status">{t.messaging.you}</span>}
-                <small>@{m.userName}</small>
+      {sentView ? (
+        <div className="panel studio-team-panel">
+          <QueryState
+            query={invitations}
+            empty={!invitations.data?.length}
+            emptyMessage={p.empty}
+          />
+          {invitations.isSuccess && invitations.data.length > 0 && (
+            <>
+              <div className="studio-team-columns" aria-hidden="true">
+                <span>{p.recipientColumn}</span>
+                <span>{p.invitationColumn}</span>
               </div>
-              <span className="studio-team-role">
-                {manager && m.photographerId
-                  ? t.workspaceUi.managerAndPhotographer
-                  : roleLabel(m.role)}
-              </span>
-              {(!self || canDemote) && (
-                <Overflow name={m.displayName}>
-                  <button
-                    type="button"
-                    disabled={manager && !canDemote}
-                    title={
-                      manager && !m.photographerId
-                        ? t.errors.photographer_profile_required
-                        : undefined
-                    }
-                    onClick={() => pick(manager ? 'demote' : 'promote')}
-                  >
-                    {manager ? t.studio.demote : t.studio.promote}
-                  </button>
-                  {!self && (
-                    <button
-                      type="button"
-                      disabled={manager && managers === 1}
-                      onClick={() => pick('remove')}
-                    >
-                      {t.studio.remove}
-                    </button>
-                  )}
-                </Overflow>
-              )}
-            </article>
-          );
-        })}
-      {me?.role === 'manager' && managers === 1 && !team.error && (
-        <p className="muted">{t.errors.last_manager_protected}</p>
-      )}
-      <h2>{p.sent}</h2>
-      <QueryState query={invitations} empty={!invitations.data?.length} emptyMessage={p.empty} />
-      {!invitations.error &&
-        invitations.data?.map((i) => (
-          <article className="studio-team-row" key={i.id}>
-            <UserAvatar name={i.displayName} avatarPath={i.avatarPath} />
-            <div className="studio-team-identity">
-              <strong>{i.displayName}</strong>
-              <small>
-                @{i.userName} · {dateTime(i.createdAt)}
-              </small>
+              <ul className="studio-team-list" role="list" aria-label={p.sent}>
+                {invitations.data.map((i) => (
+                  <li className="studio-team-row" key={i.id}>
+                    <UserAvatar name={i.displayName} avatarPath={i.avatarPath} />
+                    <div className="studio-team-identity">
+                      <strong>{i.displayName}</strong>
+                      <small>@{i.userName}</small>
+                      <time dateTime={i.createdAt}>
+                        {dateTime(i.createdAt, undefined, SHOOT_TIME_ZONE)}
+                      </time>
+                    </div>
+                    <div className="studio-team-role">
+                      <span className="studio-team-role-chip">{roleLabel(i.role)}</span>
+                      <Status status={i.status} label={p[i.status]} />
+                    </div>
+                    {i.status === 'pending' && (
+                      <Overflow name={i.displayName}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setNotice(undefined);
+                            setChange({ person: i, action: 'revoke' });
+                          }}
+                        >
+                          {p.revoke}
+                        </button>
+                      </Overflow>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </div>
+      ) : (
+        <>
+          {me?.role === 'manager' && !me.photographerId && !team.error && (
+            <div className="studio-role-summary">
+              <h2>{t.workspaceUi.managerRoleTitle}</h2>
+              <p className="muted">{t.workspaceUi.managerPhotographerMissing}</p>
+              <Action secondary onClick={() => setModal('profile')}>
+                {t.workspaceUi.createPhotographerProfile}
+              </Action>
             </div>
-            <span className="studio-team-role">
-              {roleLabel(i.role)} · {p[i.status]}
-            </span>
-            {i.status === 'pending' && (
-              <Overflow name={i.displayName}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setNotice(undefined);
-                    setChange({ person: i, action: 'revoke' });
-                  }}
-                >
-                  {p.revoke}
-                </button>
-              </Overflow>
+          )}
+          <div className="panel studio-team-panel">
+            <div className="studio-team-filters">
+              <Field label={p.search} value={search} onChange={setSearch} />
+              <Select label={p.filter} value={role} onChange={setRole}>
+                <option value="">{t.all}</option>
+                <option value="manager">{t.studio.manager}</option>
+                <option value="photographer">{t.studio.member}</option>
+              </Select>
+            </div>
+            <QueryState query={team} empty={!members?.length} emptyMessage={p.noMembers} />
+            {team.isSuccess && !!members?.length && (
+              <>
+                <div className="studio-team-columns" aria-hidden="true">
+                  <span>{p.memberColumn}</span>
+                  <span>{p.roleColumn}</span>
+                </div>
+                <ul className="studio-team-list" role="list" aria-label={p.members}>
+                  {members.map((m) => {
+                    const manager = m.role === 'manager';
+                    const self = m.userId === user;
+                    const lastManager = manager && managers === 1;
+                    const canDemote = Boolean(m.photographerId) && !lastManager;
+                    const restriction = lastManager
+                      ? t.errors.last_manager_protected
+                      : manager && !m.photographerId
+                        ? t.errors.photographer_profile_required
+                        : undefined;
+                    const pick = (action: 'promote' | 'demote' | 'remove') => {
+                      setNotice(undefined);
+                      setChange({ person: m, action });
+                    };
+                    return (
+                      <li className="studio-team-row" key={m.userId}>
+                        <UserAvatar name={m.displayName} avatarPath={m.avatarPath} />
+                        <div className="studio-team-identity">
+                          <strong>{m.displayName}</strong>
+                          {self && <span className="studio-team-you">{t.messaging.you}</span>}
+                          <small>@{m.userName}</small>
+                        </div>
+                        <div className="studio-team-role">
+                          <span className="studio-team-role-chip">
+                            {manager ? t.workspaceUi.studioManager : t.studio.member}
+                          </span>
+                          {manager && m.photographerId && (
+                            <span className="studio-team-role-chip">{t.studio.member}</span>
+                          )}
+                        </div>
+                        {(!self || manager) && (
+                          <Overflow name={m.displayName}>
+                            <button
+                              type="button"
+                              disabled={manager && !canDemote}
+                              onClick={() => pick(manager ? 'demote' : 'promote')}
+                            >
+                              {manager ? t.studio.demote : t.studio.promote}
+                            </button>
+                            {!self && (
+                              <button
+                                type="button"
+                                disabled={lastManager}
+                                onClick={() => pick('remove')}
+                              >
+                                {t.studio.remove}
+                              </button>
+                            )}
+                            {restriction && <p className="studio-overflow-hint">{restriction}</p>}
+                          </Overflow>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </>
             )}
-          </article>
-        ))}
+          </div>
+        </>
+      )}
       {change && (
         <ConfirmChange
           change={change}
