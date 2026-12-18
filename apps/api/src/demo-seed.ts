@@ -4,6 +4,8 @@ import { v7 as uuidv7 } from 'uuid';
 import { loadEnv } from './config/env.js';
 import { PgDatabase } from './repositories/database.js';
 import { MediaService, thumbnailPath } from './services/media.js';
+import { demoPhotographers } from './demo-photographers.js';
+import { refreshDemoIdentity } from './repositories/demo-identity.js';
 
 const env = loadEnv();
 if (
@@ -22,17 +24,7 @@ const media = new MediaService(env);
 const password = 'FrameRoom-Demo-2026!';
 const people = [
   { email: 'client@frameroom.test', name: 'Demo Client', username: 'demo_client' },
-  {
-    email: 'photographer@frameroom.test',
-    name: 'Linh Nguyen',
-    username: 'demo_linh',
-    genre: 'portrait',
-  },
-  { email: 'manager@frameroom.test', name: 'Minh Tran', username: 'demo_minh', genre: 'fashion' },
-  { email: 'food@frameroom.test', name: 'Mai Pham', username: 'demo_mai', genre: 'food' },
-  { email: 'wedding@frameroom.test', name: 'An Le', username: 'demo_an', genre: 'wedding' },
-  { email: 'product@frameroom.test', name: 'Bao Vu', username: 'demo_bao', genre: 'product' },
-  { email: 'family@frameroom.test', name: 'Ha Do', username: 'demo_ha', genre: 'family' },
+  ...demoPhotographers,
   { email: 'admin@frameroom.test', name: 'Demo Moderator', username: 'demo_admin' },
 ];
 const images = [
@@ -98,19 +90,21 @@ try {
         'insert into profiles(id,user_name,display_name) values($1,$2,$3) on conflict(id) do nothing',
         [id, person.username, person.name],
       );
-      if ('genre' in person)
+      if ('genre' in person) {
         await tx.execute(
           'insert into photographers(user_id,display_name,bio,city,district,genres,styles) values($1,$2,$3,$4,$5,$6,$7) on conflict(user_id) do nothing',
           [
             id,
             person.name,
-            'Synthetic educational account. Portfolio photographs are licensed demo references, not work by this fictional provider.',
+            person.bio,
             'Ho Chi Minh City',
             'Thu Duc',
             [person.genre],
             ['natural', 'editorial'],
           ],
         );
+        await refreshDemoIdentity(tx, person, true);
+      }
     });
   }
   const managerId = accounts.get('manager@frameroom.test')!;
@@ -144,7 +138,7 @@ try {
     );
     return studio;
   });
-  for (const person of people.filter((p) => 'genre' in p)) {
+  for (const person of demoPhotographers) {
     const uid = accounts.get(person.email)!;
     const portfolio = await db.run(uid, async (tx) => {
       const photographer = await tx.one<{ id: string }>(
@@ -155,7 +149,7 @@ try {
         "insert into services(owner_type,photographer_id,name,genre,duration_minutes,price,photo_count,retouched_count) select 'photographer',$1,$2,$3,120,$4,20,5 where not exists(select 1 from services where photographer_id=$1)",
         [
           photographer.id,
-          `${person.name} / ${person.genre}`,
+          `${person.legacyName} / ${person.genre}`,
           person.genre,
           person.genre === 'wedding' ? 5000000 : 1500000,
         ],
@@ -168,7 +162,7 @@ try {
         existing ??
         tx.one<{ id: string }>(
           "insert into portfolios(owner_type,photographer_id,title,description,genre,status) values('photographer',$1,$2,'Licensed educational reference images; this provider is fictional.',$3,'draft') returning id",
-          [photographer.id, `${person.name} — Selected references`, person.genre],
+          [photographer.id, `${person.legacyName} — Selected references`, person.genre],
         )
       );
     });
