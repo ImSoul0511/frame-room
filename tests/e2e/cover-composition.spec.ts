@@ -92,6 +92,23 @@ for (const studio of [true, false]) {
             ]
           : [];
       if (pathname === '/v1/photographers/me') data = { id: providerId, coverPath };
+      if (pathname === '/v1/explore')
+        data = [
+          {
+            id: providerId,
+            type,
+            displayName: 'Daylight',
+            userName: 'daylight',
+            coverPath,
+            genres: ['portrait'],
+            styles: [],
+            bio: '',
+            city: 'Hue',
+            ratingAvg: null,
+            reviewCount: 0,
+            priceFrom: null,
+          },
+        ];
       if (pathname === profileApi || pathname === '/v1/' + segment + '/by-username')
         data = {
           provider: {
@@ -252,6 +269,26 @@ for (const studio of [true, false]) {
       await page.goto(publicProfile);
       await expectCover(1280, coverPath);
       await expectCover(375, coverPath);
+      await page.goto('/explore');
+      const exploreFrame = page.locator('.directory-featured[data-custom-cover="true"]');
+      const exploreImage = exploreFrame.locator('img');
+      await expect(exploreImage).toHaveCSS('object-fit', 'contain');
+      await expect(exploreImage).toHaveAttribute(
+        'src',
+        new RegExp(coverPath.replaceAll('.', '\\.') + '$'),
+      );
+      await expect
+        .poll(() =>
+          exploreImage.evaluate((img: HTMLImageElement) => img.naturalWidth / img.naturalHeight),
+        )
+        .toBeCloseTo(3, 2);
+      for (const width of [375, 1280]) {
+        await page.setViewportSize({ width, height: 900 });
+        const frame = (await exploreFrame.boundingBox())!;
+        const image = (await exploreImage.boundingBox())!;
+        expect(frame.width / frame.height).toBeCloseTo(3, 2);
+        expect(image).toEqual(frame);
+      }
       await page.goto(editing);
     }
     expect(uploads).toBe(2);

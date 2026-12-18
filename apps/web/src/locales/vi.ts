@@ -115,6 +115,7 @@ export const vietnamese = {
     profileLinksDescription: 'Quản lý thông tin hồ sơ, bộ ảnh và lịch chụp của bạn.',
   },
   discovery: {
+    moreCategories: 'Xem thêm thể loại và phong cách',
     title: 'Tìm người kể câu chuyện của bạn',
     description: 'Cùng một cảm hứng. Thêm một góc nhìn. Gặp người đồng hành cho bộ ảnh sắp tới.',
     searchResults: 'Kết quả tìm kiếm',

@@ -91,6 +91,7 @@
   padding: 0;
 }
 .discovery-dashboard .discovery-sidebar {
+  --filter-control-height: 2.75rem;
   position: sticky;
   top: var(--sidebar-top, 24px);
   width: auto;
@@ -114,15 +115,18 @@
   letter-spacing: -0.025em;
 }
 .discovery-dashboard .discovery-sidebar-search {
-  border-color: var(--fr-line);
-  border-radius: 14px;
-  background: var(--fr-paper);
+  height: var(--filter-control-height);
+  border-color: var(--fr-control-border);
+  border-radius: var(--fr-radius-control);
+  background: var(--fr-control-surface);
 }
 .discovery-dashboard .discovery-sidebar-search input {
+  height: 100%;
   font-size: 0.875rem;
   color: var(--fr-ink);
 }
 .discovery-dashboard .discovery-sidebar-search button {
+  height: 100%;
   color: var(--fr-accent);
 }
 .discovery-dashboard .discovery-tabs {
@@ -169,6 +173,12 @@
   background: var(--fr-paper);
   color: var(--fr-ink);
 }
+.discovery-dashboard .discovery-sidebar :is(.fr-selector-control, .native-field > input) {
+  height: var(--filter-control-height);
+  min-height: var(--filter-control-height);
+  border-radius: var(--fr-radius-control);
+  background: var(--fr-control-surface);
+}
 .discovery-dashboard .astryx-button {
   min-height: 44px;
   border-radius: 12px;
@@ -183,44 +193,170 @@
 .discovery-dashboard .discovery-results {
   padding: 0;
 }
-.discovery-dashboard .directory-card-studio h2 {
-  font-size: 1.1rem;
+.discovery-dashboard .directory-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
+  align-items: stretch;
+  gap: 1rem;
 }
-.discovery-dashboard .directory-card-studio {
-  display: block;
+.discovery-dashboard .directory-card,
+.discovery-dashboard .directory-card-copy {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.discovery-dashboard .directory-card-copy {
+  flex: 1;
+  gap: 0.625rem;
+  padding: 0.875rem;
 }
 .discovery-dashboard .directory-featured {
+  position: relative;
   width: 100%;
-  aspect-ratio: 4 / 3;
-  max-height: min(280px, 42svh);
+  flex: none;
   overflow: hidden;
 }
-.discovery-dashboard .directory-featured .media-card,
-.discovery-dashboard .directory-featured .media-card-image,
-.discovery-dashboard .directory-featured .fitted-image,
-.discovery-dashboard .directory-featured .fitted-image img {
-  height: 100%;
+.discovery-dashboard .directory-featured > * {
+  position: absolute;
+  inset: 0;
 }
-.discovery-dashboard .directory-featured .media-card-image {
+.discovery-dashboard .directory-featured :is(.media-card-image, .fitted-image, img) {
   width: 100%;
+  height: 100%;
+  min-height: 0;
+  max-height: none;
   margin: 0;
   border-radius: 0;
-}
-.discovery-dashboard .directory-featured .fitted-image {
-  width: 100%;
+  aspect-ratio: auto;
 }
 .discovery-dashboard .directory-featured .fitted-image img {
-  max-height: none;
-  aspect-ratio: auto;
   object-fit: cover;
-  object-position: center;
+}
+.discovery-dashboard .directory-featured[data-custom-cover='true'] .fitted-image img {
+  /* The saved composition sits over the backdrop at its original proportions. */
+  position: relative;
+  object-fit: contain;
+}
+.discovery-dashboard .directory-featured[data-legacy-cover] .media-card-image::before {
+  /* Older files can have a different ratio. Fill only the space outside the image. */
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--directory-cover-image) center / cover;
+  filter: blur(14px);
+  transform: scale(1.2);
 }
 .discovery-dashboard .directory-featured :is(.directory-no-photo, .image-unavailable) {
   display: grid;
   place-content: center;
   height: 100%;
   min-height: 0;
-  padding: 20px;
+  padding: 0.5rem 0.75rem;
+}
+.discovery-dashboard .directory-featured .image-unavailable {
+  position: absolute;
+  inset: 0;
+}
+.discovery-dashboard .directory-featured :is(.media-card-image, .directory-no-photo):focus-visible {
+  outline-offset: -3px;
+}
+.discovery-dashboard .directory-identity {
+  margin: 0;
+  gap: 0.625rem;
+}
+.discovery-dashboard .directory-monogram {
+  flex: none;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  width: 2.5rem;
+  height: 2.5rem;
+  overflow: hidden;
+  font-size: 1rem;
+}
+.discovery-dashboard .directory-identity-text {
+  min-width: 0;
+}
+.discovery-dashboard .directory-card h2 {
+  font-family: var(--font-family-heading);
+  font-size: 1.05rem;
+  line-height: 1.3;
+}
+.discovery-dashboard .directory-card h2 a,
+.discovery-dashboard .directory-username,
+.discovery-dashboard .directory-location > span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.discovery-dashboard .directory-username {
+  font-size: 0.75rem;
+}
+.discovery-dashboard .directory-location {
+  gap: 0.375rem;
+}
+.discovery-dashboard .directory-bio {
+  margin: 0;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.discovery-dashboard .directory-card .provider-tags {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 0.375rem;
+  min-height: 0;
+  margin: 0;
+}
+.discovery-dashboard .directory-card .card-tag,
+.directory-extra-tags .card-tag {
+  min-width: 0;
+  border-radius: 0.375rem;
+  padding: 0.25rem 0.375rem;
+  font-size: 0.6875rem;
+  line-height: 1.25;
+}
+.discovery-dashboard .directory-card .card-tag > span,
+.directory-extra-tags .card-tag > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.directory-extra-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  max-width: min(18rem, calc(100vw - 3rem));
+  padding: 0.5rem;
+}
+.discovery-dashboard .directory-card-footer-inline {
+  display: grid;
+  gap: 0.5rem;
+  margin: auto 0 0;
+  padding-top: 0.625rem;
+}
+.directory-card-footer-inline .directory-card-facts {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.375rem;
+  align-items: baseline;
+  overflow-wrap: anywhere;
+}
+.directory-card-rating {
+  white-space: nowrap;
+}
+.directory-profile-action {
+  display: grid;
+  place-items: center;
+  min-height: 2.5rem;
+  padding: 0.375rem 0.75rem;
+  border: 1px solid var(--fr-line);
+  border-radius: var(--fr-radius-control);
+  background: var(--fr-soft);
+  color: var(--fr-ink);
+  text-align: center;
+  font-weight: 500;
+}
+.directory-profile-action:hover {
+  background: var(--fr-hover);
 }
 .discovery-results-heading {
   display: flex;

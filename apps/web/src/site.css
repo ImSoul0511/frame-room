@@ -550,9 +550,6 @@
   }
 }
 @media (max-width: 960px) {
-  .discovery-dashboard .discovery-results .directory-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
   .main-content .auth-layout {
     grid-template-columns: minmax(0, 1fr);
     max-width: 32rem;
@@ -800,26 +797,6 @@
     .floating-chat {
     position: static;
     margin: 16px 0 16px auto;
-  }
-  .discovery-dashboard .directory-card .directory-no-photo {
-    min-height: 72px;
-    aspect-ratio: auto;
-    height: auto;
-    padding: 12px;
-  }
-  .discovery-dashboard .directory-featured:has(.directory-no-photo) {
-    aspect-ratio: auto;
-    min-height: 72px;
-    height: auto;
-  }
-}
-@media (min-width: 761px) and (max-width: 980px) {
-  .navigation-bar .primary-navigation.photographer-primary-navigation {
-    flex-wrap: wrap;
-    justify-content: space-between;
-    gap: 8px 12px;
-    font-size: 0.925rem;
-    overflow: visible;
   }
 }
 @media (max-width: 440px) {

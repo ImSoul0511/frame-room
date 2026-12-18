@@ -1130,19 +1130,11 @@
   font-weight: 500;
   color: var(--fr-ink);
 }
-.directory-card-footer-inline {
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
-  margin-bottom: 0;
+.directory-card-footer:not(.directory-card-footer-inline) .directory-card-facts {
+  display: contents;
 }
-.directory-card-footer-inline > * {
-  max-width: 100%;
+.directory-card:not(:has(.directory-card-footer-inline)) .directory-username {
   overflow-wrap: anywhere;
-}
-.directory-card-footer-inline > a {
-  margin-inline-start: auto;
-  font-size: inherit;
 }
 .directory-studios .directory-grid {
   grid-template-columns: minmax(0, 1fr);
@@ -1679,7 +1671,4 @@
 }
 .directory-featured[data-custom-cover='true'] .media-card-image .fitted-image img {
   object-fit: contain;
-}
-.discovery-dashboard .directory-featured[data-custom-cover='true'] {
-  max-height: none;
 }

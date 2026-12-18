@@ -113,6 +113,7 @@ export const english = {
     profileLinksDescription: 'Manage your profile, portfolio and bookings.',
   },
   discovery: {
+    moreCategories: 'More genres and styles',
     title: 'Find your creative connection',
     description: 'A shared vision. A new story. Meet the person behind your next photograph.',
     searchResults: 'Search results',
