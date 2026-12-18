@@ -38,6 +38,8 @@ test('permission history uses private photos, distinguishes mixed decisions and 
       data = [
         {
           id,
+          projectId: 'project',
+          projectTitle: 'May garden',
           scheduledStart: '2026-05-29T12:00:00Z',
           clientName: 'Mai',
           clientUserName: 'mai01',
@@ -65,14 +67,17 @@ test('permission history uses private photos, distinguishes mixed decisions and 
     return route.fulfill({ json: { data } });
   });
   await page.goto('/portfolio');
-  await page.getByRole('button', { name: 'Portfolio permissions' }).click();
+  await page.getByRole('button', { name: 'Photo Usage Permissions' }).click();
   const dialog = page.getByRole('dialog');
-  await expect(dialog.getByText('Pending · 1')).toBeVisible();
-  await expect(dialog.getByText('Approved · 1')).toBeVisible();
-  const search = dialog.getByLabel('Search by client or shoot');
-  await search.fill('Other');
-  await expect(dialog.getByText(/No matching shoots/)).toBeVisible();
-  await search.fill('@mai');
+  await expect(dialog.getByText('Awaiting client response · 1')).toBeVisible();
+  await expect(dialog.getByText('Permission granted · 1')).toBeVisible();
+  await dialog.getByLabel('Project', { exact: true }).click();
+  await page.getByPlaceholder('Search projects').fill('May');
+  await page.getByRole('option', { name: /May garden/ }).click();
+  await dialog.getByLabel('Photo Usage Status', { exact: true }).click();
+  await page.getByRole('option', { name: 'Added to draft album' }).click();
+  await expect(dialog.getByText(/This did not publish/)).toBeVisible();
+  await page.screenshot({ path: '.artifacts/b2-permissions.png' });
   await dialog.getByRole('button', { name: 'View photos' }).click();
   await expect(dialog.getByRole('img')).toHaveCount(4);
   await expect(dialog.getByRole('checkbox')).toHaveCount(0);

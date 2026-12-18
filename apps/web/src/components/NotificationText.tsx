@@ -6,7 +6,9 @@ import type { Notice } from '../lib/notifications';
 export function useNotificationTitle() {
   const { workspaceUi } = useStrings();
   return (notice: Notice) =>
-    workspaceUi[notice.event as keyof typeof workspaceUi] ?? workspaceUi.notifications;
+    notice.event === 'newBooking'
+      ? workspaceUi.newBookingReview
+      : (workspaceUi[notice.event as keyof typeof workspaceUi] ?? workspaceUi.notifications);
 }
 
 export function NotificationText({

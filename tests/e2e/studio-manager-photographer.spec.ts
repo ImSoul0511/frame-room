@@ -254,29 +254,29 @@ test('a sole studio manager creates a photographer profile without losing manage
       heading: ['Test Studio'],
     });
   await expect(page.locator('.studio-profile-header')).toHaveCount(0);
-  await expect(page.getByRole('link', { name: /Preview public profile/ })).toHaveAttribute(
+  await expect(page.getByRole('link', { name: 'Public profile', exact: true })).toHaveAttribute(
     'target',
     '_blank',
   );
   await expect(page.getByRole('button', { name: 'Leave studio' })).toHaveCount(0);
   await page.locator('.studio-rail').getByRole('button', { name: 'Settings' }).click();
   await expect(page.locator('.studio-profile-header .profile-cover')).toBeVisible();
-  await expect(page.locator('.studio-profile-bio')).toHaveText(
+  await expect(page.getByLabel('About', { exact: true })).toHaveValue(
     'Portraits and editorial photography',
   );
   await expect(page.getByRole('link', { name: /Preview public profile/ })).toBeVisible();
-  await page.getByRole('button', { name: 'Change studio username' }).click();
-  const rename = page.getByRole('dialog');
-  await rename.getByRole('textbox').fill('bad handle');
+  const rename = page.locator('.settings-page form');
+  const username = rename.getByRole('textbox', { name: /Studio username/ });
+  await username.fill('bad handle');
   await expect(rename.getByRole('button', { name: 'Save changes' })).toBeDisabled();
-  await rename.getByRole('textbox').fill('Already_Taken');
+  await username.fill('Already_Taken');
   await expect(rename.getByText('That username is already taken.')).toBeVisible();
   await expect(rename.getByRole('button', { name: 'Save changes' })).toBeDisabled();
-  await rename.getByRole('textbox').fill('Daylight_Studio');
+  await username.fill('Daylight_Studio');
   await expect(rename.getByText('This studio username is available.')).toBeVisible();
   await rename.getByRole('button', { name: 'Save changes' }).click();
-  await expect(rename).toBeHidden();
-  await expect(page.locator('.studio-profile-header')).toContainText('@daylight_studio');
+  await expect(username).toHaveValue('daylight_studio');
+  await expect(rename.getByRole('button', { name: 'Save changes' })).toBeDisabled();
   await expect(page.getByRole('link', { name: /Preview public profile/ })).toHaveAttribute(
     'href',
     '/providers/studio/daylight_studio',
@@ -289,11 +289,11 @@ test('a sole studio manager creates a photographer profile without losing manage
       'base64',
     ),
   };
-  await expect(page.getByRole('button', { name: 'Adjust profile photo' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Change avatar' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Change cover photo' })).toBeVisible();
   for (const [kind, selector, bucket] of [
-    ['avatar', '.editable-avatar input[type=file]', 'avatars'],
-    ['cover', '.profile-cover input[type=file]', 'profile-covers'],
+    ['avatar', '.settings-media-item:has(.settings-avatar) input[type=file]', 'avatars'],
+    ['cover', '.settings-media-item:has(.settings-cover) input[type=file]', 'profile-covers'],
   ] as const) {
     await page.locator(selector).setInputFiles(fixture);
     await page.getByRole('dialog').getByRole('button', { name: 'Use photo' }).click();
@@ -303,7 +303,7 @@ test('a sole studio manager creates a photographer profile without losing manage
   }
   await page.goto(`/studio/${studioId}`);
   await page.getByRole('button', { name: 'Team', exact: true }).click();
-  await expect(page.getByText(/Appoint another manager/)).toBeVisible();
+  await expect(page.getByText(/Appoint another manager/)).toBeHidden();
   await page.getByRole('button', { name: 'Create photographer profile', exact: true }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('button', { name: /City/ }).click();
@@ -316,8 +316,8 @@ test('a sole studio manager creates a photographer profile without losing manage
   await expect.poll(() => photographer).toMatchObject({ contactEmail: null });
   await expect(page.locator('.studio-team-role')).toContainText('Studio manager');
   await expect(page.locator('.studio-team-role')).toContainText('Photographer');
-  await expect(page.locator('.studio-overflow')).toHaveCount(0);
-  await expect(page.getByRole('heading', { name: 'Manage members' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Remove member' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { level: 1, name: 'Members' })).toBeVisible();
   await page.getByRole('button', { name: 'Invite member', exact: true }).click();
   await page.getByRole('combobox', { name: 'Role', exact: true }).click();
   await page.getByRole('option', { name: 'Manager', exact: true }).click();
@@ -330,13 +330,16 @@ test('a sole studio manager creates a photographer profile without losing manage
   await expect(lookup).toHaveValue('Linh · @linh');
   await dialog.getByRole('button', { name: 'Invite member', exact: true }).click();
   await expect.poll(() => sentInvitation).toEqual({ userId: inviteeId, role: 'manager' });
-  await expect(page.locator('.studio-team-role').last()).toContainText('Manager · Pending');
+  await page.getByRole('button', { name: 'Sent invitations (1)' }).click();
+  const sent = page.getByRole('list', { name: 'Sent invitations' });
+  await expect(sent.locator('.studio-team-role-chip')).toHaveText('Manager');
+  await expect(sent.locator('.studio-team-role .status')).toHaveText('Pending');
   expect(photographer).not.toBeNull();
   expect(memberMutations).toEqual([]);
 
   await page.getByRole('button', { name: 'Services', exact: true }).click();
   await page.getByRole('button', { name: 'Add service', exact: true }).click();
-  await dialog.getByLabel(/^Services/).fill('Portrait session');
+  await dialog.getByLabel(/^Package name/).fill('Portrait session');
   await expect(dialog.getByLabel(/^Price \(VND\)/)).toHaveValue('1,500,000');
   await dialog.getByRole('button', { name: 'Create portfolio', exact: true }).click();
   const albumForm = page.getByRole('dialog', { name: 'Create portfolio' });
@@ -361,7 +364,7 @@ test('a sole studio manager creates a photographer profile without losing manage
   await caption.fill('Window light');
   await albumForm.getByRole('button', { name: 'Back to service', exact: true }).click();
   await expect(dialog.getByRole('checkbox', { name: 'Portrait examples' })).toHaveCount(0);
-  await expect(dialog.getByLabel(/^Services/)).toHaveValue('Portrait session');
+  await expect(dialog.getByLabel(/^Package name/)).toHaveValue('Portrait session');
   await dialog.getByRole('button', { name: 'Continue creating album', exact: true }).click();
   await expect(caption).toHaveValue('Window light');
   await expect(albumForm.getByRole('button', { name: 'Confirm photo', exact: true })).toHaveCount(
@@ -387,7 +390,7 @@ test('a sole studio manager creates a photographer profile without losing manage
   await dialog
     .locator('.service-portfolio-picker')
     .screenshot({ path: '.artifacts/service-album-picker.png' });
-  await dialog.getByRole('button', { name: 'Save changes', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Create package', exact: true }).click();
   await expect.poll(() => attachedAlbums).toEqual([portfolioId]);
 
   inviteeView = true;

@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { Modal, QueryState } from '../../components/ui';
 import { useApi } from '../../lib/hooks';
 import { useLanguage, useStrings } from '../../lib/i18n';
 import type { Tag } from '../../lib/types';
+import { isVisiblePhotoTag } from './photo-tags';
 
 export function TagFilterDialog({
   selected: applied,
@@ -12,6 +13,7 @@ export function TagFilterDialog({
   onChange: (tags: string[]) => void;
 }) {
   const t = useStrings();
+  const fieldId = useId();
   const { language } = useLanguage();
   const [open, setOpen] = useState(false);
   const [selected, onChange] = useState(applied);
@@ -27,6 +29,7 @@ export function TagFilterDialog({
   const secondary = (tags.data ?? []).filter(
     (tag) =>
       tag.category !== 'genre' &&
+      isVisiblePhotoTag(tag) &&
       normalize([tag.name, tag.nameVi, tag.slug, ...(tag.aliases ?? [])].join(' ')).includes(
         normalize(filter),
       ),
@@ -66,18 +69,25 @@ export function TagFilterDialog({
       </button>
       {open && (
         <Modal title={t.design.filterTags} onClose={() => setOpen(false)}>
-          <label>
-            {t.site.allTags} ({selected.length}/10)
-            <input
-              type="search"
-              placeholder={t.design.filterTags}
-              value={filter}
-              onChange={(event) => setFilter(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') event.preventDefault();
-              }}
-            />
-          </label>
+          <div className="tag-filter-search">
+            <p id={fieldId + '-summary'} className="muted" role="status">
+              {t.site.allTags} ({selected.length}/10)
+            </p>
+            <div className="native-field">
+              <label htmlFor={fieldId}>{t.design.searchTags}</label>
+              <input
+                id={fieldId}
+                aria-describedby={fieldId + '-summary'}
+                type="search"
+                placeholder={t.design.searchTags}
+                value={filter}
+                onChange={(event) => setFilter(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') event.preventDefault();
+                }}
+              />
+            </div>
+          </div>
           <div className="tag-filter-content">
             <button
               type="button"

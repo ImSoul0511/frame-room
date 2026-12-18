@@ -51,6 +51,7 @@ export function Action({
   pending = false,
   disabled = false,
   type = 'button',
+  form,
   secondary = false,
 }: {
   children: string;
@@ -58,6 +59,7 @@ export function Action({
   pending?: boolean;
   disabled?: boolean;
   type?: 'button' | 'submit';
+  form?: string;
   secondary?: boolean;
 }) {
   return (
@@ -65,6 +67,7 @@ export function Action({
       label={children}
       onClick={onClick}
       type={type}
+      form={form}
       isLoading={pending}
       isDisabled={disabled || pending}
       variant={secondary ? 'secondary' : 'primary'}
@@ -119,6 +122,7 @@ export function Area({
   value,
   onChange,
   placeholder,
+  description,
   required = false,
   error,
 }: {
@@ -126,6 +130,7 @@ export function Area({
   value: string;
   onChange: (v: string) => void;
   placeholder?: string;
+  description?: string;
   required?: boolean;
   error?: string;
 }) {
@@ -135,6 +140,7 @@ export function Area({
       value={value}
       onChange={onChange}
       placeholder={placeholder}
+      description={description}
       isRequired={required}
       containerClassName={required ? 'fr-required-field' : undefined}
       status={error ? { type: 'error', message: error } : undefined}
@@ -233,6 +239,7 @@ export function NumberField({
   max,
   required = false,
   error,
+  unit,
 }: {
   label: string;
   value: number | '';
@@ -242,6 +249,7 @@ export function NumberField({
   max?: number;
   required?: boolean;
   error?: string;
+  unit?: string;
 }) {
   const id = useId();
   return (
@@ -268,8 +276,15 @@ export function NumberField({
           else onChange(e.target.valueAsNumber || 0);
         }}
         aria-invalid={error ? true : undefined}
-        aria-describedby={error ? `${id}-error` : undefined}
+        aria-describedby={
+          [unit && `${id}-unit`, error && `${id}-error`].filter(Boolean).join(' ') || undefined
+        }
       />
+      {unit && (
+        <span id={`${id}-unit`} className="number-field-unit">
+          {unit}
+        </span>
+      )}
       {error ? (
         <small id={`${id}-error`} role="alert">
           {error}
@@ -452,14 +467,19 @@ export function Form({
   children,
   onSubmit,
   noValidate = false,
+  className,
+  id,
 }: {
   children: ReactNode;
   onSubmit: () => void;
   noValidate?: boolean;
+  className?: string;
+  id?: string;
 }) {
   return (
     <form
-      className="form-stack"
+      className={className ? `form-stack ${className}` : 'form-stack'}
+      id={id}
       noValidate={noValidate}
       onSubmit={(e: FormEvent) => {
         e.preventDefault();
@@ -504,6 +524,7 @@ export function Modal({
   pending = false,
   open = true,
   closeDisabled = false,
+  className,
 }: {
   title: string;
   onClose: () => void;
@@ -511,6 +532,7 @@ export function Modal({
   pending?: boolean;
   open?: boolean;
   closeDisabled?: boolean;
+  className?: string;
 }) {
   const t = useStrings();
   const ref = useRef<HTMLDialogElement>(null);
@@ -529,7 +551,7 @@ export function Modal({
         if (!closeDisabled) onClose();
       }}
       aria-labelledby={id}
-      className="modal"
+      className={className ? `modal ${className}` : 'modal'}
     >
       <div className="row between">
         <h2 id={id}>{title}</h2>

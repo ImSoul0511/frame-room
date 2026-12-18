@@ -1,3 +1,4 @@
+import { BackControl } from '../../components/BackControl';
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { SendButton } from '../../components/SendButton';
@@ -184,27 +185,7 @@ export function AssistantThread({
     <section className="messenger-thread assistant-thread" aria-label={t.helpAssistant.title}>
       <header className="messenger-thread-header assistant-thread-header">
         {onBack && (
-          <button
-            type="button"
-            className="messenger-back"
-            onClick={onBack}
-            aria-label={t.back}
-            title={t.back}
-          >
-            <svg
-              width="20"
-              height="20"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M15 18l-6-6 6-6" />
-            </svg>
-          </button>
+          <BackControl iconOnly className="messenger-back" onClick={onBack} label={t.back} />
         )}
         <AssistantAvatar />
         <div className="assistant-thread-heading">

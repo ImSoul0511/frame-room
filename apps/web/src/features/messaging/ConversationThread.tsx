@@ -1,3 +1,4 @@
+import { BackControl } from '../../components/BackControl';
 import {
   useCallback,
   useContext,
@@ -25,6 +26,7 @@ import { ConversationActions } from './ConversationActions';
 import { ConversationHistory } from './ConversationHistory';
 import { MessageComposer } from './MessageComposer';
 import { markInboxItemSeen, useMessageReadState } from './readState';
+import { mergeMessage } from './message-history';
 import { refreshInbox } from './inbox-data';
 import { MessagingConnection } from './MessagingRealtime';
 import type { Conversation, Message, Messages } from './types';
@@ -150,22 +152,18 @@ export function ConversationThread({
           senderAvatarPath: conversation.providerAvatarPath,
         }
       : saved;
-    if (message.id) {
-      await client.cancelQueries({ queryKey, exact: true });
-      client.setQueryData<InfiniteData<Messages, string>>(queryKey, (history) => {
-        if (
-          !history ||
-          history.pages.some((page) => page.items.some((item) => item.id === message.id))
-        )
-          return history;
-        const [latest, ...earlier] = history.pages;
-        return {
-          ...history,
-          pages: [{ ...latest, items: [message, ...latest.items] }, ...earlier],
-        };
-      });
+    if (!message.id || !client.getQueryData(queryKey)) {
+      refresh();
+      return;
     }
-    refresh();
+    // A concurrent inbound fetch may have started before this write committed.
+    const syncing = client.isFetching({ queryKey, exact: true }) > 0;
+    if (syncing) await client.cancelQueries({ queryKey, exact: true });
+    client.setQueryData<InfiniteData<Messages, string>>(queryKey, (history) =>
+      mergeMessage(history, message),
+    );
+    if (syncing) void client.invalidateQueries({ queryKey, exact: true });
+    void refreshInbox(client, userId, isRoom ? 'project' : isTeam ? 'team' : 'direct');
   };
 
   // Sending and editing are independent. Keep the original key across retries and chat views.
@@ -267,7 +265,11 @@ export function ConversationThread({
     return () => document.removeEventListener('visibilitychange', mark);
   }, [id, latestIncoming, latestIsLoaded, userId]);
   const confirmedId =
-    outgoing && items.some((message) => message.submissionId === outgoing.draft.submissionId)
+    outgoing &&
+    items.some(
+      (message) =>
+        message.senderId === userId && message.submissionId === outgoing.draft.submissionId,
+    )
       ? outgoing.draft.submissionId
       : undefined;
   useEffect(() => {
@@ -294,22 +296,12 @@ export function ConversationThread({
     <section className="messenger-thread" aria-label={`${t.workspaceUi.messages}: ${peerName}`}>
       <header className="messenger-thread-header">
         {onBack && (
-          <button
-            type="button"
+          <BackControl
+            iconOnly
             className="messenger-back"
             onClick={onBack}
-            aria-label={t.messaging.backToConversations}
-          >
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-              <path
-                d="M19 12H5m0 0 7-7m-7 7 7 7"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
-          </button>
+            label={t.messaging.backToConversations}
+          />
         )}
         <UserAvatar
           name={peerName}

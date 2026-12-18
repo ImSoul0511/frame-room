@@ -1,7 +1,7 @@
 import type { Portfolio } from '../../lib/types';
 import type { PhotoInfo } from './PhotoFields';
 import type { AlbumInfo } from './AlbumFields';
-import { RequestError } from '../../lib/api';
+import { RequestError, type RequestErrorDetail } from '../../lib/api';
 
 export type LocalPhoto = PhotoInfo & {
   id: string;
@@ -9,6 +9,8 @@ export type LocalPhoto = PhotoInfo & {
   sortOrder: number;
   storagePath?: string;
   failure?: string;
+  failureStatus?: number;
+  failureDetails?: readonly RequestErrorDetail[];
 };
 export type AlbumDraft = {
   owner: string;

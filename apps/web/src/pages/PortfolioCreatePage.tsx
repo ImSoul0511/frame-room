@@ -1,3 +1,4 @@
+import { BackControl } from '../components/BackControl';
 import {
   readAlbumDraft,
   saveAlbumDraft,
@@ -185,16 +186,13 @@ function CreateAlbum({ draftKey, initialOwner }: { draftKey: string; initialOwne
         title={t.portfolio.new}
         action={
           !pending && (
-            <Link
-              className="button-link"
+            <BackControl
               to={
                 initialOwner || selectedStudio
                   ? `/studio/${initialOwner || studio}?tab=portfolio`
                   : '/portfolio'
               }
-            >
-              {t.back}
-            </Link>
+            />
           )
         }
       />

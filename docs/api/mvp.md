@@ -26,7 +26,7 @@ are in `packages/shared/src/business.ts` and `locale.ts`.
 - Optional `studioId` scopes GET `/v1/creative-projects`, its detail, `/v1/bookings/:id/workspace`, `/v1/team-conversations` and `/v1/project-conversations`. Project results may include `serviceStudioId` for the booking provider. A client's own booking does not confer studio access. The server checks workspace access before signing files.
 - GET `/v1/bookings?studioId=...&studioStatus=upcoming` returns permitted confirmed work still in progress or ahead, nearest first. The pending filter requires management of that studio. Both filters require a studio ID and apply before pagination. Completed booking value represents agreements, without payment tracking.
 - Manager GET `/v1/studios/:id/invitations` returns sent invitation ID, display name, username, avatar path, role, status and creation time. Team entries include nullable `avatarPath`. Managers retain the existing revoke operation.
-- GET `/v1/me/portfolio-bookings` includes `clientUserName`, `clientAvatarPath`, eligible `photoCount` and `requests` with delivery ID, latest status, requested and updated times for the participating photographer. Preview URLs come only from the authorized workspace. Approval, decline and copy remain separate per delivery.
+- GET `/v1/me/portfolio-bookings` includes nullable `projectId` and `projectTitle` for visible projects, `clientUserName`, `clientAvatarPath`, eligible `photoCount` and `requests` with delivery ID, latest status, requested and updated times for the participating photographer. Preview URLs come only from the authorized workspace. Approval, decline and copy remain separate per delivery.
 - DELETE `/v1/services/:id` deactivates and timestamps the package. New requests use active offerings under a shared lock. Pending and historical bookings retain their original snapshots and selected add-ons.
 
 ## Routes and boundaries
@@ -75,6 +75,21 @@ bookings using their original timestamps.
 Studio managers replace the shared avatar and cover through
 `PATCH /v1/studios/:id/profile-images` after uploading the image with the studio
 as upload scope. Public studio detail and studio chat use the studio image.
+
+Only the booking client may directly create a new brief version. The existing
+initial request and mutually accepted room decision paths are separate.
+The photographer owner or studio manager can review, accept or request changes
+before the cutoff. An assigned photographer alone cannot manage a studio agreement.
+A revision to a confirmed booking leaves its agreed version and reservations
+unchanged until the latest open proposal passes approval and conflict checks.
+New requests use `newBooking`, direct revisions use `briefReviewRequired` and
+agreed time changes use `shootTimeChanged`. Migration
+`20261218000200_booking_feedback.sql` retires generic status updates for new events.
+The workspace exposes nullable `previewSentAt` and `finalSentAt` from the first
+recorded proofing and delivery transitions. Official submissions before the
+scheduled start return 422 with `submission_too_early` when otherwise eligible.
+Deadlines do not lock late submissions. Existing round, attendance and approval
+requirements still apply.
 
 The scheduled start closes shoot brief changes, schedule changes and mutual
 cancellation requests. A schedule check cancels pending bookings at the start,
@@ -193,16 +208,59 @@ The owner or a manager of the owning studio may delete a project. Projects linke
 queued or running AI job are rejected with a conflict. Deletion hides the project
 and its associated content from project access; records and stored files remain.
 
-Project membership requires migration `20261203000100_project_members.sql`.
-GET `/v1/creative-projects/:id/members` lists the owner and explicit members for
-authorized project readers. Only the owner can POST `{ userId }`, `{ userName }`
-or `{ email }` to the same endpoint or DELETE `/v1/creative-projects/:id/members/:userId`. Adding an existing
-member is idempotent; the owner cannot be removed or added as a member. Members
-can read the project and its project-scoped reference content. Membership does
-not grant project mutation, booking, agreement, or shoot-room permissions.
-The owner can POST `{ term }` to `/v1/creative-projects/:id/member-candidates`
+Project membership uses `20261203000100_project_members.sql` and
+`20261218000100_project_invitations.sql`. GET `/v1/creative-projects/:id/members`
+includes pending recipients only for the owner or owning studio managers.
+They can POST one of `{ userId }`, `{ userName }` or `{ email }` to invite
+an account. It returns a member summary with role `pending`. Existing members
+and duplicate open invitations return 409. DELETE
+`/v1/creative-projects/:id/members/:userId` revokes an invitation or removes
+an ordinary member. Owners and owning studio managers are protected.
+GET `/v1/me/project-invitations` returns the recipient's open invitations
+with `id`, `title`, `inviter` and `locked`. PATCH `/v1/me/project-invitations/:id`
+accepts only `{ accept: boolean }` and returns `{ accepted: boolean }`.
+An unknown, already answered or other user's invitation is unavailable.
+Only acceptance creates membership and enables project references and the
+project group. Booking, shoot-room and management permissions stay separate.
+Owners and owning studio managers can POST `{ term }` to `/v1/creative-projects/:id/member-candidates`
 to get eligible accounts by display name, username or full verified email. The
 suggestions include account IDs, usernames, display names and avatar paths.
+
+Migration `20261218000400_project_roster.sql` changes the relationship to one
+project with many bookings. Project list and detail return `rosterLockedAt`,
+`pendingPhotographers`, `roster` and `projectBookings`. Only the owner sees
+the pending count and provider roster. Other callers receive a zero count
+and an empty roster. History includes only contracts visible to
+the caller in the requested workspace. The compatibility field `bookingId`
+prefers an ongoing contract, then a completed one, then a cancelled or rejected
+one, newest first in each group. Use the individual booking ID for all changes.
+Private quotes include `providerType` and `providerId` for project selection.
+
+Only the project owner can book. The first successful insert fixes the set
+of accepted photographer members plus the directly selected provider.
+Invitations require acceptance before membership begins. Studio staff changes
+do not change that provider set. Booking errors use HTTP 409 for pending
+photographer invitations (`roster_pending`), an outside or departed provider
+(`roster_ineligible`) and a second effective contract (`provider_already_booked`).
+Only cancellation or rejection releases a provider for another request.
+New invitations and acceptance after locking return `roster_locked`.
+Removal, decline and revocation remain available. The existing Shoot Brief
+version workflow continues independently on each booking.
+
+Migration `20261218000300_package_search.sql` adds the read-only
+`match_provider_packages` RPC used for package filters in all three provider
+searches. One active, undeleted package must meet every specified `genre`,
+inclusive integer VND `priceMin` and `priceMax`, and optional availability
+condition. The displayed starting price is the lowest matching price. Provider
+location, text and minimum rating are additional predicates before pagination.
+Portfolio tag and style search retain their own semantics.
+
+Use `availableDate` (YYYY-MM-DD in Asia/Ho_Chi_Minh, today through day six),
+`availableHour` (09, 11, 13 or 15), or both. Either requires public availability
+and a future start with one eligible photographer continuously free for the
+full package within the public 09:00–17:00 day. Omit both to skip schedule
+matching. Invalid filters return 400. No schedule details or reservations
+are returned. Resource allocation and final conflict checks occur at booking.
 
 Public provider searches (`GET /v1/explore`, `/v1/photographers`, `/v1/studios`)
 match the full provider contact email when `q` is an email address. Studio managers
@@ -292,6 +350,8 @@ can download the signed originals individually or bundle them locally as a ZIP.
 Normalized
 previews are at most 1280 px and thumbnails at most 320 px, with a 2 MiB limit
 per stored object. This image conversion route accepts no RAW files or arbitrary remote image URLs.
+
+Portfolio image registration and metadata updates accept captions up to 300 characters after trimming leading and trailing whitespace. Both routes return HTTP 400 with a validation detail for the `caption` field and reason `too_big` when the caption exceeds that limit. The editor keeps the entered text available for correction.
 
 ### Photographer detail by display name
 

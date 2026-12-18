@@ -21,6 +21,7 @@ export function StudioProfilePhoto({
   const edit = (
     <PhotoEditButton
       kind={kind}
+      labeled
       current={current}
       onSave={async (file) => {
         const image = await upload(file, bucket, studioId);
@@ -45,8 +46,8 @@ export function StudioProfilePhoto({
   return kind === 'cover' ? (
     edit
   ) : (
-    <div className="editable-avatar">
-      <UserAvatar name={name} avatarPath={storagePath} className="profile-monogram" />
+    <div className="settings-media-item">
+      <UserAvatar name={name} avatarPath={storagePath} className="settings-avatar" />
       {edit}
     </div>
   );

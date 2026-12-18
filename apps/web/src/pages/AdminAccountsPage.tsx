@@ -31,8 +31,9 @@ export function AdminAccountsPage() {
   const title =
     role === null ? admin.removeAccess : target?.role ? admin.changeAccess : admin.addAdmin;
   return (
-    <div className="admin-accounts">
-      <section>
+    <div className="admin-page admin-accounts">
+      <h1>{admin.accounts}</h1>
+      <section className="admin-surface admin-grant">
         <h2>{admin.addAdmin}</h2>
         <p className="muted">{t.adminAuth.eligibility}</p>
         <AccountLookup<AdminAccount>
@@ -52,35 +53,49 @@ export function AdminAccountsPage() {
         />
         <Feedback success={change.isSuccess ? admin.updated : null} />
       </section>
-      <section>
+      <section className="admin-surface">
         <h2>{admin.administrators}</h2>
-        <QueryState query={accounts} />
-        {accounts.data?.map((account) => (
-          <div className="list-row wrap" key={account.id}>
-            <div className="admin-identity">
-              <strong>{account.displayName}</strong>
-              <span className="muted">@{account.userName}</span>
-            </div>
-            <span className="admin-role">
-              {account.role === 'system_admin' ? admin.fullAccess : admin.viewOnly}
-            </span>
-            {account.id === session?.user.id ? (
-              <span className="muted">{admin.self}</span>
-            ) : (
-              <div className="row wrap">
-                <Action secondary onClick={() => open(account, account.role)}>
-                  {admin.changeAccess}
-                </Action>
-                <button type="button" className="text-button" onClick={() => open(account, null)}>
-                  {admin.removeAccess}
-                </button>
+        <QueryState
+          query={accounts}
+          empty={accounts.data?.length === 0}
+          emptyMessage={t.adminAuth.noAccounts}
+        />
+        <ul className="admin-records">
+          {accounts.data?.map((account) => (
+            <li className="admin-record admin-account-record" key={account.id}>
+              <div className="admin-identity">
+                <strong>{account.displayName}</strong>
+                <span className="muted">@{account.userName}</span>
               </div>
-            )}
-          </div>
-        ))}
+              <span
+                className="admin-state"
+                data-state={account.role === 'system_admin' ? 'actioned' : 'resolved'}
+              >
+                {account.role === 'system_admin' ? admin.fullAccess : admin.viewOnly}
+              </span>
+              {account.id === session?.user.id ? (
+                <span className="muted">{admin.self}</span>
+              ) : (
+                <div className="admin-actions">
+                  <Action secondary onClick={() => open(account, account.role)}>
+                    {admin.changeAccess}
+                  </Action>
+                  <button type="button" className="text-button" onClick={() => open(account, null)}>
+                    {admin.removeAccess}
+                  </button>
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
       </section>
       {target && (
-        <Modal title={title} onClose={() => setTarget(undefined)} closeDisabled={change.isPending}>
+        <Modal
+          className="admin-detail"
+          title={title}
+          onClose={() => setTarget(undefined)}
+          closeDisabled={change.isPending}
+        >
           <div className="admin-role-form">
             <strong>
               {target.displayName} · @{target.userName}

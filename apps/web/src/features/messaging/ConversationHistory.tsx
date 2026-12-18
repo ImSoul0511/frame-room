@@ -1,4 +1,6 @@
-import { useLayoutEffect, useRef } from 'react';
+import { RequestError } from '../../lib/api';
+import { PhotoViewer } from '../../components/PhotoViewer';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { Action, QueryState } from '../../components/ui';
 import { useStrings } from '../../lib/i18n';
 import { MessageBubble } from './MessageBubble';
@@ -42,6 +44,21 @@ export function ConversationHistory({
 }) {
   const t = useStrings();
   const historyRef = useRef<HTMLDivElement>(null);
+  const [viewer, setViewer] = useState<{
+    photos: { url: string; caption: string }[];
+    index: number;
+  }>();
+  const open = (src: string) => {
+    // Limit navigation to the authenticated blobs already loaded in this thread.
+    const photos = Array.from(
+      historyRef.current?.querySelectorAll<HTMLImageElement>(
+        '.messenger-image:has(.inline-image-open) > img',
+      ) ?? [],
+      (img) => ({ url: img.src, caption: img.alt }),
+    );
+    const index = photos.findIndex((photo) => photo.url === src);
+    if (index >= 0) setViewer({ photos, index });
+  };
   const previousScroll = useRef<{ height: number; top: number } | null>(null);
   const followLatest = useRef(true);
   const hasPendingMessage = Boolean(pendingMessage);
@@ -86,6 +103,8 @@ export function ConversationHistory({
     pendingMessage?.id,
   ]);
 
+  if (query.error instanceof RequestError && [401, 403, 404].includes(query.error.status))
+    return <QueryState query={query} />;
   return (
     <div
       ref={historyRef}
@@ -108,6 +127,15 @@ export function ConversationHistory({
           history.scrollHeight - history.scrollTop - history.clientHeight < 100;
       }}
     >
+      {viewer && !query.error && (
+        <PhotoViewer
+          zoomable
+          photos={viewer.photos}
+          index={viewer.index}
+          onChange={(index) => setViewer({ ...viewer, index })}
+          onClose={() => setViewer(undefined)}
+        />
+      )}
       {query.hasNextPage ? (
         <Action secondary pending={query.isFetchingNextPage} onClick={loadEarlier}>
           {t.discovery.loadEarlierMessages}
@@ -125,6 +153,7 @@ export function ConversationHistory({
         return (
           <MessageBubble
             key={message.id}
+            onOpen={open}
             message={message}
             avatarPath={providerUpdate ? providerAvatarPath : message.senderAvatarPath}
             isOwn={

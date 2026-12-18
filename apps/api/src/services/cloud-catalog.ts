@@ -22,6 +22,7 @@ import type {
 } from '../schemas/catalog.js';
 import {
   photoPageWindow,
+  packageFilters,
   providerDetailSchema,
   portfolioDetailSchema,
   publicPortfolioSchema,
@@ -142,12 +143,19 @@ export function createCloudCatalog(env: ApiEnv) {
 
   const list = async (query: ExploreQuery | ProviderListQuery, type?: Provider['type']) => {
     const email = lookupEmailSchema.safeParse(query.q);
-    let request =
-      query.q && !email.success
+    const filters = packageFilters(query);
+    let request = filters
+      ? publicClient
+          .rpc('match_provider_packages', {
+            ...filters,
+            keyword: email.success ? null : (query.q ?? null),
+          })
+          .select('*')
+      : query.q && !email.success
         ? publicClient.rpc('search_provider_names', { keyword: query.q }).select('*')
         : publicClient.from('providers').select('*');
     if (type) request = request.eq('type', type);
-    if (query.genre) request = request.contains('genres', [query.genre]);
+
     if (query.city) {
       const names = provinceNames(query.city);
       request =
@@ -174,8 +182,7 @@ export function createCloudCatalog(env: ApiEnv) {
       if (!ids.length) return [];
       request = request.in('id', ids);
     }
-    if ('priceMax' in query && query.priceMax !== undefined)
-      request = request.lte('price_from', query.priceMax);
+
     if ('ratingMin' in query && query.ratingMin !== undefined)
       request = request.gte('rating_avg', query.ratingMin);
     if ('sort' in query && query.sort === 'price')

@@ -73,14 +73,14 @@ for (const studio of [false, true])
       const field = page.locator('.package-section').getByLabel(/^Giá \(VND\)/);
       await expect(field).toHaveValue('1.500.000');
       await field.fill('2650000');
-      await page.locator('.service-edit-layout form button[type=submit]').first().click();
+      await page.locator('.package-editor button[type=submit]').first().click();
       await expect.poll(() => price).toBe(2650000);
       if (studio) {
         await expect(page.getByRole('dialog')).toHaveCount(0);
         await edit.click();
       }
-      const editor = page.locator('.service-edit-layout');
-      await expect(editor.locator('.package-section')).toHaveCount(4);
+      const editor = page.locator('.package-modal, .service-edit-layout');
+      await expect(editor.locator('.package-section')).toHaveCount(5);
       await expect
         .poll(() => editor.evaluate((e) => e.scrollWidth - e.clientWidth))
         .toBeLessThanOrEqual(1);
@@ -99,7 +99,7 @@ for (const studio of [false, true])
       expect(removed).toBe(false);
       await confirm.click();
       await expect.poll(() => removed).toBe(true);
-      await expect(page).toHaveURL(studio ? studioUrl : '/portfolio');
+      await expect(page).toHaveURL(studio ? studioUrl : '/service-packages');
       await expect(page.locator('.owned-service-card')).toHaveCount(0);
       await expect(dialog).toHaveCount(0);
     },

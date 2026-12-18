@@ -1,3 +1,4 @@
+import { BackControl } from './BackControl';
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useStrings } from '../lib/i18n';
@@ -12,7 +13,6 @@ const detailParents: Record<string, string> = {
 };
 
 export function DetailBack() {
-  const t = useStrings();
   const { pathname, search } = useLocation();
   const navigate = useNavigate();
   const [, section, id] = pathname.split('/');
@@ -27,27 +27,13 @@ export function DetailBack() {
           : undefined;
   if (!parent) return null;
   return (
-    <button
-      type="button"
+    <BackControl
       className="detail-back"
       onClick={() => {
         if (window.history.state?.idx > 0) navigate(-1);
         else navigate(parent, { replace: true });
       }}
-    >
-      <svg
-        aria-hidden="true"
-        width="18"
-        height="18"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.7"
-      >
-        <path d="m13 5-7 7 7 7M6 12h15" />
-      </svg>
-      {t.back}
-    </button>
+    />
   );
 }
 

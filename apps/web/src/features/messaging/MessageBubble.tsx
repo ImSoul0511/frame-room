@@ -12,6 +12,7 @@ export function MessageBubble({
   pendingStatus,
   pendingImage,
   avatarPath,
+  onOpen,
 }: {
   message: Message;
   name: string;
@@ -19,6 +20,7 @@ export function MessageBubble({
   pendingStatus?: string;
   pendingImage?: File;
   avatarPath?: string | null;
+  onOpen?: (src: string) => void;
 }) {
   const t = useStrings();
   const { studioId } = useParams();
@@ -44,7 +46,10 @@ export function MessageBubble({
       <div className="messenger-message-content">
         <div className="messenger-message-meta">
           <strong>{name}</strong>
-          <time dateTime={message.createdAt}>{dateTime(message.createdAt)}</time>
+          <time dateTime={message.createdAt}>
+            {isOwn && !pendingStatus && message.storagePath ? t.messaging.imageSent + ' · ' : ''}
+            {dateTime(message.createdAt)}
+          </time>
         </div>
         {hasBubble && (
           <div className="messenger-bubble">
@@ -82,6 +87,7 @@ export function MessageBubble({
         {message.storagePath && (pendingImage || !pendingStatus) ? (
           <InlineImage
             className="messenger-image"
+            onOpen={pendingStatus ? undefined : onOpen}
             alt={t.messaging.imageAttached}
             source={
               pendingImage

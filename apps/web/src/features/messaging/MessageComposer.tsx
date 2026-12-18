@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { InlineImage } from '../../components/InlineImage';
 import { SendButton } from '../../components/SendButton';
 import { Action, Feedback, FilePicker } from '../../components/ui';
@@ -40,6 +40,19 @@ export function MessageComposer({
   onSubmit: () => void;
 }) {
   const t = useStrings();
+  const input = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const area = input.current;
+    if (!area) return;
+    const fit = () => {
+      area.style.height = 'auto';
+      area.style.height = area.scrollHeight + area.offsetHeight - area.clientHeight + 'px';
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(area);
+    return () => observer.disconnect();
+  }, [text]);
   return (
     <form
       className="messenger-composer"
@@ -109,6 +122,7 @@ export function MessageComposer({
           disabled={isUploading || isSending}
         />
         <textarea
+          ref={input}
           className="messenger-composer-control"
           aria-label={t.workspaceUi.messages}
           rows={1}

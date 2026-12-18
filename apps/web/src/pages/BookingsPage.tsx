@@ -81,7 +81,12 @@ export function BookingsPage({
         title={requests ? t.studio.requests : t.workspaceUi.bookings}
         subtitle={requests ? undefined : t.design.calendarDescription}
       />
-      {!studio && list.isSuccess ? <BookingCalendar bookings={bookings} /> : null}
+      {!requests &&
+        (studio ? (
+          <BookingCalendar studioId={studio.id} readOnly={studio.role !== 'manager'} />
+        ) : list.isSuccess ? (
+          <BookingCalendar bookings={bookings} />
+        ) : null)}
       {!requests && (
         <div className="booking-status-filter">
           <Select label={t.site.bookingStatus} value={status} onChange={setStatus}>
@@ -120,7 +125,8 @@ export function BookingsPage({
               </div>
               <span className="text-button">{t.design.viewBooking}</span>
             </Link>
-            {b.status === 'pending' &&
+            {b.clientId === session?.user.id &&
+            b.status === 'pending' &&
             Date.parse(b.scheduledStart) > list.dataUpdatedAt &&
             !isOptimisticId(b.id) ? (
               <Link
@@ -208,20 +214,30 @@ export function BookingDetails({
       ? bookingDeliveryDeadlines(Date.parse(b.scheduledEnd), terms)
       : w.briefs?.find((brief) => brief.version === b.agreedBriefVersion)?.content.requirements;
   const deadlineRows = [
-    [t.workspaceUi.previewDue, deadlines?.previewDueAt],
+    [t.workspaceUi.previewDue, deadlines?.previewDueAt, w.previewSentAt],
     [t.workspaceUi.selectionDue, deadlines?.selectionDueAt],
     [t.workspaceUi.highlightsDue, deadlines?.highlightsDueAt],
-    [t.workspaceUi.deliveryDue, deadlines?.deliveryDueAt],
+    [t.workspaceUi.deliveryDue, deadlines?.deliveryDueAt, w.finalSentAt],
   ];
   const photoDeadlines = deadlineRows.some(([, value]) => value) ? (
     <dl className="booking-facts booking-photo-deadlines">
       {deadlineRows.map(
-        ([label, value]) =>
+        ([label, value, submitted]) =>
           value && (
             <div key={label}>
               <dt>{label}</dt>
               <dd>
                 <time dateTime={value}>{dateTime(value, undefined, SHOOT_TIME_ZONE)}</time>
+                {submitted && (
+                  <div>
+                    <small>
+                      {Date.parse(submitted) > Date.parse(value)
+                        ? t.workspaceUi.submittedLate
+                        : t.workspaceUi.submittedOnTime}{' '}
+                      · {dateTime(submitted, undefined, SHOOT_TIME_ZONE)}
+                    </small>
+                  </div>
+                )}
               </dd>
             </div>
           ),
@@ -261,7 +277,8 @@ export function BookingDetails({
   );
   const selected = tabs.find((key) => key === tab) ?? 'brief';
   const sentInvitation = inProject && w.isClient && b.status === 'pending';
-  const note = w.briefs[0]?.content.requirements?.notes ?? b.note;
+  const note =
+    b.note && !w.briefs.some((i) => i.content.requirements?.notes === b.note) ? b.note : null;
   const pendingText = b.studioId ? t.booking.waitingForStudio : t.booking.waitingForPhotographer;
   const photoLink = briefOnly &&
     (stage || b.status === 'delivered' || b.status === 'completed') && (
@@ -269,7 +286,7 @@ export function BookingDetails({
         className="button-link"
         to={
           inProject
-            ? '?tab=photos'
+            ? '?tab=photos' + (params.has('booking') ? '&booking=' + b.id : '')
             : ['delivered', 'completed'].includes(b.status)
               ? '?tab=delivery'
               : '?tab=gallery'
@@ -296,13 +313,25 @@ export function BookingDetails({
         <nav className="row wrap booking-project-links" aria-label={t.booking.project}>
           <Link
             to={
-              studioId ? `/studio/${studioId}/projects/${b.projectId}` : `/projects/${b.projectId}`
+              (studioId
+                ? `/studio/${studioId}/projects/${b.projectId}`
+                : `/projects/${b.projectId}`) +
+              '?booking=' +
+              b.id
             }
           >
             {w.project.title}
           </Link>
           {w.room ? (
-            <Link to={projectMessagesUrl(b.projectId, studioId)}>{t.project.messages}</Link>
+            <Link
+              to={
+                studioId
+                  ? projectMessagesUrl(b.projectId, studioId, b.id)
+                  : '/messages?room=' + w.room.id
+              }
+            >
+              {t.project.messages}
+            </Link>
           ) : null}
         </nav>
       ) : null}
@@ -373,6 +402,9 @@ export function BookingDetails({
             <strong>{t.workspaceUi.notes}</strong> {note}
           </p>
         ) : null}
+        {b.status === 'confirmed' && w.isProvider && now < Date.parse(b.scheduledEnd) && (
+          <p className="muted">{t.workspaceUi.submissionWait}</p>
+        )}
         {b.status === 'confirmed' && now >= Date.parse(b.scheduledEnd) ? (
           <p className="muted">
             {t.workspaceUi.shootConfirmationDue.replace(
@@ -431,7 +463,6 @@ export function BookingDetails({
               key={w.gallery?.round}
               workspace={w}
               onUploadBusyChange={setUploadingPreviews}
-              onOpenDelivery={showDelivery ? () => setTab('delivery') : undefined}
             />
             {b.status === 'in_progress' && w.isProvider ? (
               <BookingControls
@@ -490,13 +521,15 @@ function BriefPanel({
     await post(`/v1/bookings/${w.booking.id}/brief-versions/${id}/revision`, { reason });
     setRequesting(false);
   });
-  const editable =
+  const canRespond =
     beforeShoot &&
-    (w.booking.status === 'confirmed' ||
-      (w.booking.status === 'pending' && (w.isClient || w.canManage)));
+    ['pending', 'confirmed'].includes(w.booking.status) &&
+    (w.isClient || w.canManage);
+  const editable = canRespond && w.isClient;
   const latest = w.briefs[0];
+  const agreed = w.briefs.find((i) => i.version === w.booking.agreedBriefVersion);
   const needsApproval =
-    editable &&
+    canRespond &&
     latest &&
     latest.status !== 'closed' &&
     (w.isClient ? !latest.clientApproved : !latest.providerApproved);
@@ -520,8 +553,28 @@ function BriefPanel({
           </Action>
         ) : null}
       </header>
+      {agreed && agreed.id !== latest?.id && (
+        <article className="brief-version">
+          <h3>
+            {t.workspaceUi.agreementCurrent} · {t.booking.version} {agreed.version}
+          </h3>
+          <BriefContent workspace={w} brief={agreed} inProject={inProject} />
+        </article>
+      )}
       {latest ? (
-        <BriefContent workspace={w} brief={latest} inProject={inProject} />
+        <article className="brief-version">
+          <h3>
+            {latest.status === 'closed'
+              ? t.workspaceUi.proposalClosed
+              : agreed?.id === latest.id
+                ? t.workspaceUi.agreementCurrent
+                : ['pending', 'confirmed'].includes(w.booking.status) && beforeShoot
+                  ? t.workspaceUi.proposalPending
+                  : t.booking.briefHistory}{' '}
+            · {t.booking.version} {latest.version}
+          </h3>
+          <BriefContent workspace={w} brief={latest} inProject={inProject} />
+        </article>
       ) : (
         <>
           <p>{t.booking.noBrief}</p>
@@ -552,18 +605,21 @@ function BriefPanel({
         </div>
       ) : null}
       <Feedback error={approve.error} success={request.isSuccess ? t.saved : null} />
-      {w.briefs.length > 1 ? (
+      {w.briefs.slice(1).some((i) => i.id !== agreed?.id) ? (
         <details className="booking-brief-history">
           <summary>{t.booking.briefHistory}</summary>
-          {w.briefs.slice(1).map((brief) => (
-            <details key={brief.id}>
-              <summary>
-                {t.booking.version} {brief.version}
-                {brief.createdAt ? ` · ${dateTime(brief.createdAt)}` : ''}
-              </summary>
-              <BriefContent workspace={w} brief={brief} inProject={inProject} />
-            </details>
-          ))}
+          {w.briefs
+            .slice(1)
+            .filter((i) => i.id !== agreed?.id)
+            .map((brief) => (
+              <details key={brief.id}>
+                <summary>
+                  {t.booking.version} {brief.version}
+                  {brief.createdAt ? ` · ${dateTime(brief.createdAt)}` : ''}
+                </summary>
+                <BriefContent workspace={w} brief={brief} inProject={inProject} />
+              </details>
+            ))}
         </details>
       ) : null}
       {editable && (editing || scheduling || editingInvitation) ? (
@@ -635,7 +691,6 @@ function BriefPanel({
 function BriefContent({
   workspace: w,
   brief,
-  inProject,
 }: {
   workspace: Workspace;
   brief: Workspace['briefs'][number];
@@ -649,7 +704,13 @@ function BriefContent({
       ) : null}
       {brief.content.requirements && (
         <>
-          <BriefRequirements booking={w.booking} brief={brief} inProject={inProject} />
+          <BriefRequirements booking={w.booking} brief={brief} />
+          {brief.content.requirements.budget != null &&
+            brief.content.requirements.budget !== w.booking.totalPrice && (
+              <p>
+                {t.workspaceUi.budget} · {currency(brief.content.requirements.budget)}
+              </p>
+            )}
           <BriefReferences
             workspace={w}
             paths={brief.content.requirements.referencePaths}
@@ -676,13 +737,10 @@ function BriefContent({
 function BriefRequirements({
   booking,
   brief,
-  inProject,
 }: {
-  booking: Booking;
+  booking: Workspace['booking'];
   brief: Workspace['briefs'][number];
-  inProject: boolean;
 }) {
-  const t = useStrings();
   const scope = brief.content.requirements!;
   const changedDate = (date: string | undefined, current: string) =>
     date && Date.parse(date) !== Date.parse(current)
@@ -693,34 +751,7 @@ function BriefRequirements({
   const people = ['event', 'yearbook', 'wedding', 'family'].includes(scope.genre)
     ? scope.people
     : undefined;
-  if (inProject)
-    return <ProjectAgreementFacts scope={scope} start={start} end={end} people={people} />;
-  const facts = [
-    [t.workspaceUi.genre, t.genreLabels[scope.genre]],
-    [t.workspaceUi.location, scope.location],
-    [t.booking.start, start],
-    [t.booking.end, end],
-    [t.workspaceUi.photos, scope.photoCount],
-    [t.workspaceUi.retouched, scope.retouchedCount],
-    [t.workspaceUi.revisions, scope.revisionLimit],
-    [t.workspaceUi.shootSize, people],
-    [t.workspaceUi.crew, scope.crew],
-  ];
-  return (
-    <>
-      <dl className="booking-facts booking-scope">
-        {facts.map(([label, value]) =>
-          value !== undefined && value !== '' ? (
-            <div key={label}>
-              <dt>{label}</dt>
-              <dd>{value}</dd>
-            </div>
-          ) : null,
-        )}
-      </dl>
-      {scope.notes ? <p className="project-description">{scope.notes}</p> : null}
-    </>
-  );
+  return <ProjectAgreementFacts scope={scope} start={start} end={end} people={people} />;
 }
 
 function BriefReferences({

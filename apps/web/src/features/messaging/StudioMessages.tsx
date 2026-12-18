@@ -13,6 +13,7 @@ export function StudioMessages({ studio }: { studio: Studio }) {
   const { session, profile } = useAuth();
   const [params, setParams] = useSearchParams();
   const project = params.get('project');
+  const booking = params.get('booking');
   const conversation = params.get('conversation');
   const manager = studio.role === 'manager';
   const team = useInboxConversations(`/v1/team-conversations?studioId=${studio.id}`);
@@ -56,7 +57,9 @@ export function StudioMessages({ studio }: { studio: Studio }) {
       (item.studioId ?? item.projectStudioId) === studio.id && item.clientId !== session?.user.id,
   );
   const active = entries.find((item) =>
-    project ? item.bookingId && item.projectId === project : item.id === conversation,
+    project
+      ? item.bookingId && item.projectId === project && (!booking || booking === item.bookingId)
+      : item.id === conversation,
   );
   return (
     <div className={`messenger-layout ${active ? 'has-active-conversation' : ''}`}>
@@ -88,7 +91,7 @@ export function StudioMessages({ studio }: { studio: Studio }) {
                 onClick={() =>
                   setParams(
                     item.bookingId && item.projectId
-                      ? { tab: 'messages', project: item.projectId }
+                      ? { tab: 'messages', project: item.projectId, booking: item.bookingId }
                       : { tab: 'messages', conversation: item.id },
                   )
                 }

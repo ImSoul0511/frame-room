@@ -18,6 +18,22 @@ export const genres = [
   'tet_holiday',
 ] as const;
 export const genreSchema = z.enum(genres);
+export const discoveryHours = ['09', '11', '13', '15'] as const;
+export function discoveryDays(now = Date.now()) {
+  const local = now + 7 * 3600000;
+  return Array.from({ length: 7 }, (_, i) =>
+    new Date(local + i * 86400000).toISOString().slice(0, 10),
+  );
+}
+export function validDiscoveryTime(day?: string, hour?: string, now = Date.now()) {
+  if (!day) return !hour || discoveryHours.some((h) => h === hour);
+  return (
+    discoveryDays(now).includes(day) &&
+    discoveryHours.some(
+      (h) => (!hour || h === hour) && Date.parse(day + 'T' + h + ':00:00+07:00') > now,
+    )
+  );
+}
 export const providerTypeSchema = z.enum(['photographer', 'studio']);
 export const conversationInputSchema = z.object({
   providerType: providerTypeSchema,
@@ -194,6 +210,8 @@ export const quoteInputSchema = serviceInputSchema
   .extend({ quantity: quantitySchema })
   .refine(validDeliveryOrder, { path: ['highlightsDays'] });
 export const quoteSchema = z.object({
+  providerId: idSchema.optional(),
+  providerType: providerTypeSchema.optional(),
   id: idSchema,
   bookingId: idSchema.nullable(),
   version: z.number().int(),
@@ -267,9 +285,10 @@ export const portfolioInputSchema = z.object({
   genre: genreSchema,
   status: z.enum(['draft', 'published']).default('draft'),
 });
+export const photoCaptionLimit = 300;
 export const portfolioImageInputSchema = z.object({
   storagePath: z.string().min(1).max(500),
-  caption: z.string().trim().max(300).default(''),
+  caption: z.string().trim().max(photoCaptionLimit).default(''),
   provenance: provenanceSchema.default('captured'),
   source: z.string().max(500).nullable().default(null),
   licenseNote: z.string().max(500).nullable().default(null),
@@ -334,7 +353,25 @@ const proofingStageSchema = z.enum([
 ]);
 
 export const projectArchiveSchema = z.object({ archived: z.boolean() }).strict();
+const projectProvider = z.object({
+  providerId: idSchema,
+  providerType: providerTypeSchema,
+  name: z.string(),
+});
 export const projectSchema = projectInputSchema.extend({
+  rosterLockedAt: z.string().nullish(),
+  pendingPhotographers: z.number().int().nonnegative().optional(),
+  roster: z.array(projectProvider.extend({ available: z.boolean() })).optional(),
+  projectBookings: z
+    .array(
+      projectProvider.extend({
+        id: idSchema,
+        status: bookingStatusSchema,
+        scheduledStart: z.string(),
+        serviceName: z.string(),
+      }),
+    )
+    .optional(),
   selectedArtifactIds: z.array(idSchema),
   id: idSchema,
   ownerId: idSchema.nullable(),
@@ -369,8 +406,15 @@ export const projectMemberSchema = z.object({
   userId: idSchema,
   userName: z.string(),
   displayName: z.string(),
-  role: z.enum(['owner', 'manager', 'member']),
+  role: z.enum(['owner', 'manager', 'member', 'pending']),
 });
+export const projectInvitationSchema = z.object({
+  id: idSchema,
+  title: z.string(),
+  inviter: z.string(),
+  locked: z.boolean().optional(),
+});
+export type ProjectInvitation = z.infer<typeof projectInvitationSchema>;
 export const projectMemberCandidateSchema = projectMemberSchema.omit({ role: true }).extend({
   avatarPath: z.string().nullish(),
 });

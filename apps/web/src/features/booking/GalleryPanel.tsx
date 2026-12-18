@@ -51,11 +51,9 @@ const proofDraft = z.object({
 export function GalleryPanel({
   workspace: w,
   onUploadBusyChange,
-  onOpenDelivery,
 }: {
   workspace: Workspace;
   onUploadBusyChange?: (busy: boolean) => void;
-  onOpenDelivery?: () => void;
 }) {
   const { session } = useAuth();
   const draftKey = `proof:${session?.user.id}:${w.booking.id}:${w.gallery?.round ?? 1}`;
@@ -77,7 +75,6 @@ export function GalleryPanel({
       choose={choose}
       workspace={w}
       onUploadBusyChange={onUploadBusyChange}
-      onOpenDelivery={onOpenDelivery}
     />
   );
 }
@@ -86,13 +83,11 @@ function GalleryEditor({
   choose,
   workspace: w,
   onUploadBusyChange,
-  onOpenDelivery,
 }: {
   draftKey: string;
   choose: ReturnType<typeof useTask<z.input<typeof selectionInputSchema>>>;
   workspace: Workspace;
   onUploadBusyChange?: (busy: boolean) => void;
-  onOpenDelivery?: () => void;
 }) {
   const t = useStrings();
   const client = useQueryClient();
@@ -544,11 +539,6 @@ function GalleryEditor({
             </label>
           )}
         </>
-      )}
-      {onOpenDelivery && (
-        <Action onClick={onOpenDelivery}>
-          {submitted ? t.workspaceUi.openDelivery : t.booking.delivery}
-        </Action>
       )}
       {canSelect && needsPreview ? (
         <p role="status">{t.workspaceUi.waitingForProof}</p>

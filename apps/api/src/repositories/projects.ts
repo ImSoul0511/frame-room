@@ -12,7 +12,33 @@ const studioScope = `($2::uuid is null or (
        and b.client_id<>auth.uid() and private.provider_side(b.id)))
 ))`;
 
+// Keep one row per project. Never select a sibling contract from another provider or workspace.
+const readable = `x.project_id=p.id and private.can_read_booking(x.id)
+  and ($2::uuid is null or x.studio_id=$2)`;
+const primaryBooking = `left join lateral (
+  select x.* from bookings x where ${readable}
+  order by case when x.status in ('cancelled','rejected') then 2 when x.status='completed' then 1 else 0 end,
+    x.created_at desc,x.id desc limit 1
+) b on true`;
 const projection = `p.*, b.id as booking_id,
+  case when p.owner_id=auth.uid() then (
+    select count(*)::int from private.project_invitations i join photographers ph on ph.user_id=i.user_id
+    where i.project_id=p.id and i.response is null
+  ) else 0 end as pending_photographers,
+  case when p.owner_id=auth.uid() then coalesce((
+    select jsonb_agg(jsonb_build_object('provider_id',coalesce(r.photographer_id,r.studio_id),
+      'provider_type',case when r.studio_id is null then 'photographer' else 'studio' end,
+      'name',coalesce(ph.display_name,s.name),'available',private.provider_visible(r.photographer_id,r.studio_id))
+      order by coalesce(ph.display_name,s.name),r.photographer_id)
+    from private.project_roster r left join photographers ph on ph.id=r.photographer_id
+    left join studios s on s.id=r.studio_id where r.project_id=p.id and (not r.member_required or exists (
+      select 1 from project_members m where m.project_id=p.id and m.user_id=ph.user_id))
+  ),'[]'::jsonb) else '[]'::jsonb end as roster,
+  coalesce((select jsonb_agg(jsonb_build_object('id',x.id,'provider_id',coalesce(x.photographer_id,x.studio_id),
+      'provider_type',x.owner_type,'name',coalesce(ph.display_name,s.name),'status',x.status,
+      'scheduled_start',x.scheduled_start,'service_name',x.service_name) order by x.created_at desc,x.id desc)
+    from bookings x left join photographers ph on ph.id=x.photographer_id
+    left join studios s on s.id=x.studio_id where ${readable}),'[]'::jsonb) as project_bookings,
   case when private.can_read_booking(b.id) then b.studio_id end as service_studio_id,
   case when b.client_id=auth.uid() then 'client'
     when private.provider_side(b.id) then
@@ -40,7 +66,7 @@ export async function findProject(
        case when private.can_read_booking(b.id) then b.status end as booking_status,
        exists (select 1 from private.project_archives a
                where a.user_id=auth.uid() and a.project_id=p.id) as archived
-     from creative_projects p left join bookings b on b.project_id=p.id
+     from creative_projects p ${primaryBooking}
      where p.id=$1 and p.deleted_at is null and private.can_read_project_details(p.id)
        and ${studioScope}${lock ? ' for update of p' : ''}`,
     [id, studioId ?? null],
@@ -68,7 +94,7 @@ export async function listProjects(tx: Transaction, archived = false, studioId?:
       case when g.id is not null then json_build_object('status',g.status,'round',g.round,
         'approvedRound',g.approved_round,'revisionRequestedAt',g.revision_requested_at) end as gallery
      from creative_projects p
-     left join bookings b on b.project_id=p.id and private.can_read_booking(b.id)
+     ${primaryBooking}
      left join galleries g on g.booking_id=b.id and b.status='proofing'
      where p.deleted_at is null and private.can_read_project_details(p.id)
        and ${studioScope}

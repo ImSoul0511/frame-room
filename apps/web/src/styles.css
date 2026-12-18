@@ -4,13 +4,9 @@
 
 :root {
   font-family: var(--font-family-body), Inter, Arial, sans-serif;
-  color: #252721;
-  background: #fcfcfa;
+  color: var(--fr-ink);
+  background: var(--fr-paper);
   font-synthesis: none;
-  --fr-line: #e6e7e0;
-  --fr-muted: #787b70;
-  --fr-accent: #dce9b4;
-  --fr-surface: #f3f4ee;
 }
 * {
   box-sizing: border-box;
@@ -41,7 +37,12 @@ button {
 }
 button:disabled {
   cursor: not-allowed;
-  opacity: 0.55;
+}
+.button-link:disabled,
+.button-link.dark:disabled {
+  background: var(--fr-disabled-surface);
+  color: var(--fr-disabled-text);
+  border-color: var(--fr-line);
 }
 img {
   max-width: 100%;
@@ -251,7 +252,7 @@ details summary {
   border-bottom: 1px solid #e8e9ee;
   background: #fff;
 }
-.messenger-back {
+button.messenger-back {
   display: none;
 }
 .messenger-thread-heading {
@@ -461,22 +462,23 @@ details summary {
   background: #fff;
 }
 .messenger-composer-control {
+  box-sizing: border-box;
+  min-height: 2.5rem;
+  max-height: min(9rem, 22dvh);
+  overflow-y: auto;
   flex: 1;
   min-width: 0;
   height: 2.5rem;
   padding: 0.5rem 0.75rem;
-  border: 1px solid var(--fr-line);
+  border: 1px solid var(--fr-control-border);
   border-radius: 13px;
-  background: #f7f7fa;
+  background: var(--fr-control-surface);
+  color: var(--fr-ink);
   font: inherit;
   line-height: 1.375rem;
   resize: none;
 }
-.messenger-composer-control::placeholder {
-  color: var(--fr-muted);
-}
 .messenger-composer-control:focus {
-  height: clamp(4rem, 12dvh, 7rem);
   outline: 2px solid var(--fr-accent);
   outline-offset: -1px;
 }
@@ -617,12 +619,16 @@ details summary {
   font-weight: 500;
   white-space: nowrap;
 }
-.button-link.dark {
-  background: #2c3025;
-  border-color: #2c3025;
-  color: white;
+.button-link.dark:not(:disabled) {
+  background: var(--fr-accent);
+  border-color: var(--fr-accent);
+  color: var(--fr-on-accent);
 }
-.button-link:hover {
+.button-link.dark:hover:not(:disabled) {
+  background: var(--fr-accent-hover);
+  border-color: var(--fr-accent-hover);
+}
+.button-link:not(.dark, :disabled):hover {
   filter: brightness(0.94);
 }
 .text-button {
@@ -673,29 +679,37 @@ details summary {
 }
 .fr-required-field label::after {
   content: ' *';
-  color: #b42318;
+  color: var(--fr-danger);
 }
 .fr-required-field label > span:has(> span[aria-hidden='true']) {
   display: none;
 }
 .required-marker,
 .native-field small[role='alert'] {
-  color: #b42318;
+  color: var(--fr-danger);
 }
 .native-field input[aria-invalid='true'] {
-  border-color: #b42318;
+  border-color: var(--fr-danger);
 }
-.native-field input,
-.native-field select,
+.native-field :is(input, select),
 .language-switcher select {
-  border: 1px solid var(--fr-line);
+  border: 1px solid var(--fr-control-border);
   border-radius: 7px;
-  background: #fff;
+  background-color: var(--fr-control-surface);
   padding: 10px 12px;
   min-height: 40px;
   width: 100%;
-  color: inherit;
+  color: var(--fr-ink);
 }
+.native-field :is(input, select):focus-visible {
+  outline: 2px solid var(--fr-accent);
+  outline-offset: 2px;
+}
+.native-field :is(input, select):disabled {
+  background-color: var(--fr-disabled-surface);
+  color: var(--fr-disabled-text);
+}
+
 .file-picker {
   display: flex;
   align-items: center;
@@ -714,7 +728,8 @@ details summary {
 .file-picker input::file-selector-button {
   border: 1px solid var(--fr-line);
   border-radius: 6px;
-  background: #fff;
+  background: var(--fr-control-surface);
+  color: var(--fr-ink);
   padding: 8px;
   cursor: pointer;
   margin-right: 8px;
@@ -727,7 +742,7 @@ details summary {
   font-size: 0.8125rem;
 }
 .checkbox-row input {
-  accent-color: #576b35;
+  accent-color: var(--fr-accent);
   width: 16px;
   height: 16px;
 }
@@ -812,8 +827,8 @@ details summary {
 .provenance {
   display: inline-block;
   font-size: 0.8125rem;
-  background: #e9eedb;
-  color: #4c5b31;
+  background: var(--fr-lavender);
+  color: var(--fr-muted);
   padding: 5px 8px;
   border-radius: 4px;
 }
@@ -861,8 +876,8 @@ details summary {
   width: calc(100% - 32px);
   max-height: 88vh;
   overflow: auto;
-  color: inherit;
-  background: #fcfcfa;
+  color: var(--fr-ink);
+  background: var(--fr-paper);
 }
 .modal::backdrop {
   background: #25271d88;
@@ -1138,15 +1153,6 @@ details summary {
   padding: 7px 12px;
   background: transparent;
   font-size: 0.8125rem;
-  color: #757c68;
-}
-.chip:hover {
-  background: #f0f2e8;
-}
-.chip.selected {
-  background: #e7edda;
-  border-color: #d3ddc0;
-  color: #4b5c30;
 }
 .parsed-query {
   display: flex;
@@ -1204,43 +1210,90 @@ details summary {
   min-width: 0;
   flex-direction: column;
   align-items: flex-start;
-  gap: 16px;
-  padding: 22px;
+  gap: 8px;
+  padding: 14px 16px;
   border: 1px solid var(--fr-line);
   border-radius: 12px;
-  background: #fff;
+  background: var(--color-background-card);
 }
 .owned-service-card-heading {
   display: flex;
   width: 100%;
-  align-items: flex-start;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 6px 12px;
 }
-.owned-service-card h3,
-.owned-service-card p {
+.owned-service-card-heading h3 {
+  flex: 1 1 8rem;
+  min-width: 0;
+  margin: 0;
   overflow-wrap: anywhere;
 }
-.owned-service-card p,
-.owned-service-details span {
+.owned-service-edit {
+  flex: 0 1 auto;
+  max-width: 100%;
+}
+.owned-service-card > p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.owned-service-card > p,
+.owned-service-facts {
   color: var(--fr-muted);
   font-size: 0.875rem;
 }
-.owned-service-status {
-  flex-shrink: 0;
-  padding: 4px 9px;
-  border-radius: 20px;
-  background: var(--fr-surface);
-  color: var(--fr-ink);
-  font-size: 0.7rem;
-}
 .owned-service-details {
   display: flex;
-  width: 100%;
   flex-wrap: wrap;
-  gap: 6px 16px;
-  align-items: baseline;
+  align-items: flex-end;
+  gap: 10px;
+  width: 100%;
   margin-top: auto;
+}
+.owned-service-info {
+  display: grid;
+  justify-items: start;
+  flex: 1 1 10rem;
+  min-width: 0;
+  gap: 8px;
+}
+.owned-service-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  min-width: 0;
+}
+.owned-service-price {
+  overflow-wrap: anywhere;
+}
+.owned-service-price strong {
+  color: var(--fr-ink);
+  font-size: 1.125rem;
+  font-weight: 650;
+}
+.owned-service-duration,
+.owned-service-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+.owned-service-status {
+  margin-inline-start: auto;
+  color: var(--fr-muted);
+  font-size: 0.8125rem;
+}
+.owned-service-status::before {
+  content: '';
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 50%;
+  background: var(--color-success);
+}
+.owned-service-status[data-status='paused']::before {
+  background: var(--color-warning);
 }
 .service-add-ons {
   width: 100%;
@@ -1254,32 +1307,6 @@ details summary {
 }
 .studio-service-grid {
   margin-top: 16px;
-}
-.modal:has(.package-section) {
-  width: min(860px, 94vw);
-  max-width: 94vw;
-}
-.package-section {
-  display: grid;
-  min-width: 0;
-  gap: 12px;
-}
-.package-section + .package-section {
-  border-top: 1px solid var(--fr-line);
-  padding-top: 18px;
-}
-.package-section h3 {
-  font-size: 1.05rem;
-  margin: 0;
-}
-.package-fields {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
-  gap: 14px;
-  align-items: start;
-}
-.package-fields > * {
-  min-width: 0;
 }
 .service-retire summary {
   cursor: pointer;
@@ -1306,9 +1333,6 @@ details summary {
 }
 .service-edit-panel > h2 {
   margin-bottom: 22px;
-}
-.service-edit-panel > .form-stack {
-  margin-top: 20px;
 }
 .service-portfolio-picker {
   display: grid;
@@ -1522,7 +1546,7 @@ details summary {
   align-items: center;
 }
 .sparkle {
-  color: #7c8b60;
+  color: var(--fr-link);
   font-size: 1.5rem;
 }
 .chat-heading p {
@@ -1543,13 +1567,13 @@ details summary {
   padding: 16px 20px;
   max-width: 90%;
   border-radius: 12px;
-  background: #f0f3e8;
+  background: var(--fr-surface);
   white-space: pre-wrap;
   font-size: 0.8125rem;
   align-self: start;
 }
 .chat-message.user {
-  background: #e7ebdf;
+  background: var(--fr-selected);
   align-self: end;
 }
 .chat-panel > .form-stack {
@@ -2008,13 +2032,8 @@ details summary {
     gap: 9px;
     padding: 12px;
   }
-  .messenger-back {
-    display: grid;
-    width: 30px;
-    height: 36px;
-    flex: 0 0 30px;
-    place-items: center;
-    color: #53658b;
+  button.messenger-back {
+    display: inline-flex;
   }
   .messenger-thread-header > .messenger-avatar-large {
     width: 40px;

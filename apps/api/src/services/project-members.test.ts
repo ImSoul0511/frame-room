@@ -41,16 +41,17 @@ describe('project member access', () => {
     expect(tx.execute).not.toHaveBeenCalled();
   });
 
-  it('adds an existing account and permits safe retries', async () => {
+  it('creates a pending invitation without granting membership', async () => {
     await expect(addProjectMember(tx, 'owner', 'project', { userName: 'linh' })).resolves.toEqual({
       ...member,
-      role: 'member',
+      role: 'pending',
     });
     expect(findProject).toHaveBeenCalledWith(tx, 'project', true);
-    expect(tx.execute).toHaveBeenCalledWith(expect.stringContaining('on conflict do nothing'), [
-      'project',
-      'member',
-    ]);
+    expect(tx.optional).toHaveBeenLastCalledWith(
+      expect.stringContaining('insert into private.project_invitations'),
+      ['project', 'member', 'owner'],
+    );
+    expect(tx.execute).not.toHaveBeenCalled();
   });
 
   it('rejects missing accounts without changing membership', async () => {

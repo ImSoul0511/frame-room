@@ -96,8 +96,11 @@ for (const path of ['/profile', '/studio/22222222-2222-4222-8222-222222222222'])
     online = true;
     await alert.getByRole('button').click();
     await expect(page.getByRole('alert')).toHaveCount(0);
+    if (path.startsWith('/studio/'))
+      await expect(page.getByRole('heading', { name: 'Connection Studio' })).toBeVisible();
     await page.clock.fastForward(4000);
-    await expect.poll(() => activityRequests).toBeGreaterThan(0);
+    if (path.startsWith('/studio/')) expect(activityRequests).toBe(0);
+    else await expect.poll(() => activityRequests).toBeGreaterThan(0);
     expect(inboxRequests).toBe(0);
     expect(profileRequests).toBe(2);
     await expect(page).toHaveURL(new RegExp(`${path}$`));

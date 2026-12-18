@@ -175,9 +175,11 @@ export function Inbox({
           {isPending && !hasError && !rows.length && !workspaceLinks.length && (
             <QueryState query={conversations.isPending ? conversations : projects} />
           )}
-          {!isPending && !hasError && entries.length === 0 && workspaceLinks.length === 0 && (
-            <p className="inbox-list-empty">{emptyMessages[tab]}</p>
-          )}
+          {!isPending &&
+            !hasError &&
+            !(compact && tab === 'personal') &&
+            entries.length === 0 &&
+            workspaceLinks.length === 0 && <p className="inbox-list-empty">{emptyMessages[tab]}</p>}
           {rows.map(({ conversation: entry }) => {
             if (!entry) {
               return (

@@ -49,6 +49,7 @@ export function ProjectAgreementFacts({
 
   return (
     <>
+      <h4>{t.workspaceUi.shootDetails}</h4>
       {details.length > 0 && (
         <dl className="project-agreement-info">
           {details.map(({ label, value, icon }) => (
@@ -62,6 +63,7 @@ export function ProjectAgreementFacts({
           ))}
         </dl>
       )}
+      {metrics.length > 0 && <h4>{t.workspaceUi.deliveryDetails}</h4>}
       {metrics.length > 0 && (
         <dl className="project-agreement-metrics">
           {metrics.map(({ label, value }) => (
@@ -72,13 +74,21 @@ export function ProjectAgreementFacts({
           ))}
         </dl>
       )}
-      {scope.crew && (
-        <dl className="project-agreement-crew">
-          <dt>{t.workspaceUi.crew}</dt>
-          <dd className="project-description">{scope.crew}</dd>
-        </dl>
-      )}
-      {scope.notes ? <p className="project-description">{scope.notes}</p> : null}
+      <h4>{t.workspaceUi.additionalNotes}</h4>
+      <dl className="project-agreement-crew">
+        <dt>{t.workspaceUi.crew}</dt>
+        <dd className="project-description">
+          {!scope.crew || /^(không có|none)$/i.test(scope.crew.trim())
+            ? t.workspaceUi.noCrew
+            : scope.crew}
+        </dd>
+        {scope.notes && (
+          <>
+            <dt>{t.workspaceUi.notes}</dt>
+            <dd className="project-description">{scope.notes}</dd>
+          </>
+        )}
+      </dl>
     </>
   );
 }

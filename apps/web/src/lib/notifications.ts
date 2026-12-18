@@ -35,7 +35,10 @@ export function notificationDestination({ bookingId, studioId, event }: Notice) 
       ].includes(event)
     )
       return path + '?tab=gallery';
-    if (['retouchedPhotosDelivered', 'highlightsDueSoon', 'retouchDueSoon'].includes(event))
+    if (
+      event.startsWith('photoPermission_') ||
+      ['retouchedPhotosDelivered', 'highlightsDueSoon', 'retouchDueSoon'].includes(event)
+    )
       return path + '?tab=delivery';
     return path;
   }

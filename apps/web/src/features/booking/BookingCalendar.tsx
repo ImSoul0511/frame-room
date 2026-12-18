@@ -255,6 +255,7 @@ export function BookingCalendar({ bookings, studioId, readOnly = false }: Calend
                       <BookingTimeRange start={booking.scheduledStart} end={booking.scheduledEnd} />
                     </Link>
                     {!readOnly &&
+                    booking.clientId === session?.user.id &&
                     booking.status === 'confirmed' &&
                     selected >= today &&
                     !isOptimisticId(booking.id) ? (

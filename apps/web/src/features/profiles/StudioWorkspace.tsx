@@ -54,7 +54,7 @@ export function StudioWorkspace({
         <div className="studio-identity">
           <UserAvatar name={studio.name} avatarPath={studio.avatarPath} />
           <div>
-            <strong>{studio.name}</strong>
+            <strong title={studio.name}>{studio.name}</strong>
             <small>{manager ? t.studio.manager : t.studio.member}</small>
           </div>
         </div>
@@ -75,7 +75,7 @@ export function StudioWorkspace({
         <Link to="/studio">{t.studioList} →</Link>
       </aside>
       <div className="studio-body" key={match?.pathname ?? tab}>
-        {tab !== 'dashboard' && (
+        {tab !== 'dashboard' && tab !== 'settings' && (
           <p className="eyebrow">
             {studio.name} · {t.studioWorkspace}
           </p>
@@ -94,7 +94,7 @@ export function StudioWorkspace({
           <Messages studio={studio} />
         ) : (
           <>
-            {tab !== 'dashboard' && <h1>{title}</h1>}
+            {tab !== 'dashboard' && tab !== 'team' && tab !== 'settings' && <h1>{title}</h1>}
             {children(tab)}
           </>
         )}

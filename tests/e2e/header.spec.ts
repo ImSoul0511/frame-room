@@ -1,5 +1,15 @@
 import { test, expect, type Page } from '@playwright/test';
 
+async function selectVietnamese(page: Page) {
+  const option = page.getByRole('option', { name: 'Tiếng Việt', exact: true });
+  // The popover scales and translates while opening.
+  await expect(page.locator('.astryx-selector-popup:has([role="option"])')).toHaveCSS(
+    'transform',
+    'none',
+  );
+  await option.click();
+}
+
 test('the header hides on scroll down and returns on scroll up', async ({ page }) => {
   for (const width of [1280, 375]) {
     await page.setViewportSize({ width, height: 900 });
@@ -24,6 +34,11 @@ test('public navigation, footer and account signup use the same destinations on 
   const nav = page.locator('.primary-navigation');
   await expect(nav.getByRole('link', { name: 'Home' })).toHaveAttribute('href', '/home');
   await expect(nav.getByRole('link', { name: 'Explore' })).toHaveAttribute('href', '/explore');
+  await expect(nav.getByRole('link', { name: 'Your Workspace' })).toHaveAttribute('href', '/auth');
+  await nav.getByRole('link', { name: 'Your Workspace' }).click();
+  await expect(page).toHaveURL('/auth');
+  await page.goBack();
+  await expect(page).toHaveURL('/home');
   await nav.getByRole('link').last().click();
   await expect(page).toHaveURL(/\/about$/);
   await expect(page.locator('.about-story h1')).toBeVisible();
@@ -62,7 +77,7 @@ test('language names stay complete and search focus shows only the caret', async
   await input.fill('photo');
   expect(await input.evaluate((node) => (node as HTMLInputElement).selectionStart)).toBe(5);
   await language.click();
-  await page.getByRole('option', { name: 'Tiếng Việt', exact: true }).click();
+  await selectVietnamese(page);
   await expect(page.getByLabel('Ngôn ngữ', { exact: true })).toContainText('Tiếng Việt');
   await page.setViewportSize({ width: 375, height: 900 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
@@ -504,7 +519,7 @@ test('avatar opens profile, keeps settings inside it and signs out', async ({ pa
   });
   await page.goto('/home', { waitUntil: 'domcontentloaded' });
   await page.getByLabel('Language', { exact: true }).click();
-  await page.getByRole('option', { name: 'Tiếng Việt', exact: true }).click();
+  await selectVietnamese(page);
   const avatar = page.locator('.site-header').getByRole('link', { name: 'Hồ sơ', exact: true });
   await page.setViewportSize({ width: 375, height: 900 });
   const avatarBounds = await avatar.boundingBox();
@@ -591,7 +606,7 @@ test('avatar opens profile, keeps settings inside it and signs out', async ({ pa
     await page.setViewportSize({ width: 1280, height: 900 });
   };
   await checkCoverDropdown(false);
-  const profileTabs = page.getByRole('navigation', { name: 'Hồ sơ', exact: true });
+  const profileTabs = page.getByRole('navigation', { name: 'Không gian của bạn', exact: true });
   await expect(profileTabs.getByRole('link', { name: 'Hồ sơ', exact: true })).toHaveAttribute(
     'aria-current',
     'page',
@@ -623,9 +638,9 @@ test('avatar opens profile, keeps settings inside it and signs out', async ({ pa
   await expect(username).toHaveValue('menu_check');
   await expect(save).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Chọn ảnh đại diện' })).toHaveCount(0);
-  await page.locator('.settings-avatar-card-photo').click();
+  await page.locator('.settings-profile-panel .settings-avatar').click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Điều chỉnh ảnh đại diện' }).click();
+  await page.getByRole('button', { name: 'Đổi ảnh đại diện' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Xem ảnh đại diện' })).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Chọn ảnh đại diện' })).toBeVisible();
@@ -694,7 +709,7 @@ test('avatar opens profile, keeps settings inside it and signs out', async ({ pa
   await expect(name).toBeEnabled();
   await expect(username).toBeEnabled();
   await expect(username).toHaveValue('new_check');
-  await expect(page.locator('.settings-avatar-card-username')).toHaveText('@new_check');
+  await expect(page.locator('.settings-avatar-card')).toHaveCount(0);
   await name.fill('Another draft');
   await cancel.click();
   await expect(name).toHaveValue('New Check');
@@ -756,9 +771,7 @@ test('avatar opens profile, keeps settings inside it and signs out', async ({ pa
   await expect(page.locator('.primary-navigation > a')).toHaveText([
     'Trang chủ',
     'Khám phá',
-    'Dự án của bạn',
-    'Lịch chụp',
-    'Tác phẩm',
+    'Không gian của bạn',
     'Giới thiệu',
   ]);
   await expect(profileTabs.getByRole('link')).toHaveText([
@@ -767,6 +780,7 @@ test('avatar opens profile, keeps settings inside it and signs out', async ({ pa
     'Lịch chụp',
     'Dự án của bạn',
     'Tác phẩm',
+    'Gói dịch vụ',
     'Thông báo',
     'Cài đặt',
   ]);

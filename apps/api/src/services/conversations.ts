@@ -11,7 +11,8 @@ import { manageProvider } from './access.js';
 export async function listQuotes(tx: Transaction, conversationId: string) {
   await readConversation(tx, conversationId);
   return tx.rows<PrivateQuote>(
-    `select q.id,q.version,q.terms,b.id as booking_id from conversation_quotes q
+    `select q.id,q.version,q.terms,b.id as booking_id,coalesce(c.photographer_id,c.studio_id) as provider_id,
+    case when c.studio_id is null then 'photographer' else 'studio' end as provider_type from conversation_quotes q
     left join bookings b on b.quote_id=q.id
     join conversations c on c.id=q.conversation_id
     where q.conversation_id=$1 and c.kind='client' order by q.version desc limit 20`,

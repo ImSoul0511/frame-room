@@ -2,15 +2,25 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { loadEnv } from './config/env.js';
 import { PgDatabase, type Transaction } from './repositories/database.js';
-import { insertProject } from './repositories/projects.js';
+import {
+  addProjectMember,
+  answerInvitation,
+  removeProjectMember,
+} from './services/project-members.js';
+import { findProject, insertProject, listProjects } from './repositories/projects.js';
 import {
   createBooking,
   transition,
   assignPhotographer,
   createBrief,
   approveBrief,
+  recordAttendance,
+  proposeCancellation,
+  decideCancellation,
+  setCompletionHold,
+  workspace,
 } from './services/bookings.js';
-import { submitSelection, review, sendMessage } from './services/collaboration.js';
+import { approveProof, submitSelection, review, sendMessage } from './services/collaboration.js';
 import {
   contact,
   listConversations,
@@ -95,6 +105,59 @@ try {
         "insert into photographers(user_id,display_name,genres) values($1,'Test photographer',array['portrait']::genre[]) returning id",
         [photographer],
       );
+      await tx.execute('savepoint invites');
+      const shared = await insertProject(tx, client, 'Invitation test', 'Private details');
+      const invite = async () => {
+        await actor(tx, client);
+        await addProjectMember(tx, client, shared.id, { userId: photographer });
+        return (
+          await tx.one<{ id: string }>(
+            'select id from private.project_invitations where project_id=$1 and response is null',
+            [shared.id],
+          )
+        ).id;
+      };
+      const firstInvite = await invite();
+      await denied(tx, invite, 'project_invite_unavailable');
+      await actor(tx, outsider);
+      await denied(
+        tx,
+        () => answerInvitation(tx, outsider, firstInvite, true),
+        'project_not_found',
+      );
+      await actor(tx, photographer);
+      await denied(tx, () => findProject(tx, shared.id), 'project_not_found');
+      await tx.execute('set local role authenticated');
+      assert.equal(
+        (await tx.rows('select id from creative_projects where id=$1', [shared.id])).length,
+        0,
+      );
+      await denied(tx, () =>
+        tx.execute(
+          "update private.project_invitations set response='accepted',responded_at=now() where id=$1",
+          [firstInvite],
+        ),
+      );
+      await tx.execute('reset role');
+      await answerInvitation(tx, photographer, firstInvite, false);
+      await denied(tx, () => findProject(tx, shared.id), 'project_not_found');
+      const accepted = await invite();
+      await actor(tx, photographer);
+      await answerInvitation(tx, photographer, accepted, true);
+      await denied(
+        tx,
+        () => answerInvitation(tx, photographer, accepted, true),
+        'project_not_found',
+      );
+      const memberProject = await findProject(tx, shared.id);
+      assert.ok(memberProject.groupId);
+      await readConversation(tx, memberProject.groupId);
+      await actor(tx, client);
+      await removeProjectMember(tx, client, shared.id, photographer);
+      await actor(tx, photographer);
+      await denied(tx, () => readConversation(tx, memberProject.groupId!));
+      await tx.execute('rollback to savepoint invites');
+      checks++;
       const managerPh = await tx.one<{ id: string }>(
         "insert into photographers(user_id,display_name,genres) values($1,'Test manager',array['portrait']::genre[]) returning id",
         [manager],
@@ -167,6 +230,155 @@ try {
         "insert into services(owner_type,studio_id,name,genre,duration_minutes,price) values('studio',$1,'Test shoot','portrait',120,1000) returning id",
         [studio.id],
       );
+      await tx.execute('savepoint roster');
+      await actor(tx, client);
+      const team = await insertProject(tx, client, 'PRJ-03 roster', 'Unrelated agreements');
+      const personal = async (provider: string) =>
+        (
+          await tx.one<{ id: string }>(
+            "insert into services(owner_type,photographer_id,name,genre,duration_minutes,price) values('photographer',$1,'Personal shoot','portrait',120,1000) returning id",
+            [provider],
+          )
+        ).id;
+      const first = await personal(ph.id);
+      const second = await personal(managerPh.id);
+      const request = (serviceId: string, owner = client) =>
+        createBooking(tx, owner, {
+          serviceId,
+          projectId: team.id,
+          scheduledStart: '2036-11-11T03:00:00.000Z',
+          addOnIds: [],
+          note: '',
+        });
+      const invitationFor = async (userId: string) => {
+        await actor(tx, client);
+        await addProjectMember(tx, client, team.id, { userId });
+        return (
+          await tx.one<{ id: string }>(
+            'select id from private.project_invitations where project_id=$1 and user_id=$2 and response is null',
+            [team.id, userId],
+          )
+        ).id;
+      };
+      for (const person of [photographer, manager]) {
+        const invitation = await invitationFor(person);
+        await denied(tx, () => request(first), 'roster_pending');
+        assert.equal((await findProject(tx, team.id)).rosterLockedAt, null);
+        await actor(tx, person);
+        await answerInvitation(tx, person, invitation, true);
+        await denied(tx, () => request(first, person));
+      }
+      await actor(tx, client);
+      await denied(
+        tx,
+        async () => {
+          await request(first);
+          throw new Error('simulated_brief_failure');
+        },
+        'simulated_brief_failure',
+      );
+      assert.equal((await findProject(tx, team.id)).rosterLockedAt, null);
+      const firstBooking = await request(first);
+      const locked = (await findProject(tx, team.id)).rosterLockedAt;
+      assert.ok(locked);
+      await denied(tx, () => invitationFor(outsider), 'roster_locked');
+      await denied(
+        tx,
+        () =>
+          tx.execute('insert into project_members(project_id,user_id) values($1,$2)', [
+            team.id,
+            outsider,
+          ]),
+        'roster_locked',
+      );
+      await denied(
+        tx,
+        () =>
+          tx.execute('update creative_projects set roster_locked_at=null where id=$1', [team.id]),
+        'roster_locked',
+      );
+      await denied(tx, () => request(service.id), 'roster_ineligible');
+      await denied(tx, () => request(first), 'bookings_effective_photographer');
+      const other = await request(second);
+      assert.equal((await listProjects(tx)).filter((p) => p.id === team.id).length, 1);
+      const detail = await findProject(tx, team.id);
+      assert.equal(detail.roster?.length, 2);
+      assert.equal(detail.projectBookings?.length, 2);
+      await actor(tx, photographer);
+      const scoped = await findProject(tx, team.id);
+      assert.equal(scoped.bookingId, firstBooking.id);
+      assert.deepEqual(
+        scoped.projectBookings?.map((row) => row.id),
+        [firstBooking.id],
+      );
+      assert.deepEqual(scoped.roster, []);
+      await denied(tx, () => workspace(tx, other.id, photographer));
+      await transition(tx, firstBooking.id, {
+        to: 'rejected',
+        version: firstBooking.version,
+        reason: 'Unavailable',
+        resourceIds: [],
+      });
+      await actor(tx, client);
+      const repeat = await request(first);
+      await transition(tx, repeat.id, {
+        to: 'cancelled',
+        version: repeat.version,
+        reason: 'Change date',
+        resourceIds: [],
+      });
+      assert.equal((await findProject(tx, team.id)).rosterLockedAt, locked);
+      const last = await request(first);
+      assert.equal((await findProject(tx, team.id)).projectBookings?.length, 4);
+      await removeProjectMember(tx, client, team.id, photographer);
+      await actor(tx, photographer);
+      assert.equal((await workspace(tx, last.id, photographer)).booking.id, last.id);
+      await actor(tx, client);
+      await transition(tx, last.id, {
+        to: 'cancelled',
+        version: last.version,
+        reason: 'Withdraw',
+        resourceIds: [],
+      });
+      await denied(tx, () => request(first), 'roster_ineligible');
+      await tx.execute('rollback to savepoint roster');
+      checks++;
+      await tx.execute('savepoint search');
+      const tomorrow = "(now() at time zone 'Asia/Ho_Chi_Minh')::date+1";
+      const matches = async (price: number, scheduled = true) =>
+        (
+          await tx.rows(
+            `select id from public.match_provider_packages('portrait',$2,$2,${scheduled ? tomorrow : 'null'},${scheduled ? '9' : 'null'},null) where id=$1`,
+            [studio.id, price],
+          )
+        ).length;
+      await tx.execute(
+        "insert into services(owner_type,studio_id,name,genre,duration_minutes,price) values('studio',$1,'Other','event',60,500)",
+        [studio.id],
+      );
+      await tx.execute('update studios set availability_public=false where id=$1', [studio.id]);
+      assert.equal(await matches(1000), 0);
+      assert.equal(await matches(1000, false), 1);
+      assert.equal(await matches(500, false), 0);
+      await tx.execute('update studios set availability_public=true where id=$1', [studio.id]);
+      await tx.execute('set local role anon');
+      assert.equal(await matches(1000), 1);
+      await tx.execute('reset role');
+      // A 10am conflict for both crew members blocks a 9am two-hour shoot.
+      await tx.execute(
+        `insert into schedule_entries(photographer_id,during)
+        select id,tstzrange((${tomorrow}+time '10:00') at time zone 'Asia/Ho_Chi_Minh',
+          (${tomorrow}+time '10:30') at time zone 'Asia/Ho_Chi_Minh','[)')
+        from photographers where id in ($1,$2)`,
+        [ph.id, managerPh.id],
+      );
+      assert.equal(await matches(1000), 0);
+      await tx.execute('update services set duration_minutes=60 where id=$1', [service.id]);
+      assert.equal(await matches(1000), 1);
+      await tx.execute('update services set is_active=false where id=$1', [service.id]);
+      assert.equal(await matches(1000), 0);
+      await tx.execute('rollback to savepoint search');
+      checks++;
       const content = {
         title: 'Agreed portrait',
         concept: 'Natural light',
@@ -218,6 +430,50 @@ try {
       assert.equal(b.status, 'confirmed');
       assert.equal(b.agreedBriefVersion, 1);
       checks++;
+      await tx.execute('savepoint cancellation');
+      await actor(tx, client);
+      const withdraw = (reason: string) =>
+        transition(tx, collision.id, {
+          version: collision.version,
+          to: 'cancelled',
+          reason,
+          resourceIds: [],
+        });
+      await denied(tx, () => withdraw(''), 'reason_required');
+      assert.equal((await withdraw('Unable to attend')).status, 'cancelled');
+      await proposeCancellation(tx, b.id, client, 'Schedule change');
+      await denied(tx, () => decideCancellation(tx, b.id, client, true), 'counterparty_required');
+      await actor(tx, manager);
+      await decideCancellation(tx, b.id, manager, false);
+      assert.equal((await workspace(tx, b.id, manager)).booking.status, 'confirmed');
+      await proposeCancellation(tx, b.id, manager, 'Resource unavailable');
+      await actor(tx, client);
+      await decideCancellation(tx, b.id, client, true);
+      assert.equal((await workspace(tx, b.id, client)).booking.status, 'cancelled');
+      assert.equal(
+        (await tx.rows('select id from schedule_entries where booking_id=$1', [b.id])).length,
+        0,
+      );
+      checks++;
+      await tx.execute('rollback to savepoint cancellation');
+      await tx.execute('savepoint proposed_revision');
+      await denied(tx, () => createBrief(tx, b.id, manager, content), 'forbidden');
+      await actor(tx, client);
+      const proposed = await createBrief(tx, b.id, client, {
+        ...content,
+        concept: 'A revised request',
+      });
+      assert.equal((await workspace(tx, b.id, client)).booking.agreedBriefVersion, 1);
+      await actor(tx, photographer);
+      await denied(tx, () => approveBrief(tx, b.id, proposed.id, photographer));
+      await actor(tx, manager);
+      await denied(tx, () => approveBrief(tx, b.id, initial.brief.id, manager), 'stale_brief');
+      await approveBrief(tx, b.id, proposed.id, manager);
+      assert.equal(
+        (await workspace(tx, b.id, manager)).booking.agreedBriefVersion,
+        proposed.version,
+      );
+      await tx.execute('rollback to savepoint proposed_revision');
       await denied(tx, () => confirm(collision.id, collision.version));
       assert.equal(
         (
@@ -343,12 +599,30 @@ try {
         "insert into deliveries(booking_id,storage_path,file_name,mime_type,selection_round) values($1,$2,'final.webp','image/webp',1)",
         [b.id, `${b.id}/${randomUUID()}.webp`],
       );
+      const deliver = () =>
+        transition(tx, b.id, { to: 'delivered', version: b.version, reason: '', resourceIds: [] });
+      await denied(tx, deliver, 'selection_delivery_required');
+      await actor(tx, client);
+      await approveProof(tx, b.id, client);
+      await actor(tx, manager);
+      await recordAttendance(tx, b.id, manager, [managerPh.id]);
       b = await transition(tx, b.id, {
         to: 'delivered',
         version: b.version,
         reason: '',
         resourceIds: [],
       });
+      assert.ok(b.completionDueAt);
+      await denied(
+        tx,
+        () =>
+          setCompletionHold(tx, b.id, {
+            hold: true,
+            version: b.version,
+            reason: 'Provider cannot grant a hold',
+          }),
+        'forbidden',
+      );
       await actor(tx, client);
       b = await transition(tx, b.id, {
         to: 'completed',
@@ -356,6 +630,29 @@ try {
         reason: '',
         resourceIds: [],
       });
+      await denied(
+        tx,
+        () =>
+          createBooking(tx, client, {
+            serviceId: service.id,
+            projectId: b.projectId,
+            scheduledStart: '2036-12-01T02:00:00Z',
+            addOnIds: [],
+            note: '',
+          }),
+        'bookings_effective_studio',
+      );
+      const finished = await workspace(tx, b.id, client);
+      assert.ok(finished.previewSentAt && finished.finalSentAt);
+      assert.equal(
+        (
+          await tx.rows(
+            "select id from notifications where booking_id=$1 and event='bookingUpdated'",
+            [b.id],
+          )
+        ).length,
+        0,
+      );
       await review(tx, client, b.id, { rating: 5, comment: 'Verified journey' });
       checks++;
       await denied(tx, () => review(tx, client, b.id, { rating: 1, comment: 'Duplicate' }));

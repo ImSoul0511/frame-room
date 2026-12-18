@@ -37,7 +37,17 @@ function DirectInbox({ selection }: { selection: InboxSelection }) {
 }
 
 function ProjectMessageRedirect({ projectId }: { projectId: string }) {
+  const [params] = useSearchParams();
+  const booking = params.get('booking');
   const thread = useApi<Conversation[]>(`/v1/project-conversations?project=${projectId}`);
   if (!thread.data) return <QueryState query={thread} />;
-  return <Navigate replace to={inboxUrl({ id: thread.data[0]?.id, kind: 'project' })} />;
+  return (
+    <Navigate
+      replace
+      to={inboxUrl({
+        id: thread.data.find((item) => !booking || item.bookingId === booking)?.id,
+        kind: 'project',
+      })}
+    />
+  );
 }

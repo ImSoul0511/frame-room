@@ -25,10 +25,10 @@ export const inboxUrl = ({ id, kind, tab, showWorkList }: InboxSelection = {}) =
         ? '/messages?tab=studio'
         : '/messages';
 
-export const projectMessagesUrl = (projectId: string, studioId?: string) =>
-  studioId
+export const projectMessagesUrl = (projectId: string, studioId?: string, bookingId?: string) =>
+  (studioId
     ? `/studio/${studioId}?tab=messages&project=${projectId}`
-    : `/messages?project=${projectId}`;
+    : `/messages?project=${projectId}`) + (bookingId ? '&booking=' + bookingId : '');
 
 export function useInboxConversations(path: string, enabled = true) {
   const refreshInterval = 15_000;
@@ -49,17 +49,21 @@ export function useMessageActivity(enabled: boolean) {
   );
 }
 
-export function refreshInbox(client: QueryClient, userId: string) {
+export function refreshInbox(
+  client: QueryClient,
+  userId: string,
+  scope?: 'direct' | 'project' | 'team',
+) {
   return client.invalidateQueries({
     predicate: ({ queryKey: [kind, user, path] }) =>
       kind === 'api' &&
       user === userId &&
       typeof path === 'string' &&
       [
-        activityPath,
-        '/v1/conversations',
-        '/v1/project-conversations',
-        '/v1/team-conversations',
+        !scope && activityPath,
+        (!scope || scope === 'direct') && '/v1/conversations',
+        (!scope || scope === 'project') && '/v1/project-conversations',
+        (!scope || scope === 'team') && '/v1/team-conversations',
       ].includes(path.split('?')[0]),
   });
 }

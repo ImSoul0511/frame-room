@@ -2,6 +2,20 @@ import { adminRoles } from '@frameroom/shared';
 
 export const studioRoles = ['photographer', 'studio_manager'] as const;
 
+export function isPersonalWorkspacePath(pathname: string) {
+  const [, section, child] = pathname.split('/');
+  if (section === 'studio' || section === 'messages') return !child;
+  return [
+    'profile',
+    'settings',
+    'notifications',
+    'bookings',
+    'projects',
+    'portfolio',
+    'service-packages',
+  ].includes(section);
+}
+
 export function hasStudioAccess(roles: readonly string[] = []) {
   return studioRoles.some((role) => roles.includes(role));
 }

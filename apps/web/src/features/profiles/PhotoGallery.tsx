@@ -1,4 +1,9 @@
 import { useState } from 'react';
+import {
+  clearPhotoFieldErrors,
+  isPhotoCaptionTooLong,
+  photoSubmitError,
+} from '../catalog/photo-metadata';
 import { PhotoFields, type PhotoInfo } from '../catalog/PhotoFields';
 import { Action, Feedback, Form, Modal } from '../../components/ui';
 import { useStrings } from '../../lib/i18n';
@@ -89,18 +94,22 @@ function EditPhoto({ photo, onDone }: { photo: Image; onDone: () => void }) {
     .filter((tag) => tag.assignmentSource && tag.assignmentSource !== 'manual')
     .map((tag) => tag.id);
   const [info, setInfo] = useState(initial);
+  const [error, setError] = useState<Error>();
   const changes = {
     ...(info.caption.trim() !== initial.caption && { caption: info.caption.trim() }),
     ...(info.provenance !== initial.provenance && { provenance: info.provenance }),
     ...(info.tagIds !== initial.tagIds && { tagIds: info.tagIds }),
   };
-  const save = useTask(async () => {
-    await patch(`/v1/portfolio-images/${photo.id}`, changes);
-    onDone();
-  });
+  const save = useTask(
+    async () => {
+      await patch(`/v1/portfolio-images/${photo.id}`, changes);
+      onDone();
+    },
+    { onMutate: () => setError(undefined), onError: setError },
+  );
   const disabled =
     !Object.keys(changes).length ||
-    info.caption.trim().length > 300 ||
+    isPhotoCaptionTooLong(info.caption) ||
     (changes.tagIds && changes.tagIds.length > 20);
   return (
     <Form
@@ -113,10 +122,14 @@ function EditPhoto({ photo, onDone }: { photo: Image; onDone: () => void }) {
         <PhotoFields
           value={info}
           automatic={automatic}
-          onChange={(fields) => setInfo({ ...info, ...fields })}
+          error={error}
+          onChange={(fields) => {
+            setInfo({ ...info, ...fields });
+            setError((previous) => clearPhotoFieldErrors(previous, fields));
+          }}
         />
       </fieldset>
-      <Feedback error={save.error} />
+      <Feedback error={photoSubmitError(error)} />
       <div className="row wrap">
         <Action type="submit" disabled={disabled} pending={save.isPending}>
           {t.save}

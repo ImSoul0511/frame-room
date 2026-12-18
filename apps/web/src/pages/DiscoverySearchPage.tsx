@@ -4,7 +4,7 @@ import { useInfiniteQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
 import { genres, maxEmailLength } from '@frameroom/shared';
 import { Action, QueryState, Select } from '../components/ui';
-import { MoneyField } from '../components/MoneyField';
+import { PackageFilters, usePackageFilters } from '../features/catalog/PackageFilters';
 import { PhotoDiscoveryGrid } from '../features/catalog/PhotoDiscoveryGrid';
 import { useDiscoveryPhotos } from '../features/catalog/useDiscoveryPhotos';
 import { TagFilterDialog } from '../features/catalog/TagFilterDialog';
@@ -35,8 +35,7 @@ function DiscoverySearch() {
   const query = (params.get('q') ?? '').trim();
   const city = params.get('city') ?? '';
   const genre = params.get('genre') ?? '';
-  const priceMax = params.get('priceMax') ?? '';
-  const ratingMin = params.get('ratingMin') ?? '';
+  const filters = usePackageFilters(params);
   const sort =
     params.get('sort') ?? (mode === 'style' ? (query ? 'relevance' : 'newest') : 'rating');
   const selectedTags = [
@@ -45,25 +44,28 @@ function DiscoverySearch() {
   const [draftQuery, setDraftQuery] = useState(query);
   const [draftCity, setDraftCity] = useState(city);
   const [draftGenre, setDraftGenre] = useState(genre);
-  const [draftPrice, setDraftPrice] = useState(priceMax);
-  const [draftRating, setDraftRating] = useState(ratingMin);
 
   const [filtersOpen, setFiltersOpen] = useState(false);
   const filterCount = [
     city,
     genre,
-    ...(mode === 'style' ? selectedTags : [priceMax, ratingMin]),
+    ...(mode === 'style' ? selectedTags : Object.values(filters.applied)),
   ].filter(Boolean).length;
   const applySearch = (draftTags = selectedTags) => {
     const next = new URLSearchParams(params);
     const searchPhotos = mode === 'style' && !targetsProvider(draftQuery);
+    if (mode !== 'style') {
+      if (filters.error) {
+        setFiltersOpen(true);
+        return;
+      }
+      filters.write(next, filters.draft);
+    }
     if (mode === 'style' && !searchPhotos) clearPhotoFilters(next);
     for (const [key, value] of [
       ['q', searchPhotos ? draftQuery.trim() : providerTerm(draftQuery)],
       ['city', draftCity],
       ['genre', draftGenre],
-      ['priceMax', mode === 'style' ? '' : draftPrice],
-      ['ratingMin', mode === 'style' ? '' : draftRating],
     ]) {
       if (value) next.set(key, value);
       else next.delete(key);
@@ -80,8 +82,8 @@ function DiscoverySearch() {
     mode === 'style',
   );
   const photographers = useInfiniteQuery({
-    queryKey: ['api', 'discovery-providers', query, city, genre, priceMax, ratingMin, sort],
-    enabled: mode === 'photographers',
+    queryKey: ['api', 'discovery-providers', query, city, genre, filters.applied, sort],
+    enabled: mode === 'photographers' && !filters.invalid,
     ...resultCache,
     initialPageParam: 1,
     queryFn: ({ pageParam, signal }) => {
@@ -89,8 +91,7 @@ function DiscoverySearch() {
       if (query) search.set('q', query);
       if (city) search.set('city', city);
       if (genre) search.set('genre', genre);
-      if (priceMax) search.set('priceMax', priceMax);
-      if (ratingMin) search.set('ratingMin', ratingMin);
+      filters.write(search, filters.applied);
       if (sort === 'price') search.set('sort', sort);
       return api<(import('@frameroom/shared').Provider & { coverUrl?: string | null })[]>(
         `/v1/explore?${search}`,
@@ -118,8 +119,7 @@ function DiscoverySearch() {
       if (value) next.set(key, value);
       else next.delete(key);
     }
-    next.delete('priceMax');
-    next.delete('ratingMin');
+
     if (nextMode === 'style') {
       next.set('mode', 'style');
       if (draftQuery.trim().length > 120) next.delete('q');
@@ -227,8 +227,7 @@ function DiscoverySearch() {
               if (filtersOpen) {
                 setDraftCity(city);
                 setDraftGenre(genre);
-                setDraftPrice(priceMax);
-                setDraftRating(ratingMin);
+                filters.reset();
               }
               setFiltersOpen(!filtersOpen);
             }}
@@ -245,7 +244,10 @@ function DiscoverySearch() {
               applySearch();
             }}
           >
-            <h2>{t.discovery.filters}</h2>
+            <h2>
+              {t.discovery.filters}
+              {filterCount > 0 && ' (' + filterCount + ')'}
+            </h2>
             <ProvinceSelect value={draftCity} onChange={setDraftCity} />
             <Select label={t.genres} value={draftGenre} onChange={setDraftGenre}>
               <option value="">{t.all}</option>
@@ -258,53 +260,36 @@ function DiscoverySearch() {
             {mode === 'style' ? (
               <TagFilterDialog selected={selectedTags} onChange={applySearch} />
             ) : (
-              <>
-                <MoneyField
-                  label={t.workspaceUi.maxPrice}
-                  value={draftPrice}
-                  onChange={setDraftPrice}
-                />
-                <Select
-                  label={t.workspaceUi.minRating}
-                  value={draftRating}
-                  onChange={setDraftRating}
-                >
-                  <option value="">{t.all}</option>
-                  {[1, 2, 3, 4, 5].map((value) => (
-                    <option key={value} value={value}>
-                      {value} ★
-                    </option>
-                  ))}
-                </Select>
-              </>
+              <PackageFilters filters={filters} />
             )}
-            <Action type="submit">{t.discovery.apply}</Action>
-            <button
-              type="button"
-              className="text-button"
-              onClick={() => {
-                setDraftCity('');
-                setDraftGenre('');
-                setDraftPrice('');
-                setDraftRating('');
+            <div className="row wrap">
+              <Action type="submit" disabled={mode !== 'style' && Boolean(filters.error)}>
+                {t.discovery.apply}
+              </Action>
+              <button
+                type="button"
+                className="text-button"
+                onClick={() => {
+                  setDraftCity('');
+                  setDraftGenre('');
 
-                const next = new URLSearchParams(params);
-                next.delete('city');
-                next.delete('genre');
-                next.delete('priceMax');
-                next.delete('ratingMin');
-                next.delete('tag');
-                next.delete('tags');
-                setParams(next);
-              }}
-            >
-              {t.explore.clear}
-            </button>
+                  const next = new URLSearchParams(params);
+                  next.delete('city');
+                  next.delete('genre');
+                  filters.clear(next);
+                  next.delete('tag');
+                  next.delete('tags');
+                  setParams(next);
+                }}
+              >
+                {t.explore.clear}
+              </button>
+            </div>
           </form>
         </aside>
         <div
           className="discovery-results"
-          aria-busy={activeQuery.isPending || activeQuery.isFetchingNextPage}
+          aria-busy={activeQuery.isLoading || activeQuery.isFetchingNextPage}
         >
           {mode === 'style' && (
             <div className="discovery-sort">
@@ -337,7 +322,11 @@ function DiscoverySearch() {
               {t.discovery.resultsFor} “{query}”
             </p>
           ) : null}
-          <QueryState query={activeQuery} />
+          {mode === 'photographers' && filters.invalid ? (
+            <p role="alert">{filters.invalid}</p>
+          ) : (
+            <QueryState query={activeQuery} />
+          )}
           {(mode === 'style' && results.isSuccess && !portfolios.length) ||
           (mode === 'photographers' && photographers.isSuccess && !people.length) ? (
             <p className="empty-state" role="status">

@@ -35,6 +35,7 @@ export async function confirmAction(tx: Transaction, userId: string, id: string)
     const { brief } = z.object({ brief: briefContentSchema }).parse(a.payload);
     // Access to an unbooked studio project here already requires studio management.
     requireCondition(p.ownerId === userId || p.studioId || b, 403);
+    requireCondition(b || !p.rosterLockedAt, 409, 'booking_required');
     if (b) await createBrief(tx, b.id, userId, brief);
     else
       await tx.execute('update creative_projects set brief=$2,version=version+1 where id=$1', [
@@ -48,7 +49,6 @@ export async function confirmAction(tx: Transaction, userId: string, id: string)
     ]);
     await milestone(tx, userId, room.id, milestoneInputSchema.parse(a.payload));
   } else if (a.kind === 'request_booking') {
-    requireCondition(!b, 409, 'already_booked');
     const payload = bookingInputSchema.parse({ ...a.payload, projectId: p.id });
     await createBooking(tx, userId, payload);
   } else if (a.kind === 'reschedule_booking') {

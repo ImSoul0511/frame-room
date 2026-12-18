@@ -80,6 +80,7 @@ async function prepare(
   await page.addInitScript(
     ({ key, session, language }) => {
       localStorage.setItem('frameroom.language', language);
+      localStorage.setItem('frameroom.theme', 'light');
       localStorage.setItem(key, JSON.stringify(session));
     },
     {
@@ -107,8 +108,10 @@ async function prepare(
   ];
   const studioMonths: (string | null)[] = [];
   const createdBlocks: Record<string, string>[] = [];
+  const requested: string[] = [];
   await page.route('**/v1/**', (route) => {
     const { pathname: path, searchParams } = new URL(route.request().url());
+    requested.push(path + (searchParams.size ? '?' + searchParams : ''));
     const reply = (data: unknown) => route.fulfill({ json: { data } });
     if (studio && path === '/v1/me/studios') {
       return reply([
@@ -125,10 +128,47 @@ async function prepare(
       ]);
     }
     if (studio && path === `/v1/studios/${studioId}/dashboard`) {
+      const completed = bookings.filter((b) => b.status === 'completed').length;
       return reply({
-        stats: { bookings: 1, completed: 0, completedValue: '0' },
+        stats: {
+          bookings: bookings.length,
+          completed,
+          completedValue: String(completed * 4250000),
+        },
         upcoming: [proofing],
       });
+    }
+    if (studio && path === '/v1/bookings') {
+      const filter = searchParams.get('studioStatus');
+      const visible = bookings.filter((booking) => {
+        if (booking.id === 'manager-only' && studio === 'photographer') return false;
+        if (filter === 'pending') return booking.status === 'pending';
+        if (filter === 'upcoming')
+          return (
+            booking.status === 'confirmed' && Date.parse(booking.scheduledEnd) > fixedNow.getTime()
+          );
+        return true;
+      });
+      return reply(visible.map((booking) => ({ ...booking, studioId })));
+    }
+    if (studio && path === '/v1/creative-projects' && bookings.length) {
+      return reply([
+        { id: 'archive', title: 'Archived project', studioId, archived: true },
+        ...(studio === 'photographer'
+          ? [{ id: 'private', title: 'Manager request', studioId, bookingStatus: 'pending' }]
+          : []),
+        {
+          id: 'studio-project',
+          title: 'Portrait campaign',
+          studioId,
+          bookingStatus: 'in_progress',
+        },
+        { id: 'past-project', title: 'Completed campaign', studioId, bookingStatus: 'completed' },
+        { id: 'outside-project', title: 'Outside project', studioId: 'elsewhere' },
+        { id: 'editorial', title: 'Winter editorial', studioId, bookingStatus: 'proofing' },
+        { id: 'family', title: 'Family portraits', studioId, bookingStatus: 'confirmed' },
+        { id: 'fourth', title: 'Fourth project', studioId },
+      ]);
     }
     if (studio && path === `/v1/studios/${studioId}/schedule`) {
       const monthStart = searchParams.get('from');
@@ -173,7 +213,7 @@ async function prepare(
     return reply(data);
   });
   await page.goto(studio ? `/studio/${studioId}` : '/bookings');
-  return { studioMonths, createdBlocks };
+  return { studioMonths, createdBlocks, requested };
 }
 
 test('the month marks occupied dates in purple and opens a timeline only on selection', async ({
@@ -320,11 +360,123 @@ test('cancelled and rejected bookings leave the list empty', async ({ page }) =>
   await expect(page.locator('.agenda-timeline')).toHaveCount(0);
 });
 
-test('the studio overview shows its own monthly calendar and creates blocks in Vietnam time', async ({
+async function captureDashboard(page: Page, state: 'populated' | 'empty') {
+  const dashboard = page.locator('.studio-dashboard');
+  for (const width of [1280, 1024, 375, 320]) {
+    await page.setViewportSize({ width, height: 840 });
+    await page.evaluate(() => document.fonts.ready);
+    for (const theme of ['light', 'dark']) {
+      if ((await page.locator('html').getAttribute('data-theme')) !== theme)
+        await page.locator('.theme-switcher').click();
+      await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+      await expectReadableText(dashboard.locator('.studio-dashboard-panel-heading a').first());
+      await expectReadableText(dashboard.locator('.studio-metric > div').first());
+      if (state === 'empty') await expectReadableText(dashboard.locator('[role=status] p').first());
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        width,
+      );
+      const layout = await dashboard.evaluate((root) => {
+        const panels = Array.from(root.querySelectorAll('[role=region]'), (el) =>
+          el.getBoundingClientRect(),
+        );
+        const metrics = Array.from(root.querySelectorAll('.studio-metric strong'));
+        return {
+          overflow: Array.from(root.querySelectorAll('*'))
+            .filter((el) => el.clientWidth && el.scrollWidth > el.clientWidth + 1)
+            .map((el) => el.className || el.tagName),
+          fullAgenda: panels[0].width === root.getBoundingClientRect().width,
+          alignedValues: metrics.every((el) => el.clientHeight === metrics[0].clientHeight),
+          balanced: Math.abs(panels[1].width - panels[2].width) < 1,
+          stacked: panels[2].top >= panels[1].bottom,
+        };
+      });
+      await page.screenshot({
+        path: `.artifacts/studio-dashboard-${state}-${width}-${theme}.png`,
+        animations: 'disabled',
+        fullPage: true,
+      });
+      expect(layout, `${state} at ${width}px in ${theme} mode`).toEqual({
+        overflow: [],
+        fullAgenda: true,
+        alignedValues: true,
+        balanced: true,
+        stacked: width < 1280,
+      });
+    }
+  }
+}
+
+test('the studio dashboard shows a bounded agenda and Bookings retains the calendar and blocks', async ({
   page,
 }) => {
-  const { studioMonths, createdBlocks } = await prepare(page, undefined, 'en', 'manager');
+  const future = Array.from({ length: 3 }, (_, i) => ({
+    ...confirmed[0],
+    id: 'future-' + i,
+    serviceName: 'Future shoot ' + i,
+    scheduledStart: `2030-12-${10 + i}T01:00:00Z`,
+    scheduledEnd: `2030-12-${10 + i}T03:00:00Z`,
+  }));
+  const { studioMonths, createdBlocks } = await prepare(
+    page,
+    [
+      ...future,
+      ...confirmed,
+      proofing,
+      ...excluded,
+      { ...pending, serviceName: 'Studio headshots', clientName: 'Minh Tran' },
+      ...future.map((b, i) => ({
+        ...b,
+        id: 'request-' + i,
+        status: 'pending',
+        serviceName: ['Brand portraits', 'Engagement shoot', 'Fourth request'][i],
+        clientName: ['An Nguyen', 'Mai Le', 'Hanh Bui'][i],
+      })),
+      { ...confirmed[0], status: 'completed', id: 'past' },
+    ],
+    'en',
+    'manager',
+  );
   const calendar = page.locator('.calendar-panel');
+  await expect(calendar).toHaveCount(0);
+  const agenda = page.locator('.studio-agenda-panel');
+  const rows = agenda.locator('.studio-agenda-entry');
+  await expect(rows).toHaveCount(5);
+  await expect(rows.locator('div strong')).toHaveText(
+    [confirmed[1], confirmed[2], confirmed[0], ...future.slice(0, 2)].map((b) => b.serviceName),
+  );
+  await expect(rows.first()).toContainText(confirmed[1].clientName);
+  await expect(rows.first().locator('time')).toContainText('23:00');
+  await expect(rows.first().locator('.status')).toHaveText('Confirmed');
+  await expect(rows.first()).toHaveAttribute('href', `/studio/${studioId}/bookings/overnight`);
+  await expect(page.locator('.studio-dashboard-secondary .status-pending')).toHaveText([
+    'Pending',
+    'Pending',
+    'Pending',
+  ]);
+  await expect(page.getByText('Fourth request')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: /Portrait campaign/ })).toHaveAttribute(
+    'href',
+    `/studio/${studioId}/projects/studio-project`,
+  );
+  await expect(page.getByText('Completed campaign')).toHaveCount(0);
+  await expect(page.getByText('Outside project')).toHaveCount(0);
+  await expect(page.getByText('Archived project')).toHaveCount(0);
+  await expect(page.getByText('Fourth project')).toHaveCount(0);
+  await expect(page.locator('.studio-work-row')).toHaveCount(3);
+  await expect(page.locator('.stats-grid strong')).toHaveText(['14', '1', '₫4,250,000']);
+  const dashboard = page.locator('.studio-dashboard');
+  for (const tab of ['settings', 'requests', 'projects'])
+    await expect(dashboard.locator(`a[href="/studio/${studioId}?tab=${tab}"]`)).toBeVisible();
+  await expect(dashboard.getByRole('link', { name: 'Public profile' })).toHaveAttribute(
+    'href',
+    `/providers/studio/${studioId}`,
+  );
+  await expect(page.getByText('Completed booking value')).toBeVisible();
+  expect(studioMonths).toEqual([]);
+  await captureDashboard(page, 'populated');
+  await page.setViewportSize({ width: 1280, height: 840 });
+  await agenda.getByRole('link', { name: 'View bookings' }).click();
+  await expect(page).toHaveURL(new RegExp(`/studio/${studioId}[?]tab=bookings$`));
   await expect(calendar.getByText('Upcoming shoots')).toBeVisible();
   await expect(calendar.locator('.is-occupied')).toHaveCount(2);
   await expect(calendar.locator('.agenda-timeline')).toHaveCount(0);
@@ -363,8 +515,29 @@ test('the studio overview shows its own monthly calendar and creates blocks in V
 test('a studio photographer sees studio information and their assignments in place', async ({
   page,
 }) => {
-  await prepare(page, undefined, 'en', 'photographer');
+  const { requested } = await prepare(
+    page,
+    [
+      ...confirmed,
+      pending,
+      { ...confirmed[0], id: 'manager-only', serviceName: 'Unassigned shoot' },
+    ],
+    'en',
+    'photographer',
+  );
   const calendar = page.locator('.calendar-panel');
+  await expect(calendar).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Your assigned shoots' })).toBeVisible();
+  await expect(page.locator('.studio-agenda-entry')).toHaveCount(3);
+  await expect(page.getByText('Unassigned shoot')).toHaveCount(0);
+  await expect(page.getByText('Manager request')).toHaveCount(0);
+  await expect(page.locator('.stats-grid')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Booking requests' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: /Portrait campaign/ })).toBeVisible();
+  expect(requested).not.toContain(`/v1/studios/${studioId}/dashboard`);
+  expect(requested.some((url) => url.includes('studioStatus=pending'))).toBe(false);
+  await page.screenshot({ path: '.artifacts/studio-dashboard-photographer.png', fullPage: true });
+  await page.locator('.studio-agenda-panel').getByRole('link', { name: 'View bookings' }).click();
   await expect(calendar.getByText('Your assigned shoots')).toBeVisible();
   await expect(calendar.locator('.is-occupied')).toHaveCount(2);
   await calendar.locator('.calendar-day').nth(6).click();
@@ -395,4 +568,21 @@ test('a studio photographer sees studio information and their assignments in pla
   await expect(page.getByRole('dialog', { name: 'Leave studio' })).toBeVisible();
   await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
   await expect(page.getByRole('button', { name: 'Leave studio' })).toBeVisible();
+});
+
+test('the empty studio dashboard remains compact and localized on mobile', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 840 });
+  await prepare(page, [], 'vi', 'manager');
+  await page.locator('.theme-switcher').click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  const agenda = page.locator('.studio-agenda-panel');
+  await expect(agenda.getByRole('heading', { name: 'Lịch sắp tới' })).toBeVisible();
+  await expect(agenda.getByRole('status')).toContainText('Chưa có lịch chụp sắp tới');
+  await expect(page.locator('.studio-dashboard [role=status] h3')).toHaveCount(3);
+  await expect(page.locator('.studio-dashboard [role=status] p')).toHaveCount(3);
+  await expect(page.locator('.stats-grid strong')).toHaveText(['0', '0', '0 ₫']);
+  await expect(agenda.getByRole('link', { name: 'Xem lịch đặt' })).toBeVisible();
+  await expect(agenda.locator('.studio-agenda-entry')).toHaveCount(0);
+  expect((await agenda.boundingBox())?.height).toBeLessThan(180);
+  await captureDashboard(page, 'empty');
 });

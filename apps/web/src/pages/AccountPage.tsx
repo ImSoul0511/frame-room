@@ -7,6 +7,7 @@ import { dateTime, patch, supabase, profileImageUrl, upload } from '../lib/api';
 import type { ProviderDetail } from '../lib/types';
 import { QueryState } from '../components/ui';
 import { AvatarEditor, PhotoEditButton } from '../features/catalog/AvatarEditor';
+import { coverFrameStyle } from '../features/catalog/cover-frame';
 import { ProviderProfile } from '../features/profiles/ProviderProfile';
 import { PersonalServices } from '../features/catalog/PersonalServices';
 import { BotanicalSpray } from '../components/BotanicalSpray';
@@ -77,6 +78,7 @@ function ClientProfile() {
     <div className="public-profile account-overview">
       <div className="account-portrait">
         <div
+          style={cover ? coverFrameStyle : undefined}
           className={
             cover ? 'profile-cover profile-cover-custom' : 'profile-cover profile-cover-empty'
           }

@@ -17,7 +17,7 @@ export function ChangePassword() {
     <div className="settings-password">
       <button
         ref={trigger}
-        className="text-button settings-password-toggle"
+        className="settings-button"
         type="button"
         aria-expanded={open}
         onClick={() => {
@@ -146,7 +146,7 @@ function PasswordForm({ onCancel, onSaved }: { onCancel: () => void; onSaved: ()
         </>
       ) : null}
       <Feedback error={error} />
-      <div className="row wrap">
+      <div className="profile-update-action">
         <Action
           type="submit"
           pending={pending === 'save'}

@@ -203,6 +203,10 @@ Ordinary registration starts with a client profile. Clients discover, book, sele
 | Le Quoc Khai            | Backend          | Database     |
 | Dao Thi Quynh Anh       | AI Search/CV, QA | Docs         |
 
+## Refresh demo identities
+
+The local seed assigns six fictional Vietnamese photographer identities. To preview a refresh of older demo profiles against a configured database, run `pnpm --filter api exec tsx src/refresh-demo-identities.ts`. A match requires the seeded Auth email, username, photography category, previous display names and previous biography. The preview lists the matching account and photographer IDs. After review, the same command with `--apply` updates only the display names and photographer biography. Obtain explicit approval before running the update against a hosted database.
+
 ## Demo media
 
 Use synthetic accounts and permitted internal educational images. Record source, collected_at, and license_note and exclude personal contact information. The portfolio media endpoint checks current publication and moderation state before serving a managed Storage object.

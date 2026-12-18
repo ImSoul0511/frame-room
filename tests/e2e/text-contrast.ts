@@ -1,8 +1,8 @@
 import { expect, type Locator } from '@playwright/test';
 
-export async function expectReadableText(locator: Locator) {
+export async function expectReadableText(locator: Locator, pseudo?: '::placeholder') {
   await expect(locator).toBeVisible();
-  const contrast = await locator.evaluate((element) => {
+  const contrast = await locator.evaluate((element, pseudo) => {
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = 1;
     const context = canvas.getContext('2d')!;
@@ -24,9 +24,13 @@ export async function expectReadableText(locator: Locator) {
     paint('white');
     backgrounds.forEach(paint);
     const background = luminance();
-    paint(getComputedStyle(element).color);
+    context.globalAlpha = pseudo ? Number(getComputedStyle(element, pseudo).opacity) : 1;
+    for (let parent: Element | null = element; parent; parent = parent.parentElement) {
+      context.globalAlpha *= Number(getComputedStyle(parent).opacity);
+    }
+    paint(getComputedStyle(element, pseudo).color);
     const text = luminance();
     return (Math.max(text, background) + 0.05) / (Math.min(text, background) + 0.05);
-  });
+  }, pseudo);
   expect(contrast, `Text contrast for ${locator}`).toBeGreaterThanOrEqual(4.5);
 }

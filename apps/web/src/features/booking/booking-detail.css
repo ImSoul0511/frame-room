@@ -23,6 +23,29 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+.brief-version {
+  display: grid;
+  gap: 0.625rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.brief-version + .brief-version {
+  border-top: 1px solid var(--fr-line);
+  padding-top: 1rem;
+}
+.brief-version :is(h3, h4, dl, p) {
+  margin: 0;
+}
+.brief-version h4 {
+  font-size: 0.875rem;
+  margin-top: 0.25rem;
+}
+.brief-version .project-agreement-crew {
+  display: grid;
+  grid-template-columns: minmax(6rem, 30%) 1fr;
+  gap: 0.5rem;
+  align-items: baseline;
+}
 .sample-photo strong {
   display: block;
   margin-bottom: 0.4rem;

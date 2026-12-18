@@ -1,5 +1,6 @@
+import { coverFrameStyle } from '../catalog/cover-frame';
 import { useState, type ReactNode } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { ProviderWorks } from './ProviderWorks';
 import type { Service } from '@frameroom/shared';
 import type { ProviderDetail } from '../../lib/types';
@@ -31,6 +32,8 @@ export function ProviderProfile({
   const t = useStrings();
   const { provider, services, portfolios, reviews } = detail;
   const [params, setParams] = useSearchParams();
+  const { pathname, search, hash } = useLocation();
+  const serviceOrigin = { serviceBack: pathname + search + hash };
   const tabs = ['works', 'about', 'services', 'reviews'] as const;
   const tab = tabs.find((key) => key === params.get('tab')) ?? 'works';
   const project = params.get('project');
@@ -42,7 +45,10 @@ export function ProviderProfile({
   return (
     <div className={coverAction ? 'public-profile account-overview' : 'public-profile'}>
       <div className={coverAction ? 'account-portrait' : undefined}>
-        <div className={`profile-cover ${cover ? 'profile-cover-custom' : 'profile-cover-empty'}`}>
+        <div
+          className={`profile-cover ${cover ? 'profile-cover-custom' : 'profile-cover-empty'}`}
+          style={cover ? coverFrameStyle : undefined}
+        >
           {cover ? (
             <img src={cover} alt="" onError={() => setFailedCover(cover)} />
           ) : (
@@ -146,7 +152,9 @@ export function ProviderProfile({
                     <div>
                       <span className="eyebrow">{t.genreLabels[service.genre]}</span>
                       <h3>
-                        <Link to={servicePath(service.id)}>{service.name}</Link>
+                        <Link to={servicePath(service.id)} state={serviceOrigin}>
+                          {service.name}
+                        </Link>
                       </h3>
                       <p>{service.description}</p>
                       <div className="package-details">
@@ -169,7 +177,11 @@ export function ProviderProfile({
                         {t.workspaceUi[`unit_${service.billingUnit ?? 'package'}`]}
                       </strong>
                       <div className="package-actions">
-                        <Link className="button-link" to={servicePath(service.id)}>
+                        <Link
+                          className="button-link"
+                          to={servicePath(service.id)}
+                          state={serviceOrigin}
+                        >
                           {t.serviceUi.view}
                         </Link>
                         {canRequest ? (
@@ -233,7 +245,9 @@ export function ProviderProfile({
             <h3>{provider.priceFrom !== null ? currency(provider.priceFrom) : t.contactPrice}</h3>
             <p>
               {services[0] ? (
-                <Link to={servicePath(services[0].id)}>{services[0].name}</Link>
+                <Link to={servicePath(services[0].id)} state={serviceOrigin}>
+                  {services[0].name}
+                </Link>
               ) : (
                 t.profileUi.noServices
               )}

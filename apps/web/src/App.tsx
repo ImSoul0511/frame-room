@@ -74,6 +74,18 @@ const StudioPage = lazy(() =>
 const StudioDetailPage = lazy(() =>
   import('./pages/StudioPage').then((m) => ({ default: m.StudioDetailPage })),
 );
+const PersonalServices = lazy(() =>
+  import('./features/catalog/PersonalServices').then((m) => ({ default: m.PersonalServices })),
+);
+function LegacyService() {
+  const { pathname, search, hash } = useLocation();
+  return (
+    <Navigate
+      replace
+      to={pathname.replace('/portfolio/services', '/service-packages') + search + hash}
+    />
+  );
+}
 const PortfolioPage = lazy(() =>
   import('./pages/PortfolioPage').then((m) => ({ default: m.PortfolioPage })),
 );
@@ -292,8 +304,18 @@ export function App() {
                         </RequireAuth>
                       }
                     />
+                    <Route path="/portfolio/services" element={<LegacyService />} />
+                    <Route path="/portfolio/services/:id/edit" element={<LegacyService />} />
                     <Route
-                      path="/portfolio/services/:id/edit"
+                      path="/service-packages"
+                      element={
+                        <RequireAuth roles={['photographer']}>
+                          <PersonalServices standalone />
+                        </RequireAuth>
+                      }
+                    />
+                    <Route
+                      path="/service-packages/:id/edit"
                       element={
                         <RequireAuth roles={['photographer']}>
                           <ServiceEditPage />

@@ -21,6 +21,14 @@
   margin: 0;
 }
 
+.sample-summary > .user-avatar {
+  width: 2.5rem;
+  height: 2.5rem;
+  flex: 0 0 2.5rem;
+}
+.sample-summary > div {
+  min-width: 0;
+}
 .sample-summary,
 .sample-shoot,
 .sample-counts,

@@ -43,7 +43,7 @@ export function ProjectHeader({
           <h1>{project.title}</h1>
           {status ? (
             <Status status={status} label={label ?? undefined} />
-          ) : !project.bookingId ? (
+          ) : !project.bookingId && !project.rosterLockedAt ? (
             <Status status="draft" label={t.workspaceUi.projectUnbooked} />
           ) : null}
         </div>

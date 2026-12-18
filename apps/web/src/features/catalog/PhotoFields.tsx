@@ -1,8 +1,12 @@
+import { photoCaptionLimit } from '@frameroom/shared';
+import { isPhotoCaptionTooLong, photoCaptionLength, photoFieldIssue } from './photo-metadata';
+import './photo-metadata.css';
 import { Action, Area, Feedback, Select } from '../../components/ui';
 import { useApi } from '../../lib/hooks';
 import { useStrings } from '../../lib/i18n';
 import type { Image, Tag } from '../../lib/types';
 import { TagPicker } from './TagPicker';
+import { isVisiblePhotoTag } from './photo-tags';
 
 export type PhotoInfo = Pick<Image, 'caption' | 'provenance'> & { tagIds: string[] };
 
@@ -10,23 +14,42 @@ export function PhotoFields({
   value,
   onChange,
   automatic = [],
+  error,
 }: {
   value: PhotoInfo;
   onChange: (changes: Partial<PhotoInfo>) => void;
   automatic?: string[];
+  error?: Error | null;
 }) {
   const t = useStrings();
   const tags = useApi<Tag[]>('/v1/tags', true, undefined, 300000);
+  const availableTags = tags.data?.filter(
+    (tag) => isVisiblePhotoTag(tag) && !automatic.includes(tag.id),
+  );
+  const count = photoCaptionLength(value.caption);
+  const captionIssue = photoFieldIssue(error, 'caption');
+  const captionError =
+    count > photoCaptionLimit || captionIssue?.reason === 'too_big'
+      ? t.portfolio.captionTooLong.replace('{limit}', String(photoCaptionLimit))
+      : captionIssue
+        ? t.portfolio.captionInvalid
+        : undefined;
   return (
     <>
       <Area
         label={t.portfolio.caption}
         value={value.caption}
         onChange={(caption) => onChange({ caption })}
-        error={value.caption.trim().length > 300 ? t.errors.invalid_input : undefined}
+        description={t.portfolio.captionCount
+          .replace('{count}', String(count))
+          .replace('{limit}', String(photoCaptionLimit))}
+        error={captionError}
       />
       <Select
         label={t.portfolio.provenance}
+        error={
+          photoFieldIssue(error, 'provenance') ? t.portfolio.photoProvenanceInvalid : undefined
+        }
         value={value.provenance}
         onChange={(provenance) => onChange({ provenance: provenance as Image['provenance'] })}
       >
@@ -35,13 +58,18 @@ export function PhotoFields({
         <option value="ai_generated">{t.project.aiGenerated}</option>
       </Select>
       <Feedback error={tags.error} />
-      {tags.data?.length ? (
+      {photoFieldIssue(error, 'tagIds') && (
+        <p className="notice error" role="alert">
+          {t.portfolio.photoTagsInvalid}
+        </p>
+      )}
+      {availableTags?.length ? (
         <details>
           <summary>
             {t.design.allTags} · {value.tagIds.length}/20
           </summary>
           <TagPicker
-            tags={tags.data.filter((tag) => !automatic.includes(tag.id))}
+            tags={availableTags}
             selected={value.tagIds}
             onChange={(tagIds) => onChange({ tagIds })}
           />
@@ -65,7 +93,8 @@ export function fillMissingPhotoInfo<T extends BatchPhoto>(
   key: SharedField,
 ): T[] {
   return items.map((item) => {
-    if (!missing(item, key)) return item;
+    if (!missing(item, key) || (key === 'caption' && isPhotoCaptionTooLong(source.caption)))
+      return item;
     return key === 'caption'
       ? { ...item, caption: source.caption.trim() }
       : { ...item, tagIds: [...source.tagIds] };
@@ -84,7 +113,9 @@ export function CopyPhotoInfo({
   const t = useStrings();
   const caption = source.caption.trim();
   const uncaptioned =
-    caption && caption.length <= 300 ? photos.filter((item) => missing(item, 'caption')).length : 0;
+    caption && !isPhotoCaptionTooLong(caption)
+      ? photos.filter((item) => missing(item, 'caption')).length
+      : 0;
   const untagged = source.tagIds.length
     ? photos.filter((item) => missing(item, 'tagIds')).length
     : 0;

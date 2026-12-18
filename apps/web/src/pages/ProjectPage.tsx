@@ -7,6 +7,7 @@ import { useStrings } from '../lib/i18n';
 import { useAuth } from '../lib/auth';
 import { Action, Feedback, Modal, QueryState } from '../components/ui';
 import { belongsToStudio, projectRole } from '../features/projects/project-list';
+import { ProjectRoster } from '../features/projects/ProjectRoster';
 import { ProjectMembers } from '../features/projects/ProjectMembers';
 import { ProjectArchiveAction } from '../features/projects/ProjectArchiveAction';
 import { ProjectHeader } from '../features/projects/ProjectHeader';
@@ -22,6 +23,8 @@ export function ProjectPage() {
   const { id = '', studioId } = useParams();
   const project = useApi<CreativeProject>(
     `/v1/creative-projects/${id}${studioId ? '?studioId=' + studioId : ''}`,
+    true,
+    30_000,
   );
   const [params, setParams] = useSearchParams();
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -29,8 +32,13 @@ export function ProjectPage() {
   const p = project.data;
   const inScope = !studioId || (p && belongsToStudio(p, studioId));
   const isOwner = p ? (p.canManageProject ?? p.ownerId === session?.user.id) : false;
+  const selectedBooking = p?.projectBookings?.find((item) => item.id === params.get('booking'));
+  const missingBooking =
+    params.has('booking') && !selectedBooking && params.get('booking') !== p?.bookingId;
   const bookingId =
-    inScope && p && (p.canAccessBooking ?? isOwner) ? (p.bookingId ?? undefined) : undefined;
+    inScope && !missingBooking && p && (p.canAccessBooking ?? isOwner)
+      ? (selectedBooking?.id ?? p.bookingId ?? undefined)
+      : undefined;
   const tabs = (['details', 'photos', 'settings'] as const).filter(
     (key) => key === 'details' || (key === 'settings' ? isOwner : Boolean(bookingId)),
   );
@@ -41,28 +49,53 @@ export function ProjectPage() {
     selected === 'settings' ? 30_000 : undefined,
   );
   if (!p || project.isError) return <QueryState query={project} />;
-  if (!inScope) return <p role="alert">{t.errors.not_found}</p>;
+  if (!inScope || missingBooking) return <p role="alert">{t.errors.not_found}</p>;
   if (params.get('tab') === 'messages' && bookingId)
-    return <Navigate replace to={projectMessagesUrl(id, studioId)} />;
+    return (
+      <Navigate
+        replace
+        to={projectMessagesUrl(id, studioId, p.projectBookings?.length ? bookingId : undefined)}
+      />
+    );
   return (
     <div className="project-workspace">
       <ProjectHeader
-        project={p}
+        project={
+          selectedBooking
+            ? {
+                ...p,
+                bookingId: selectedBooking.id,
+                bookingStatus: selectedBooking.status,
+                sentInvitation: null,
+                serviceStudioName:
+                  selectedBooking.providerType === 'studio' ? selectedBooking.name : null,
+              }
+            : p
+        }
         workspace={workspace.data}
         role={projectRole(t, p, session?.user.id)}
         action={
-          isOwner && !p.bookingId && !p.studioId ? (
+          isOwner && !p.rosterLockedAt && !p.pendingPhotographers && !p.bookingId && !p.studioId ? (
             <Link className="button-link dark" to={`/explore?project=${id}`}>
               {t.project.findProvider}
             </Link>
           ) : undefined
         }
       />
+      <ProjectRoster project={p} owner={isOwner} selected={bookingId} />
       {studioId && bookingId && (
         <nav className="row wrap booking-project-links" aria-label={t.booking.project}>
           <Link to={`/studio/${studioId}/bookings/${bookingId}`}>{t.messaging.viewBooking}</Link>
           {workspace.data?.room && (
-            <Link to={projectMessagesUrl(id, studioId)}>{t.project.messages}</Link>
+            <Link
+              to={projectMessagesUrl(
+                id,
+                studioId,
+                p.projectBookings?.length ? bookingId : undefined,
+              )}
+            >
+              {t.project.messages}
+            </Link>
           )}
         </nav>
       )}
@@ -87,7 +120,12 @@ export function ProjectPage() {
               role="tab"
               aria-controls={`project-panel-${key}`}
               aria-selected={selected === key}
-              onClick={() => setParams(key === 'details' ? {} : { tab: key })}
+              onClick={() =>
+                setParams({
+                  ...(selectedBooking && { booking: selectedBooking.id }),
+                  ...(key !== 'details' && { tab: key }),
+                })
+              }
             >
               {key === 'photos' ? t.workspaceUi.projectPhotos : t.project[key]}
             </button>
@@ -113,15 +151,26 @@ export function ProjectPage() {
                 ) : null}
               </div>
             ) : null}
-            <ProjectMembers key={`${id}-details`} projectId={id} canManage={isOwner} compact />
+            <ProjectMembers
+              locked={Boolean(p.rosterLockedAt)}
+              key={`${id}-details`}
+              projectId={id}
+              canManage={isOwner}
+              compact
+            />
           </>
         ) : null}
-        {selected === 'photos' && p.bookingId ? (
-          <BookingDetails key={p.bookingId} id={p.bookingId} inProject photosOnly />
+        {selected === 'photos' && bookingId ? (
+          <BookingDetails key={bookingId} id={bookingId} inProject photosOnly />
         ) : null}
         {selected === 'settings' ? (
           <>
-            <ProjectMembers key={`${id}-settings`} projectId={id} canManage />
+            <ProjectMembers
+              locked={Boolean(p.rosterLockedAt)}
+              key={`${id}-settings`}
+              projectId={id}
+              canManage
+            />
             {p.archived || p.bookingStatus === 'completed' ? (
               <section className="panel">
                 <h2>{p.archived ? t.project.restore : t.project.archive}</h2>

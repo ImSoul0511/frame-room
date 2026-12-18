@@ -205,6 +205,86 @@ test('the Home lens keeps turning slowly while the page scrolls in either direct
   expect(advances.reduce((total, advance) => total + advance, 0)).toBeGreaterThan(0.05);
 });
 
+test('dragging the lens follows the pointer and selects the adjacent genre', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 375, height: 900 });
+  await page.goto('/home#genres');
+  const dial = page.getByRole('slider');
+  const rotor = page.locator('.aperture-rotor');
+  const rect = (await dial.boundingBox())!;
+  const cx = rect.x + rect.width / 2;
+  const cy = rect.y + rect.height / 2;
+  const radius = rect.width * 0.35;
+  await page.mouse.move(cx + radius, cy);
+  await page.mouse.down();
+  await page.mouse.move(cx + radius * Math.cos(Math.PI / 6), cy + radius * Math.sin(Math.PI / 6), {
+    steps: 8,
+  });
+  await expect
+    .poll(() => rotor.evaluate((el) => parseFloat(el.style.transform.slice(7))))
+    .toBeGreaterThan(0);
+  await page.mouse.up();
+  await expect(dial).toHaveAttribute('aria-valuenow', '12');
+  await expect(rotor).toHaveAttribute('style', /rotate\(30deg\)/);
+});
+
+test('the lens continues through open and closed positions during repeated spins', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 375, height: 900 });
+  await page.goto('/home#genres');
+  const dial = page.getByRole('slider');
+  const rotor = page.locator('.aperture-rotor');
+  const blade = rotor.locator('defs path').first();
+  const rect = (await dial.boundingBox())!;
+  const cx = rect.x + rect.width / 2;
+  const cy = rect.y + rect.height / 2;
+  const radius = rect.width * 0.35;
+  const move = async (degrees: number) =>
+    page.mouse.move(
+      cx + radius * Math.cos((degrees * Math.PI) / 180),
+      cy + radius * Math.sin((degrees * Math.PI) / 180),
+    );
+  const angle = () => rotor.evaluate((el) => parseFloat(el.style.transform.slice(7)) || 0);
+  await move(0);
+  await page.mouse.down();
+  const pivots: string[] = [];
+  for (const degrees of [15, 30, 45, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330, 360]) {
+    await move(degrees);
+    await expect.poll(angle).toBeCloseTo(degrees, 0);
+    if (degrees <= 60) pivots.push((await blade.getAttribute('transform'))!);
+  }
+  expect(new Set(pivots).size).toBeGreaterThan(2);
+  await page.mouse.up();
+  await expect.poll(angle).toBeCloseTo(360, 0);
+  await move(0);
+  await page.mouse.down();
+  for (const degrees of [-15, -30, -45, -60, -90]) {
+    await move(degrees);
+    await expect.poll(angle).toBeCloseTo(360 + degrees, 0);
+  }
+  await page.mouse.up();
+  await expect.poll(angle).toBeCloseTo(270, 0);
+  await expect(dial).toHaveAttribute('aria-valuenow', '4');
+});
+
+test('tapping a genre on the lens turns it to that genre', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.addInitScript(() => localStorage.setItem('frameroom.language', 'en'));
+  await page.goto('/home#genres');
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  const controls = page.locator('.aperture-dots button');
+  await controls.nth(2).click();
+  await expect(controls.nth(2)).toHaveAttribute('aria-pressed', 'true');
+  const rotor = page.locator('.aperture-rotor');
+  await rotor.locator('text[data-genre-index="3"]').click();
+  await expect(controls.nth(3)).toHaveAttribute('aria-pressed', 'true');
+  await expect(rotor).toHaveAttribute('style', /rotate\(-90deg\)/);
+  await expect(page.getByRole('slider')).toHaveAttribute('aria-valuetext', 'Family');
+});
+
 test('each genre has two distinct, decodable samples and About has both prints', async ({
   page,
 }) => {

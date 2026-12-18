@@ -35,7 +35,8 @@ export async function createBooking(
 ) {
   const p = await project(tx, input.projectId, true);
   requireCondition(p.ownerId === userId);
-  requireCondition(!p.bookingId, 409, 'project_already_booked');
+  // The insert trigger snapshots the first roster. Provider-specific indexes
+  // serialize duplicate requests, including the quote and assistant paths.
   if (input.quoteId)
     await tx.one(
       'select c.id from conversations c join conversation_quotes q on q.conversation_id=c.id where q.id=$1 and c.client_id=$2 for update of c',
@@ -190,22 +191,28 @@ export async function requestBooking(
   const created = await createBooking(tx, userId, { ...input, projectId });
   const scope = created.serviceSnapshot;
   await tx.execute('update bookings set request_key=$2 where id=$1', [created.id, requestKey]);
-  await createBrief(tx, created.id, userId, {
-    ...input.brief,
-    requirements: {
-      ...input.brief.requirements,
-      quantity: created.quantity ?? input.quantity ?? 1,
-      ...(scope && {
-        genre: scope.genre,
-        photoCount: scope.photoCount,
-        retouchedCount: scope.retouchedCount,
-        revisionLimit: scope.revisionLimit ?? 2,
-        budget: created.totalPrice,
-      }),
-      scheduledStart: created.scheduledStart,
-      scheduledEnd: created.scheduledEnd,
+  await createBrief(
+    tx,
+    created.id,
+    userId,
+    {
+      ...input.brief,
+      requirements: {
+        ...input.brief.requirements,
+        quantity: created.quantity ?? input.quantity ?? 1,
+        ...(scope && {
+          genre: scope.genre,
+          photoCount: scope.photoCount,
+          retouchedCount: scope.retouchedCount,
+          revisionLimit: scope.revisionLimit ?? 2,
+          budget: created.totalPrice,
+        }),
+        scheduledStart: created.scheduledStart,
+        scheduledEnd: created.scheduledEnd,
+      },
     },
-  });
+    'initialRequest',
+  );
   return created;
 }
 export async function transition(
@@ -596,7 +603,7 @@ export async function closeBrief(
 ) {
   const b = await booking(tx, id, true);
   requireEditableBrief(b);
-  if (b.status === 'pending') await manageProvider(tx, b.photographerId, b.studioId);
+  if (b.clientId !== actorId) await manageProvider(tx, b.photographerId, b.studioId);
   const latest = await tx.one<{
     id: string;
     version: number;
@@ -618,7 +625,14 @@ export async function closeBrief(
   const result = await tx.one("update brief_versions set status='closed' where id=$1 returning *", [
     briefId,
   ]);
-  await bookingEvent(tx, id, actorId, 'brief_revision_requested', { briefId, reason });
+  await bookingEvent(
+    tx,
+    id,
+    actorId,
+    'brief_revision_requested',
+    { briefId, reason },
+    'briefChangesRequested',
+  );
   return result;
 }
 
@@ -649,7 +663,7 @@ export async function proposeCancellation(
     'insert into booking_cancellations(booking_id,proposed_by,is_client_proposal,reason) values($1,$2,$3,$4) returning *',
     [id, actorId, b.clientId === actorId, reason],
   );
-  await bookingEvent(tx, id, actorId, 'cancellation_proposed', { reason });
+  await bookingEvent(tx, id, actorId, 'cancellation_proposed', { reason }, 'cancellationRequested');
   return proposal;
 }
 
@@ -680,10 +694,17 @@ export async function decideCancellation(
     await tx.execute("update shoot_rooms set status='closed' where booking_id=$1", [id]);
     await tx.execute("update bookings set status='cancelled',version=version+1 where id=$1", [id]);
   }
-  await bookingEvent(tx, id, actorId, accept ? 'cancellation_accepted' : 'cancellation_declined', {
-    proposalId: proposal.id,
-    reason: proposal.reason,
-  });
+  await bookingEvent(
+    tx,
+    id,
+    actorId,
+    accept ? 'cancellation_accepted' : 'cancellation_declined',
+    {
+      proposalId: proposal.id,
+      reason: proposal.reason,
+    },
+    accept ? undefined : 'cancellationDeclined',
+  );
   return result;
 }
 
@@ -772,11 +793,11 @@ export async function createBrief(
   id: string,
   userId: string,
   content: z.infer<typeof briefContentSchema>,
+  source: 'client' | 'agreedDecision' | 'initialRequest' = 'client',
 ) {
   const b = await booking(tx, id, true);
   requireEditableBrief(b);
-  if (b.status === 'pending' && b.clientId !== userId)
-    await manageProvider(tx, b.photographerId, b.studioId);
+  requireCondition(b.clientId === userId || source === 'agreedDecision', 403, 'forbidden');
   const requirements = content.requirements;
   if (requirements) {
     const schedule = proposedBookingSchedule(b, requirements);
@@ -811,10 +832,17 @@ export async function createBrief(
     select $1,coalesce(max(version),0)+1,$2,$3,$4,not $4 from brief_versions where booking_id=$1 returning *`,
     [id, JSON.stringify(content), userId, b.clientId === userId],
   );
-  await bookingEvent(tx, id, userId, 'brief_submitted', {
-    briefId: created.id,
-    version: created.version,
-  });
+  await bookingEvent(
+    tx,
+    id,
+    userId,
+    'brief_submitted',
+    {
+      briefId: created.id,
+      version: created.version,
+    },
+    source === 'client' ? 'briefReviewRequired' : undefined,
+  );
   return created;
 }
 
@@ -847,8 +875,7 @@ export async function approveBrief(
 ) {
   const b = await booking(tx, bookingId, true);
   requireEditableBrief(b);
-  if (b.status === 'pending' && b.clientId !== userId)
-    await manageProvider(tx, b.photographerId, b.studioId);
+  if (b.clientId !== userId) await manageProvider(tx, b.photographerId, b.studioId);
   const v = await tx.one<{
     version: number;
     content: unknown;
@@ -922,7 +949,17 @@ export async function approveBrief(
         [bookingId, v.version],
       );
   }
-  await bookingEvent(tx, bookingId, userId, 'brief_approved', { briefId, version: v.version });
+  const timeChanged =
+    (scope?.scheduledStart && Date.parse(scope.scheduledStart) !== Date.parse(b.scheduledStart)) ||
+    (scope?.scheduledEnd && Date.parse(scope.scheduledEnd) !== Date.parse(b.scheduledEnd));
+  await bookingEvent(
+    tx,
+    bookingId,
+    userId,
+    'brief_approved',
+    { briefId, version: v.version },
+    b.status === 'confirmed' && !timeChanged ? 'briefAccepted' : undefined,
+  );
   return updated;
 }
 export async function workspace(tx: Transaction, id: string, userId: string, briefOnly = false) {
@@ -935,9 +972,17 @@ export async function workspace(tx: Transaction, id: string, userId: string, bri
     'select * from shoot_rooms where booking_id=$1',
     [id],
   );
-  const isProvider = await tx.one<{ value: boolean }>('select private.provider_side($1) as value', [
-    id,
-  ]);
+  const isProvider = await tx.one<{
+    value: boolean;
+    previewSentAt: string | null;
+    finalSentAt: string | null;
+  }>(
+    `select private.provider_side($1) as value,
+      min(created_at) filter(where event='proofing') as preview_sent_at,
+      min(created_at) filter(where event='delivered') as final_sent_at
+      from private.booking_events where booking_id=$1 and event in ('proofing','delivered')`,
+    [id],
+  );
   const canManage = await tx.one<{ value: boolean }>(
     'select private.owns_provider($1,$2) as value',
     [b.photographerId, b.studioId],
@@ -966,6 +1011,8 @@ export async function workspace(tx: Transaction, id: string, userId: string, bri
     project: p,
     room: room ?? null,
     isProvider: isProvider.value,
+    previewSentAt: isProvider.previewSentAt,
+    finalSentAt: isProvider.finalSentAt,
     canManage: canManage.value,
     isClient: b.clientId === userId,
     briefs: await tx.rows(

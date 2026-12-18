@@ -25,6 +25,9 @@ Source: MVP branch `supabase/migrations/20261030000100_mvp_core.sql` and subsequ
 | `public.creative_projects.owner_id`         | `public.profiles.id`           |
 | `public.bookings.client_id`                 | `public.profiles.id`           |
 | `public.bookings.project_id`                | `public.creative_projects.id`  |
+| `private.project_roster.project_id`         | `public.creative_projects.id`  |
+| `private.project_roster.photographer_id`    | `public.photographers.id`      |
+| `private.project_roster.studio_id`          | `public.studios.id`            |
 | `public.bookings.service_id`                | `public.services.id`           |
 | `public.bookings.photographer_id`           | `public.photographers.id`      |
 | `public.bookings.studio_id`                 | `public.studios.id`            |

@@ -106,7 +106,9 @@ export function BookingControls({
         className={`row wrap booking-actions${photoDeliveryOnly ? ' booking-actions-photo' : ''}`}
       >
         {sentInvitation && beforeShoot && (
-          <Action onClick={() => setParams({ invitation: 'edit' }, { replace: true })}>
+          <Action
+            onClick={() => setParams({ booking: b.id, invitation: 'edit' }, { replace: true })}
+          >
             {t.booking.editInvitation}
           </Action>
         )}

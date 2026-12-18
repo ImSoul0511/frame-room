@@ -123,7 +123,16 @@ async function prepare(
     const path = new URL(route.request().url()).pathname;
     const isPost = route.request().method() === 'POST';
     let data: unknown = [];
-    if (path === '/v1/me') data = { id, displayName, roles: ['client', 'photographer'] };
+    if (path === '/v1/me')
+      data = {
+        id,
+        displayName,
+        roles: [
+          'client',
+          'photographer',
+          ...(studioDirect && side === 'provider' ? ['studio_manager'] : []),
+        ],
+      };
     if (path === '/v1/conversations')
       data = [
         {
@@ -242,6 +251,100 @@ async function prepare(
   return { sentMessages, quotes, bookingRequests, session, directMessages };
 }
 
+test('service inquiry fills the composer, protects a draft and never auto-sends', async ({
+  page,
+}) => {
+  const { sentMessages } = await prepare(page);
+  await page.route('**/v1/conversations', (route) =>
+    route.request().method() === 'POST'
+      ? route.fulfill({ json: { data: { id: 'direct-thread' } } })
+      : route.fallback(),
+  );
+  await page.route('**/v1/photographers/' + photographerId, (route) =>
+    route.fulfill({
+      json: {
+        data: {
+          provider: {
+            id: photographerId,
+            type: 'photographer',
+            displayName: 'Alex',
+            genres: ['portrait'],
+            styles: [],
+            bio: '',
+            city: 'Hanoi',
+            ratingAvg: null,
+            reviewCount: 0,
+            priceFrom: null,
+          },
+          services: [service],
+          reviews: [],
+          portfolios: [],
+        },
+      },
+    }),
+  );
+  await page.route('**/v1/photographers/*/availability*', (route) =>
+    route.fulfill({ json: { data: { availabilityPublic: false, slots: [] } } }),
+  );
+  const path =
+    '/providers/photographer/' + photographerId + '?intent=contact&askService=' + serviceId;
+  await page.goto(path);
+  const field = page.locator('#quick-chat textarea');
+  await expect(field).toHaveValue(/Hello Alex[\s\S]+Portrait session/);
+  await expect
+    .poll(() => field.evaluate((el) => el.getBoundingClientRect().height))
+    .toBeGreaterThan(40);
+  await field.fill('My draft');
+  await expect(field).toHaveValue('My draft');
+  page.once('dialog', (prompt) => prompt.dismiss());
+  await page.goto(path);
+  await expect(field).toHaveValue('My draft');
+  expect(sentMessages).toHaveLength(0);
+});
+test('floating chat scrolls many conversations and keeps Froom without redundant copy', async ({
+  page,
+}) => {
+  await prepare(page);
+  let count = 0;
+  await page.route('**/v1/conversations?scope=direct', (route) =>
+    route.fulfill({
+      json: {
+        data: Array.from({ length: count }, (_, i) => ({
+          id: 'thread' + i,
+          clientId: clientId,
+          providerName: 'Studio ' + i,
+          photographerId,
+          clientName: 'Client',
+        })),
+      },
+    }),
+  );
+  await page.goto('/about');
+  await page.locator('button.floating-chat').click();
+  const chat = page.locator('#quick-chat');
+  await expect(chat.locator('.assistant-list-row')).toBeVisible();
+  await expect(chat.locator('.inbox-list-empty')).toHaveCount(0);
+  count = 60;
+  await page.reload();
+  await page.locator('button.floating-chat').click();
+  const list = chat.locator('.messenger-conversations');
+  await expect(list.locator('.messenger-conversation')).toHaveCount(61);
+  for (const width of [1280, 375]) {
+    await page.setViewportSize({ width, height: width === 375 ? 510 : 760 });
+    await expect.poll(() => list.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+    await list.evaluate((el) => (el.scrollTop = el.scrollHeight));
+    await expect(chat.locator('.inbox-filters')).toBeInViewport();
+    await expect
+      .poll(() =>
+        chat.evaluate(
+          (el) =>
+            el.getBoundingClientRect().top >= 0 && el.getBoundingClientRect().bottom <= innerHeight,
+        ),
+      )
+      .toBe(true);
+    await page.screenshot({ path: '.artifacts/b2-chat-' + width + '.png' });
+  }
+});
 test('the personal inbox shows no loading text while team messages are pending', async ({
   page,
 }) => {
@@ -301,7 +404,7 @@ test('the customer sees the studio as the sender in their personal inbox', async
   await expect(page.getByText('Replying as Daylight Studio')).toHaveCount(0);
 });
 
-test('the single-line composer expands on focus and sends with an icon', async ({ page }) => {
+test('the composer expands with multiline text and sends with an icon', async ({ page }) => {
   const { sentMessages } = await prepare(page);
   await page.goto('/messages?conversation=direct-thread');
   const composer = page.locator('.messenger-composer');
@@ -315,8 +418,11 @@ test('the single-line composer expands on focus and sends with an icon', async (
     const compact = (await composer.boundingBox())!.height;
     expect(compact).toBeLessThanOrEqual(68);
     await input.click();
-    await input.fill('Draft to keep');
+    await input.fill('First line\nSecond line\nThird line');
     expect((await composer.boundingBox())!.height).toBeGreaterThan(compact + 20);
+    await input.fill('Word\n'.repeat(25));
+    expect(await input.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+    await input.fill('Draft to keep');
     await page.locator('.messenger-history').click();
     await expect(input).toHaveValue('Draft to keep');
     expect((await composer.boundingBox())!.height).toBe(compact);
@@ -420,7 +526,9 @@ test('the inbox opens an existing studio group and supports returning to the lis
   await page.goto('/messages?tab=team');
   await expect(page.locator('.messenger-thread')).toContainText('Daylight Studio');
   await expect(page).toHaveURL(/\/messages\?conversation=team-thread$/);
-  await page.locator('.messenger-back').click();
+  const back = page.locator('.messenger-back');
+  await expect(back).toHaveCSS('border-radius', '999px');
+  await back.click();
   const group = page.getByRole('link', { name: 'Daylight Studio', exact: true });
   await expect(group).toBeVisible();
   await expect(page.locator('.messenger-thread')).toHaveCount(0);
@@ -760,6 +868,15 @@ test('quick chat loads the whole image inline without a bubble after retrying', 
   });
   expect(bounds).toEqual({ insideBubble: false, insideControl: false, keepsAspectRatio: true });
   await expect(message.locator('.messenger-bubble')).toHaveText('Lighting reference');
+  await message.locator('.inline-image-open').click();
+  const viewer = page.locator('dialog.photo-viewer');
+  await expect(viewer).toBeVisible();
+  await viewer.getByRole('button', { name: 'Zoom +' }).click();
+  await expect(viewer.getByText('2×')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(viewer).toHaveCount(0);
+  await expect(chat).toBeVisible();
+  expect(attempts).toBe(2);
   expect(downloads).toEqual([]);
 });
 
@@ -812,8 +929,33 @@ test('the composer previews an image through upload retry and while sending', as
   });
   await page.route('**/v1/conversations/direct-thread/messages', async (route) => {
     await sendGate;
-    return route.fulfill({ status: 503, json: {} });
+    const body = route.request().postDataJSON();
+    expect(body.storagePath).toBe('fixture/reference.webp');
+    return route.fulfill({
+      json: {
+        data: {
+          ...body,
+          id: 'uploaded-image',
+          type: 'image',
+          senderId: clientId,
+          createdAt: new Date().toISOString(),
+        },
+      },
+    });
   });
+  let reloads = 0;
+  await page.route('**/v1/conversations/direct-thread/messages?*', (route) => {
+    reloads++;
+    return route.fallback();
+  });
+  await page.route('**/v1/conversation-messages/uploaded-image/file', (route) =>
+    route.fulfill({
+      json: { data: { bucket: 'conversation-files', storagePath: 'fixture/reference.webp' } },
+    }),
+  );
+  await page.route('**/storage/v1/object/**/conversation-files/fixture/reference.webp', (route) =>
+    route.fulfill({ body: image.buffer, contentType: image.mimeType }),
+  );
   const pending = page.locator('.messenger-history .messenger-message.is-own');
   try {
     await composer.getByRole('button', { name: 'Send', exact: true }).click();
@@ -825,6 +967,13 @@ test('the composer previews an image through upload retry and while sending', as
   } finally {
     releaseSend();
   }
+  await expect(pending.getByRole('img', { name: 'Image attached' })).toHaveJSProperty(
+    'naturalWidth',
+    1,
+  );
+  await expect(pending.locator('.inline-image-open')).toHaveCount(1);
+  await expect(pending.locator('time')).toContainText('Sent');
+  expect(reloads).toBe(0);
 });
 
 for (const view of ['inbox', 'quick chat'] as const) {
@@ -1214,7 +1363,12 @@ for (const fromProject of [false, true])
           : route.fallback(),
       );
       if (fromProject) {
-        const project = { id: projectId, title: 'Winter sun', idea: 'Morning light' };
+        const project = {
+          id: projectId,
+          ownerId: clientId,
+          title: 'Winter sun',
+          idea: 'Morning light',
+        };
         await page.route('**/v1/creative-projects/' + projectId, (route) =>
           route.fulfill({ json: { data: project } }),
         );
@@ -1242,7 +1396,7 @@ for (const fromProject of [false, true])
         .first()
         .click();
       const chat = page.locator('#quick-chat');
-      await expect(chat.locator('textarea')).toHaveValue(fromProject ? '' : /10:00/);
+      await expect(chat.locator('textarea')).toHaveValue(fromProject ? /Hello Alex/ : /10:00/);
       await chat.getByRole('button', { name: 'Create brief and book' }).click();
       await page
         .getByRole('dialog', { name: 'Book a shoot' })
@@ -1299,6 +1453,7 @@ test('the customer can book from a received quote in compact chat without provid
   await booking.getByLabel(/^Concept/).fill('Outdoor headshots');
   await booking.getByLabel('Starts', { exact: true }).fill('2040-01-01T10:00');
   await booking.getByRole('button', { name: 'Send booking invitation' }).click();
+  await page.getByRole('button', { name: 'Lock team and create booking' }).click();
   await expect.poll(() => bookingRequests.length).toBe(1);
   expect(bookingRequests[0]).toMatchObject({ quoteId });
   await expect(page).toHaveURL(/\/about$/);
@@ -1344,6 +1499,7 @@ test('a confirmed booking request appears in chat with a link even when Realtime
   await booking.getByLabel(/^Concept/).fill('Natural light');
   await booking.getByLabel('Starts', { exact: true }).fill('2040-01-01T10:00');
   await booking.getByRole('button', { name: 'Send booking invitation' }).click();
+  await page.getByRole('button', { name: 'Lock team and create booking' }).click();
   await expect(booking).toBeHidden();
   await expect(page).toHaveURL(/\/messages\?conversation=direct-thread$/);
   await expect(page.getByText('Booking invitation sent.')).toBeVisible();

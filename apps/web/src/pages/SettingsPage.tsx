@@ -7,49 +7,50 @@ import { LanguageSwitcher } from '../components/LanguageSwitcher';
 import { AvatarEditor } from '../features/catalog/AvatarEditor';
 import { PhotographerForm, ProfileForm } from '../features/catalog/ProviderForms';
 import { ChangePassword } from '../features/profiles/ChangePassword';
-import { Action, Area, Feedback, Form, Modal, PageHeading, Select } from '../components/ui';
+import { Action, Area, Feedback, Form, Modal, Select } from '../components/ui';
+import '../features/profiles/settings.css';
 
 export function SettingsPage() {
   const t = useStrings();
   const { profile, session } = useAuth();
   return (
-    <>
-      <PageHeading title={t.workspaceUi.settings} />
-      <div className="settings-profile">
-        <section className="panel settings-profile-panel">
-          <h2>{t.profileUi.account}</h2>
-          <p className="muted">{t.profileUi.editProfileDescription}</p>
-          {profile ? <ProfileForm key={profile.id} profile={profile} /> : null}
+    <div className="settings-page personal-settings">
+      <header className="settings-heading">
+        <h1>{t.workspaceUi.settings}</h1>
+      </header>
+      <section className="panel settings-profile-panel">
+        <h2>{t.profileUi.account}</h2>
+        <p className="muted">{t.profileUi.editProfileDescription}</p>
+        {profile && (
+          <>
+            <div className="settings-media">
+              <AvatarEditor profile={profile} className="settings-avatar" labeled />
+            </div>
+            <ProfileForm key={profile.id} profile={profile} />
+          </>
+        )}
+      </section>
+      <div className="settings-secondary">
+        {session?.user.email && (
+          <section className="panel settings-signin-panel">
+            <h2>{t.profileUi.signInEmail}</h2>
+            <p className="settings-signin-email">{session.user.email}</p>
+            <p className="muted">{t.profileUi.signInEmailHint}</p>
+            <ChangePassword key={session.user.id} />
+          </section>
+        )}
+        <section className="panel settings-language-panel">
+          <h2>{t.language.label}</h2>
+          <LanguageSwitcher />
         </section>
-        {profile ? (
-          <aside className="settings-avatar-card" aria-label={t.profileUi.account}>
-            <AvatarEditor profile={profile} className="settings-avatar-card-photo" />
-            <p className="settings-avatar-card-name">{profile.displayName}</p>
-            <p className="settings-avatar-card-username">@{profile.userName}</p>
-          </aside>
-        ) : null}
       </div>
-      {session?.user.email ? (
-        <section className="panel settings-signin-panel">
-          <h2>{t.profileUi.signInEmail}</h2>
-          <p className="settings-signin-email">{session.user.email}</p>
-          <p className="muted">{t.profileUi.signInEmailHint}</p>
-          <ChangePassword key={session.user.id} />
-        </section>
-      ) : null}
       {profile?.roles.includes('photographer') ? (
         <section className="panel">
           <h2>{t.portfolio.profile}</h2>
           <PhotographerForm />
         </section>
       ) : null}
-      <div className="settings-preferences">
-        <section className="panel settings-language-panel">
-          <h2>{t.language.label}</h2>
-          <LanguageSwitcher />
-        </section>
-      </div>
-    </>
+    </div>
   );
 }
 export function ReportButton({
