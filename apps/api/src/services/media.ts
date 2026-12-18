@@ -9,7 +9,7 @@ import { ApiError, requireCondition } from '../lib/errors.js';
 import type { Transaction } from '../repositories/database.js';
 import { previewMaxSide, requirePortfolioOwnership } from './catalog.js';
 import { readConversation } from './conversations.js';
-import { proofingTerms, requireDeliveryRound } from './collaboration.js';
+import { proofingTerms, requireDeliveryRound, requireSubmissionStart } from './collaboration.js';
 
 export const uploadBuckets = [
   'avatars',
@@ -330,8 +330,13 @@ export class MediaService {
     }
     if (bucket === 'gallery-previews' || bucket === 'deliveries') {
       requireCondition(scopeId, 400, 'booking_required');
-      const booking = await tx.optional<{ id: string; status: string; serviceSnapshot: unknown }>(
-        'select id,status,service_snapshot from bookings where id=$1 and private.provider_side(id)',
+      const booking = await tx.optional<{
+        id: string;
+        status: string;
+        scheduledStart: string;
+        serviceSnapshot: unknown;
+      }>(
+        'select id,status,service_snapshot,scheduled_start from bookings where id=$1 and private.provider_side(id)',
         [scopeId],
       );
       requireCondition(booking, 404, 'booking_not_found');
@@ -342,6 +347,7 @@ export class MediaService {
         422,
         'upload_locked',
       );
+      requireSubmissionStart(booking.scheduledStart);
       if (bucket === 'gallery-previews') {
         const gallery = await tx.one<{ round: number }>(
           "select round from galleries where booking_id=$1 and (status='draft' or ($2 and round>1 and status='open_for_selection'))",

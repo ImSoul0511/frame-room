@@ -51,6 +51,7 @@ export const english = {
     chooseCover: 'Choose cover photo',
     viewAvatar: 'View profile photo',
     viewCover: 'View cover photo',
+    cropSavedCover: 'Adjust cover crop',
     changeCover: 'Change cover photo',
     editAvatar: 'Adjust profile photo',
     avatarCropHint: 'Drag the photo or use the sliders to position it.',

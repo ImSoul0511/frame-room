@@ -1,6 +1,7 @@
 import { useRef, useState, type PointerEvent } from 'react';
 import { Action, Feedback, Modal } from '../../components/ui';
 import { useStrings } from '../../lib/i18n';
+import { coverAspectRatio, coverFrameStyle } from './cover-frame';
 
 const clamp = (value: number) => Math.max(-1, Math.min(1, value));
 
@@ -32,14 +33,14 @@ export function AvatarCropDialog({
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const cover = kind === 'cover';
-  const ratio = cover ? 3 : 1;
+  const ratio = cover ? coverAspectRatio : 1;
   const cropHeight = size ? Math.min(size.width / ratio, size.height) / zoom : 1;
   const cropWidth = cropHeight * ratio;
   const scaledWidth = size ? size.width / cropWidth : 1;
   const scaledHeight = size ? size.height / cropHeight : 1;
   const move = (event: PointerEvent<HTMLDivElement>) => {
     if (!drag.current || !stageRef.current) return;
-    const { width, height } = stageRef.current.getBoundingClientRect();
+    const { clientWidth: width, clientHeight: height } = stageRef.current;
     if (scaledWidth > 1)
       setX(
         clamp(
@@ -100,6 +101,7 @@ export function AvatarCropDialog({
         <div
           className={cover ? 'avatar-crop-stage cover-crop-stage' : 'avatar-crop-stage'}
           ref={stageRef}
+          style={cover ? coverFrameStyle : undefined}
           onPointerDown={(event) => {
             event.currentTarget.setPointerCapture(event.pointerId);
             drag.current = { x: event.clientX, y: event.clientY, offsetX: x, offsetY: y };
@@ -115,6 +117,7 @@ export function AvatarCropDialog({
           <img
             ref={imageRef}
             src={source}
+            crossOrigin={cover ? 'anonymous' : undefined}
             alt=""
             draggable={false}
             onLoad={(event) =>

@@ -51,6 +51,7 @@ export const vietnamese = {
     chooseCover: 'Chọn ảnh bìa',
     viewAvatar: 'Xem ảnh đại diện',
     viewCover: 'Xem ảnh bìa',
+    cropSavedCover: 'Chỉnh khung ảnh bìa',
     noUpcoming: 'Bạn chưa có lịch chụp sắp tới.',
     noProjects: 'Bạn chưa tạo dự án nào.',
     chooseAvatar: 'Chọn ảnh đại diện',

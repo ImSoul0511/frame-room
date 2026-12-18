@@ -156,6 +156,18 @@ describe('media boundary', () => {
     expect(thumb.width).toBe(320);
     expect(thumb.height).toBe(160);
   });
+  it.each([
+    [2046, 682],
+    [700, 1000],
+  ])('preserves the full %sx%s upload when encoding cover media', async (width, height) => {
+    const put = vi.spyOn(media, 'put').mockResolvedValue();
+    const input = await sharp({ create: { width, height, channels: 3, background: 'teal' } })
+      .png()
+      .toBuffer();
+    const cover = await media.upload('profile-covers', 'scope', input, 'image/png');
+    expect(cover).toMatchObject({ width, height, mimeType: 'image/webp' });
+    expect(await sharp(put.mock.calls[0][2]).metadata()).toMatchObject({ width, height });
+  });
   it.each(['room-files', 'conversation-files'] as const)(
     'uploads and verifies one WebP for %s',
     async (bucket) => {

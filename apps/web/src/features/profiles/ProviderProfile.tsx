@@ -1,3 +1,4 @@
+import { coverFrameStyle } from '../catalog/cover-frame';
 import { useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ProviderWorks } from './ProviderWorks';
@@ -42,7 +43,10 @@ export function ProviderProfile({
   return (
     <div className={coverAction ? 'public-profile account-overview' : 'public-profile'}>
       <div className={coverAction ? 'account-portrait' : undefined}>
-        <div className={`profile-cover ${cover ? 'profile-cover-custom' : 'profile-cover-empty'}`}>
+        <div
+          className={`profile-cover ${cover ? 'profile-cover-custom' : 'profile-cover-empty'}`}
+          style={cover ? coverFrameStyle : undefined}
+        >
           {cover ? (
             <img src={cover} alt="" onError={() => setFailedCover(cover)} />
           ) : (

@@ -1,3 +1,4 @@
+import { coverFrameStyle } from '../catalog/cover-frame';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { Studio, ProviderDetail } from '../../lib/types';
@@ -20,7 +21,10 @@ export function StudioProfileHeader({ studio }: { studio: Studio }) {
   return (
     <div className="studio-profile-header account-overview">
       <div className="account-portrait">
-        <div className={`profile-cover ${cover ? 'profile-cover-custom' : 'profile-cover-empty'}`}>
+        <div
+          className={`profile-cover ${cover ? 'profile-cover-custom' : 'profile-cover-empty'}`}
+          style={cover ? coverFrameStyle : undefined}
+        >
           {cover ? (
             <img src={cover} alt="" onError={() => setFailedCover(cover)} />
           ) : (

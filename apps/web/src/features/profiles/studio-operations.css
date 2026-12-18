@@ -45,7 +45,7 @@
 .studio-operations .stats-grid strong {
   font-size: clamp(1.1rem, 2vw, 1.65rem);
 }
-.studio-operations .studio-profile-header .profile-cover {
+.studio-operations .studio-profile-header .profile-cover-empty {
   max-height: 200px;
 }
 .studio-operations .studio-profile-header {

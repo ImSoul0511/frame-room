@@ -1,3 +1,4 @@
+import { coverFrameStyle } from './cover-frame';
 import { authorPhotos } from './photo-links';
 import { UserAvatar } from '../../components/UserAvatar';
 import { useVisible } from './use-visible';
@@ -57,7 +58,12 @@ export function ProviderCard({
       ref={ref}
       data-provider-id={provider.id}
     >
-      <div className="directory-featured" aria-label={t.curation.recentWork}>
+      <div
+        style={profileCover ? coverFrameStyle : undefined}
+        data-custom-cover={Boolean(profileCover)}
+        className="directory-featured"
+        aria-label={t.curation.recentWork}
+      >
         {profileCover || albumCover ? (
           <MediaCard
             portfolio={{ id: provider.id, title: provider.displayName }}

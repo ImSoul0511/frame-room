@@ -30,7 +30,7 @@ for (const width of [1280, 375]) {
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({ reducedMotion: 'reduce' });
     let coverPath: string | null = null;
-    await page.route('**/v1/photographers/by-username?userName=compact-person', (route) =>
+    await page.route('**/v1/photographers/compact-person', (route) =>
       route.fulfill({
         json: {
           data: {

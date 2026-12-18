@@ -63,7 +63,7 @@ export function PhotoEditButton({
   const menu = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const [viewing, setViewing] = useState(false);
-  const [source, setSource] = useState('');
+  const [source, setSource] = useState<{ url: string; owned?: boolean }>();
   const [invalid, setInvalid] = useState(false);
   const save = useTask(onSave, { preview });
   const avatar = kind === 'avatar';
@@ -72,13 +72,13 @@ export function PhotoEditButton({
   const chooseLabel = avatar ? t.profileUi.chooseAvatar : t.profileUi.chooseCover;
   useEffect(
     () => () => {
-      if (source.startsWith('blob:')) URL.revokeObjectURL(source);
+      if (source?.owned) URL.revokeObjectURL(source.url);
     },
     [source],
   );
   const close = () => {
     setViewing(false);
-    setSource('');
+    setSource(undefined);
     setInvalid(false);
   };
   const apply = (file: File) => {
@@ -103,7 +103,7 @@ export function PhotoEditButton({
           return;
         }
         setInvalid(false);
-        setSource(URL.createObjectURL(file));
+        setSource({ url: URL.createObjectURL(file), owned: true });
       }}
     />
   );
@@ -154,6 +154,18 @@ export function PhotoEditButton({
         >
           {viewLabel}
         </button>
+        {!avatar && current && (
+          <button
+            type="button"
+            onClick={() => {
+              menu.current?.hidePopover();
+              setInvalid(false);
+              setSource({ url: current });
+            }}
+          >
+            {t.profileUi.cropSavedCover}
+          </button>
+        )}
         <button
           type="button"
           onClick={() => {
@@ -171,9 +183,9 @@ export function PhotoEditButton({
       )}
       {source && (
         <AvatarCropDialog
-          key={source}
+          key={source.url}
           kind={kind}
-          source={source}
+          source={source.url}
           busy={save.isPending}
           uploadError={save.error}
           onClose={close}

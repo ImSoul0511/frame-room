@@ -1759,3 +1759,22 @@
   height: 100%;
   object-fit: cover;
 }
+.directory-featured[data-custom-cover='true'] {
+  max-height: none;
+  overflow: hidden;
+}
+.directory-featured[data-custom-cover='true']
+  :is(.media-card, .media-card-image, .fitted-image, .fitted-image img) {
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  min-height: 0;
+  aspect-ratio: auto;
+  margin: 0;
+}
+.directory-featured[data-custom-cover='true'] .media-card-image .fitted-image img {
+  object-fit: contain;
+}
+.discovery-dashboard .directory-featured[data-custom-cover='true'] {
+  max-height: none;
+}
