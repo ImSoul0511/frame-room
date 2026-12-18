@@ -127,3 +127,167 @@ test('leaving via membership settings waits for success and clears access', asyn
   await expect(page.getByRole('alert')).toBeVisible();
   await expect(leave).toHaveCount(0);
 });
+
+test('studio member avatars stay 40px and centered with portraits, initials and multiple roles', async ({
+  page,
+}) => {
+  await mockSession(page, user);
+  await page.addInitScript(() => {
+    localStorage.setItem('frameroom.language', 'en');
+    localStorage.setItem('frameroom.theme', 'light');
+  });
+  const images = {
+    'portrait.svg': [600, 1200],
+    'landscape.svg': [2000, 900],
+    'square.svg': [18, 18],
+  } as const;
+  const members = [
+    {
+      userId: user,
+      displayName: 'Mai Tran',
+      userName: 'mai',
+      avatarPath: 'portrait.svg',
+      role: 'manager',
+      photographerId: user,
+    },
+    {
+      userId: peer,
+      displayName: 'AlexandriaWithAVeryLongName Navarro',
+      userName: 'alexandria_studio_photography',
+      avatarPath: 'landscape.svg',
+      role: 'manager',
+      photographerId: peer,
+    },
+    {
+      userId: 'square',
+      displayName: 'Lan',
+      userName: 'lan',
+      avatarPath: 'square.svg',
+      role: 'photographer',
+    },
+    {
+      userId: 'initials',
+      displayName: 'Kim Nguyen',
+      userName: 'kim',
+      avatarPath: null,
+      role: 'photographer',
+    },
+    {
+      userId: 'broken',
+      displayName: 'Hoa Do',
+      userName: 'hoa',
+      avatarPath: 'broken.svg',
+      role: 'photographer',
+    },
+  ];
+  await page.route('**/storage/v1/object/public/avatars/*', (route) => {
+    const file = new URL(route.request().url()).pathname.split('/').at(-1)!;
+    const size = images[file as keyof typeof images];
+    return size
+      ? route.fulfill({
+          contentType: 'image/svg+xml',
+          body: `<svg xmlns="http://www.w3.org/2000/svg" width="${size[0]}" height="${size[1]}"><rect width="100%" height="100%" fill="teal"/></svg>`,
+        })
+      : route.fulfill({ status: 404 });
+  });
+  await page.route('**/v1/**', (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (!path.startsWith('/v1/')) return route.fallback();
+    const data =
+      path === '/v1/me'
+        ? account
+        : path === '/v1/me/studios'
+          ? [{ ...profile, role: 'manager' }]
+          : path === base + '/team'
+            ? members
+            : path === base + '/invitations'
+              ? [
+                  {
+                    id: 'invite',
+                    displayName: 'Bao',
+                    userName: 'bao',
+                    role: 'photographer',
+                    status: 'pending',
+                    createdAt: '2026-12-17T00:00:00Z',
+                    avatarPath: 'square.svg',
+                  },
+                ]
+              : [];
+    return route.fulfill({ json: { data } });
+  });
+  await page.setViewportSize({ width: 1280, height: 840 });
+  await page.goto('/studio/' + studio + '?tab=team');
+  const rows = page.locator('.studio-team-row');
+  await expect(rows).toHaveCount(6);
+  await expect(rows.nth(1).locator('.studio-team-role')).toHaveText(
+    'Studio manager · Photographer',
+  );
+  await expect(rows.nth(3).locator('.user-avatar')).toHaveText('KN');
+  await expect(rows.nth(4).locator('.user-avatar')).toHaveText('HD');
+  for (const [index, filename] of Object.keys(images).entries()) {
+    await expect
+      .poll(() =>
+        rows
+          .nth(index)
+          .locator('.user-avatar img')
+          .evaluate((img: HTMLImageElement) => [img.naturalWidth, img.naturalHeight]),
+      )
+      .toEqual(images[filename as keyof typeof images]);
+  }
+  for (const [width, theme] of [
+    [1280, 'light'],
+    [1280, 'dark'],
+    [375, 'dark'],
+    [320, 'light'],
+  ] as const) {
+    await page.setViewportSize({ width, height: 840 });
+    const root = page.locator('html');
+    if ((await root.getAttribute('data-theme')) !== theme)
+      await page.locator('.theme-switcher').click();
+    await expect(root).toHaveAttribute('data-theme', theme);
+    for (const row of await rows.all()) {
+      const avatar = row.locator('.user-avatar');
+      for (const property of ['width', 'height', 'min-width', 'min-height']) {
+        await expect(avatar).toHaveCSS(property, '40px');
+      }
+      await expect(avatar).toHaveCSS('border-radius', '50%');
+      await expect(avatar).toHaveCSS('overflow', 'hidden');
+      const img = avatar.locator('img');
+      if (await img.count()) {
+        await expect(img).toHaveCSS('width', '40px');
+        await expect(img).toHaveCSS('height', '40px');
+        await expect(img).toHaveCSS('object-fit', 'cover');
+      }
+      const metrics = await row.evaluate((el) => {
+        const bounds = (selector: string) => el.querySelector(selector)!.getBoundingClientRect();
+        const center = (rect: DOMRect) => (rect.top + rect.bottom) / 2;
+        const avatar = bounds('.user-avatar');
+        const identity = bounds('.studio-team-identity');
+        const role = bounds('.studio-team-role');
+        const menu = bounds('.studio-overflow summary');
+        return {
+          avatarCenter: center(avatar),
+          identityCenter: center(identity),
+          roleCenter: center(role),
+          mobileCenter: (identity.top + role.bottom) / 2,
+          menuCenter: center(menu),
+          identityLeft: identity.left,
+          avatarRight: avatar.right,
+          overflow: el.scrollWidth - el.clientWidth,
+        };
+      });
+      expect(Math.abs(metrics.menuCenter - metrics.avatarCenter)).toBeLessThanOrEqual(1);
+      if (width >= 700) {
+        expect(Math.abs(metrics.identityCenter - metrics.avatarCenter)).toBeLessThanOrEqual(1);
+        expect(Math.abs(metrics.roleCenter - metrics.avatarCenter)).toBeLessThanOrEqual(1);
+      } else {
+        expect(Math.abs(metrics.mobileCenter - metrics.avatarCenter)).toBeLessThanOrEqual(2);
+      }
+      expect(metrics.identityLeft).toBeGreaterThan(metrics.avatarRight);
+      expect(metrics.overflow).toBeLessThanOrEqual(1);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width,
+    );
+  }
+});

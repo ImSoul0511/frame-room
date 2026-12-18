@@ -130,7 +130,7 @@ export function StudioTeam({ studio }: { studio: Studio }) {
           return (
             <article className="studio-team-row" key={m.userId}>
               <UserAvatar name={m.displayName} avatarPath={m.avatarPath} />
-              <div>
+              <div className="studio-team-identity">
                 <strong>{m.displayName}</strong>
                 {self && <span className="status">{t.messaging.you}</span>}
                 <small>@{m.userName}</small>
@@ -177,7 +177,7 @@ export function StudioTeam({ studio }: { studio: Studio }) {
         invitations.data?.map((i) => (
           <article className="studio-team-row" key={i.id}>
             <UserAvatar name={i.displayName} avatarPath={i.avatarPath} />
-            <div>
+            <div className="studio-team-identity">
               <strong>{i.displayName}</strong>
               <small>
                 @{i.userName} · {dateTime(i.createdAt)}
