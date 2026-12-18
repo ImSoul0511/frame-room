@@ -1,0 +1,195 @@
+.package-editor {
+  --package-control-height: 2.75rem;
+  --package-padding: clamp(1rem, 3vw, 1.5rem);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.package-form-body {
+  container-type: inline-size;
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.package-editor .package-form {
+  gap: 1rem;
+  min-width: 0;
+}
+
+.package-section {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.package-section + .package-section {
+  border-top: 1px solid var(--fr-line);
+  padding-top: 1rem;
+}
+
+.package-form :is(.package-section, .service-portfolio-heading) h3 {
+  margin: 0;
+  font:
+    600 1rem / 1.35 var(--font-family-body),
+    sans-serif;
+  color: var(--fr-ink);
+}
+
+.package-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.375rem 0.875rem;
+}
+
+@container (min-width: 27rem) {
+  .package-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container (min-width: 39rem) {
+  .package-fields:not(.package-fields-pair, .package-quantity-fields) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@container (min-width: 43rem) {
+  .package-quantity-fields {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+/* Label, control and feedback share tracks with the other fields in their row. */
+.package-fields > *,
+.package-fields .fr-selector-field > .astryx-field {
+  display: grid;
+  grid-template-rows: subgrid;
+  grid-row: span 3;
+  row-gap: normal;
+  min-width: 0;
+}
+
+.package-fields :is(label, .astryx-field-label) {
+  align-self: end;
+}
+
+.package-form :is(label, .astryx-field-label) {
+  font-size: 0.875rem;
+  line-height: 1.35;
+  color: var(--fr-ink);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.package-form :is(.astryx-text-input, .fr-selector-control, .native-field > input) {
+  box-sizing: border-box;
+  inline-size: 100%;
+  block-size: var(--package-control-height);
+  min-block-size: var(--package-control-height);
+  padding: 0 0.75rem;
+  border-width: 1px;
+  border-radius: 0.5rem;
+  font-size: 0.875rem;
+  line-height: 1.25;
+}
+
+.package-form :is(.astryx-text-input input, .fr-selector-control button) {
+  font-size: inherit;
+  line-height: inherit;
+}
+
+.package-deadline-hint {
+  margin: 0;
+  font-size: 0.875rem;
+  max-inline-size: 64ch;
+}
+
+.package-deadlines {
+  display: grid;
+  gap: 0.625rem;
+}
+
+.package-deadlines > .native-field {
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
+  align-items: center;
+  column-gap: 0.625rem;
+}
+
+.package-deadlines {
+  grid-template-columns: minmax(0, 1fr) minmax(4.5rem, 6.5rem) auto;
+}
+
+.package-deadlines small {
+  grid-column: 1 / -1;
+}
+
+.package-deadlines .number-field-unit {
+  font-size: 0.875rem;
+  color: var(--fr-muted);
+}
+
+.package-editor .empty-state {
+  margin: 0;
+  padding: 0.625rem 0;
+  text-align: start;
+}
+
+.package-form-footer {
+  padding-top: 0.875rem;
+}
+
+.package-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  justify-content: flex-end;
+}
+
+.modal.package-modal {
+  width: min(52rem, calc(100% - 1rem));
+  max-width: none;
+  max-height: calc(100dvh - 1rem);
+  padding: 0;
+  overflow: hidden;
+}
+
+.modal.package-modal[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.modal.package-modal > .row {
+  flex-shrink: 0;
+  margin: 0;
+  padding: 0.75rem clamp(1rem, 3vw, 1.5rem);
+  border-bottom: 1px solid var(--fr-line);
+}
+
+.modal.package-modal > .row h2 {
+  margin: 0;
+  font:
+    600 clamp(1.125rem, 2.5vw, 1.375rem) / 1.3 var(--font-family-body),
+    sans-serif;
+}
+
+.package-modal .package-form-body {
+  padding: var(--package-padding);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-padding: var(--package-padding);
+}
+
+.package-modal .package-form-footer {
+  flex-shrink: 0;
+  padding: 0.75rem var(--package-padding);
+  border-top: 1px solid var(--fr-line);
+}
+
+.package-modal .package-form-footer > :not(.package-form-actions) {
+  margin: 0 0 0.625rem;
+}

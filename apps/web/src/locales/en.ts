@@ -706,6 +706,7 @@ export const english = {
     pendingAlbumPhotos: 'Publish the album or remove the pending photos before saving the service.',
     viewAlbum: 'View full album',
     addOns: 'Optional add-ons',
+    noAddOns: 'No supplementary services are available for this package.',
   },
   admin: {
     workspace: 'Administration',

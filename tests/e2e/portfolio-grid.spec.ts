@@ -232,7 +232,7 @@ test('photographers create personal packages and manage them separately from stu
   await expect(page).toHaveURL(/\/service-packages$/);
   await add.click();
   const modal = page.getByRole('dialog');
-  await modal.getByLabel(/^Gói dịch vụ/).fill('Chân dung cá nhân');
+  await modal.getByLabel(/^Tên gói dịch vụ/).fill('Chân dung cá nhân');
   const price = modal.getByLabel(/^Giá \(VND\)/);
   await expect(price).toHaveValue('1.500.000');
   await price.clear();
@@ -246,7 +246,7 @@ test('photographers create personal packages and manage them separately from stu
   await expect(price).toHaveValue('500.000');
   await price.press('2');
   await expect(price).toHaveValue('2.500.000');
-  await modal.getByRole('button', { name: 'Lưu thay đổi' }).click();
+  await modal.getByRole('button', { name: 'Tạo gói dịch vụ' }).click();
   await expect(modal).toBeHidden();
   await expect(page.locator('.owned-service-card')).toHaveText([/Chân dung cá nhân/]);
   services[1].isActive = false;
@@ -254,9 +254,9 @@ test('photographers create personal packages and manage them separately from stu
   await expect(add).toBeVisible();
   await expect(page.locator('.owned-service-card')).toHaveText([/Chân dung cá nhân/]);
   await expect(page.locator('.owned-service-status')).toHaveText('Tạm dừng');
-  await expect(page.locator('.owned-service-card a[href^="/services/"]')).toHaveCount(0);
+  await expect(page.locator('.owned-service-card a[href^="/services/"]')).toHaveCount(1);
   await page.getByRole('link', { name: 'Chỉnh sửa gói' }).click();
-  await expect(page.getByLabel(/^Gói dịch vụ/)).toHaveValue('Chân dung cá nhân');
+  await expect(page.getByLabel(/^Tên gói dịch vụ/)).toHaveValue('Chân dung cá nhân');
   await expect(page.getByLabel(/^Giá \(VND\)/)).toHaveValue('2.500.000');
   await page.goto('/portfolio/services/' + userId + '/edit');
   await expect(page).toHaveURL('/service-packages/' + userId + '/edit');

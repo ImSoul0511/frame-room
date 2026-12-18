@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { CatalogService } from '@frameroom/shared';
-import { Action, Modal, QueryState } from '../../components/ui';
+import { Action, QueryState } from '../../components/ui';
 import { useApi } from '../../lib/hooks';
 import { useStrings } from '../../lib/i18n';
 import { isOptimisticId } from '../../lib/optimistic-cache';
@@ -14,11 +14,7 @@ export function AddPersonalService() {
   return (
     <>
       <Action onClick={() => setOpen(true)}>{t.studio.newService}</Action>
-      {open && (
-        <Modal title={t.studio.newService} onClose={() => setOpen(false)}>
-          <ServiceForm onDone={() => setOpen(false)} />
-        </Modal>
-      )}
+      {open && <ServiceForm modalTitle={t.studio.newService} onDone={() => setOpen(false)} />}
     </>
   );
 }
@@ -50,8 +46,7 @@ export function PersonalServices({ standalone = false }: { standalone?: boolean 
               )
             }
             view={
-              !isOptimisticId(service.id) &&
-              service.isActive && (
+              !isOptimisticId(service.id) && (
                 <Link className="text-button" to={`/services/${service.id}`}>
                   {t.serviceUi.view}
                 </Link>

@@ -51,6 +51,7 @@ export function Action({
   pending = false,
   disabled = false,
   type = 'button',
+  form,
   secondary = false,
 }: {
   children: string;
@@ -58,6 +59,7 @@ export function Action({
   pending?: boolean;
   disabled?: boolean;
   type?: 'button' | 'submit';
+  form?: string;
   secondary?: boolean;
 }) {
   return (
@@ -65,6 +67,7 @@ export function Action({
       label={children}
       onClick={onClick}
       type={type}
+      form={form}
       isLoading={pending}
       isDisabled={disabled || pending}
       variant={secondary ? 'secondary' : 'primary'}
@@ -236,6 +239,7 @@ export function NumberField({
   max,
   required = false,
   error,
+  unit,
 }: {
   label: string;
   value: number | '';
@@ -245,6 +249,7 @@ export function NumberField({
   max?: number;
   required?: boolean;
   error?: string;
+  unit?: string;
 }) {
   const id = useId();
   return (
@@ -271,8 +276,15 @@ export function NumberField({
           else onChange(e.target.valueAsNumber || 0);
         }}
         aria-invalid={error ? true : undefined}
-        aria-describedby={error ? `${id}-error` : undefined}
+        aria-describedby={
+          [unit && `${id}-unit`, error && `${id}-error`].filter(Boolean).join(' ') || undefined
+        }
       />
+      {unit && (
+        <span id={`${id}-unit`} className="number-field-unit">
+          {unit}
+        </span>
+      )}
       {error ? (
         <small id={`${id}-error`} role="alert">
           {error}
@@ -455,14 +467,19 @@ export function Form({
   children,
   onSubmit,
   noValidate = false,
+  className,
+  id,
 }: {
   children: ReactNode;
   onSubmit: () => void;
   noValidate?: boolean;
+  className?: string;
+  id?: string;
 }) {
   return (
     <form
-      className="form-stack"
+      className={className ? `form-stack ${className}` : 'form-stack'}
+      id={id}
       noValidate={noValidate}
       onSubmit={(e: FormEvent) => {
         e.preventDefault();

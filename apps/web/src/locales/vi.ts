@@ -703,6 +703,7 @@ export const vietnamese = {
     pendingAlbumPhotos: 'Đăng bộ ảnh hoặc bỏ ảnh đang chờ trước khi lưu gói chụp.',
     viewAlbum: 'Xem toàn bộ ảnh',
     addOns: 'Dịch vụ bổ sung',
+    noAddOns: 'Gói này chưa có dịch vụ bổ sung.',
   },
   admin: {
     workspace: 'Quản trị',

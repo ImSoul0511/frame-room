@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { hasStudioAccess } from '../lib/auth-navigation';
 import { profileInputSchema, type CatalogService, type OwnPhotographer } from '@frameroom/shared';
 import type { Studio, Resource, ProviderDetail } from '../lib/types';
@@ -302,6 +302,7 @@ function PublishedPackages({ studio }: { studio: Studio }) {
 
 function StudioManager({ studio, tab }: { studio: Studio; tab: string }) {
   const t = useStrings();
+  const [params, setParams] = useSearchParams();
   const [modal, setModal] = useState<'service' | 'resource' | null>(null);
   const [editing, setEditing] = useState<CatalogService>();
 
@@ -310,6 +311,23 @@ function StudioManager({ studio, tab }: { studio: Studio; tab: string }) {
 
   const resources = useApi<Resource[]>(`/v1/studios/${studio.id}/resources`, tab === 'resources');
   const services = useApi<CatalogService[]>('/v1/me/services', tab === 'services');
+  const requestedEdit = params.get('editService');
+  const studioServices = services.data?.filter((service) => service.studioId === studio.id);
+  const requestedService =
+    tab === 'services' && !services.error
+      ? studioServices?.find(
+          (service) => service.id === requestedEdit && !isOptimisticId(service.id),
+        )
+      : undefined;
+  const editedService = modal ? editing : requestedService;
+  const closeService = () => {
+    setModal(null);
+    if (requestedEdit) {
+      const next = new URLSearchParams(params);
+      next.delete('editService');
+      setParams(next, { replace: true });
+    }
+  };
   const resource = useTask(async () => {
     await post(`/v1/studios/${studio.id}/resources`, {
       name: resourceName,
@@ -332,30 +350,32 @@ function StudioManager({ studio, tab }: { studio: Studio; tab: string }) {
           >
             {t.studio.newService}
           </Action>
-          <QueryState
-            query={services}
-            empty={services.data?.filter((service) => service.studioId === studio.id).length === 0}
-          />
+          <QueryState query={services} empty={studioServices?.length === 0} />
           <div className="owned-service-grid studio-service-grid">
-            {services.data
-              ?.filter((s) => s.studioId === studio.id)
-              .map((s) => (
-                <ServicePackageCard
-                  key={s.id}
-                  service={s}
-                  edit={
-                    <Action
-                      secondary
-                      onClick={() => {
-                        setEditing(s);
-                        setModal('service');
-                      }}
-                    >
-                      {t.workspaceUi.edit}
-                    </Action>
-                  }
-                />
-              ))}
+            {studioServices?.map((s) => (
+              <ServicePackageCard
+                key={s.id}
+                service={s}
+                view={
+                  !isOptimisticId(s.id) && (
+                    <Link className="text-button" to={`/services/${s.id}`}>
+                      {t.serviceUi.view}
+                    </Link>
+                  )
+                }
+                edit={
+                  <Action
+                    secondary
+                    onClick={() => {
+                      setEditing(s);
+                      setModal('service');
+                    }}
+                  >
+                    {t.workspaceUi.edit}
+                  </Action>
+                }
+              />
+            ))}
           </div>
         </>
       ) : null}
@@ -372,13 +392,17 @@ function StudioManager({ studio, tab }: { studio: Studio; tab: string }) {
           ))}
         </>
       ) : null}
-      {modal === 'service' ? (
-        <Modal title={t.studio.services} onClose={() => setModal(null)}>
-          <div className="service-edit-layout">
-            <ServiceForm studioId={studio.id} initial={editing} onDone={() => setModal(null)} />
-            {editing && <ServiceOptions service={editing} onRemoved={() => setModal(null)} />}
-          </div>
-        </Modal>
+      {modal === 'service' || (!modal && requestedService) ? (
+        <ServiceForm
+          key={editedService?.id ?? 'new'}
+          studioId={studio.id}
+          initial={editedService}
+          modalTitle={editedService ? t.studio.editService : t.studio.newService}
+          onDone={closeService}
+          additionalSettings={
+            editedService && <ServiceOptions service={editedService} onRemoved={closeService} />
+          }
+        />
       ) : modal === 'resource' ? (
         <Modal
           title={t.studio.newResource}

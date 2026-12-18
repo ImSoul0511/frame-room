@@ -1,3 +1,4 @@
+import { BackControl } from '../components/BackControl';
 import { Link, useParams, useNavigate } from 'react-router-dom';
 import type { CatalogService } from '@frameroom/shared';
 import { PageHeading, QueryState } from '../components/ui';
@@ -21,14 +22,12 @@ export function ServiceEditPage() {
         subtitle={service?.name}
         action={
           <div className="row wrap">
-            {service?.isActive ? (
+            {service ? (
               <Link className="button-link" to={`/services/${service.id}`}>
                 {t.serviceUi.view}
               </Link>
             ) : null}
-            <Link className="button-link" to="/service-packages">
-              {t.workspaceUi.personalPackages}
-            </Link>
+            <BackControl to="/service-packages" label={t.workspaceUi.personalPackages} />
           </div>
         }
       />

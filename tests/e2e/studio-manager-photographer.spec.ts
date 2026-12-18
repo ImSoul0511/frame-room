@@ -336,7 +336,7 @@ test('a sole studio manager creates a photographer profile without losing manage
 
   await page.getByRole('button', { name: 'Services', exact: true }).click();
   await page.getByRole('button', { name: 'Add service', exact: true }).click();
-  await dialog.getByLabel(/^Services/).fill('Portrait session');
+  await dialog.getByLabel(/^Package name/).fill('Portrait session');
   await expect(dialog.getByLabel(/^Price \(VND\)/)).toHaveValue('1,500,000');
   await dialog.getByRole('button', { name: 'Create portfolio', exact: true }).click();
   const albumForm = page.getByRole('dialog', { name: 'Create portfolio' });
@@ -361,7 +361,7 @@ test('a sole studio manager creates a photographer profile without losing manage
   await caption.fill('Window light');
   await albumForm.getByRole('button', { name: 'Back to service', exact: true }).click();
   await expect(dialog.getByRole('checkbox', { name: 'Portrait examples' })).toHaveCount(0);
-  await expect(dialog.getByLabel(/^Services/)).toHaveValue('Portrait session');
+  await expect(dialog.getByLabel(/^Package name/)).toHaveValue('Portrait session');
   await dialog.getByRole('button', { name: 'Continue creating album', exact: true }).click();
   await expect(caption).toHaveValue('Window light');
   await expect(albumForm.getByRole('button', { name: 'Confirm photo', exact: true })).toHaveCount(
@@ -387,7 +387,7 @@ test('a sole studio manager creates a photographer profile without losing manage
   await dialog
     .locator('.service-portfolio-picker')
     .screenshot({ path: '.artifacts/service-album-picker.png' });
-  await dialog.getByRole('button', { name: 'Save changes', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Create package', exact: true }).click();
   await expect.poll(() => attachedAlbums).toEqual([portfolioId]);
 
   inviteeView = true;

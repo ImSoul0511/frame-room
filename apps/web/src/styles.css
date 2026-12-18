@@ -1244,12 +1244,19 @@ button.messenger-back {
   font-size: 0.875rem;
 }
 .owned-service-details {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: start;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
   gap: 10px;
   width: 100%;
   margin-top: auto;
+}
+.owned-service-info {
+  display: grid;
+  justify-items: start;
+  flex: 1 1 10rem;
+  min-width: 0;
+  gap: 8px;
 }
 .owned-service-facts {
   display: flex;
@@ -1274,8 +1281,7 @@ button.messenger-back {
   white-space: nowrap;
 }
 .owned-service-status {
-  justify-self: end;
-  margin-block-start: 3px;
+  margin-inline-start: auto;
   color: var(--fr-muted);
   font-size: 0.8125rem;
 }
@@ -1302,32 +1308,6 @@ button.messenger-back {
 .studio-service-grid {
   margin-top: 16px;
 }
-.modal:has(.package-section) {
-  width: min(860px, 94vw);
-  max-width: 94vw;
-}
-.package-section {
-  display: grid;
-  min-width: 0;
-  gap: 12px;
-}
-.package-section + .package-section {
-  border-top: 1px solid var(--fr-line);
-  padding-top: 18px;
-}
-.package-section h3 {
-  font-size: 1.05rem;
-  margin: 0;
-}
-.package-fields {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
-  gap: 14px;
-  align-items: start;
-}
-.package-fields > * {
-  min-width: 0;
-}
 .service-retire summary {
   cursor: pointer;
   font-weight: 600;
@@ -1353,9 +1333,6 @@ button.messenger-back {
 }
 .service-edit-panel > h2 {
   margin-bottom: 22px;
-}
-.service-edit-panel > .form-stack {
-  margin-top: 20px;
 }
 .service-portfolio-picker {
   display: grid;

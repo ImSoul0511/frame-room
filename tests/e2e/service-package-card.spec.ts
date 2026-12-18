@@ -89,6 +89,9 @@ for (const studio of [false, true]) {
       expect(await status.evaluate((el) => el.getBoundingClientRect().right)).toBeCloseTo(
         (await details.boundingBox())!.x + (await details.boundingBox())!.width,
       );
+      const footer = (await details.boundingBox())!;
+      const indicator = (await status.boundingBox())!;
+      expect(indicator.y + indicator.height).toBeCloseTo(footer.y + footer.height);
       expect(await card.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
       if (!studio)
         await expect(editor).toHaveAttribute('href', `/service-packages/${service.id}/edit`);
@@ -97,7 +100,7 @@ for (const studio of [false, true]) {
     for (const color of colors) expect(color).not.toBe('rgba(0, 0, 0, 0)');
     if (studio) {
       await cards.first().locator('.owned-service-card-heading').getByRole('button').click();
-      await expect(page.getByRole('dialog', { name: 'Gói dịch vụ' })).toBeVisible();
+      await expect(page.getByRole('dialog', { name: 'Chỉnh sửa gói' })).toBeVisible();
     }
   });
 }
