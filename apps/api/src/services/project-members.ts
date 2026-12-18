@@ -25,6 +25,11 @@ export async function listProjectMembers(tx: Transaction, projectId: string) {
      where m.project_id=$1 and m.user_id is distinct from c.owner_id and not exists (
        select 1 from studio_members sm where sm.studio_id=c.studio_id and sm.user_id=m.user_id and sm.role='manager'
      )
+     union all
+     select p.id,p.user_name,p.display_name,'pending'::text
+     from private.project_invitations i join profiles p on p.id=i.user_id
+     join creative_projects c on c.id=i.project_id
+     where i.project_id=$1 and i.response is null and (c.owner_id=auth.uid() or private.is_manager(c.studio_id))
      order by role desc,display_name,user_id`,
     [projectId],
   );
@@ -57,6 +62,7 @@ export async function addProjectMember(
     403,
     'project_owner_required',
   );
+  requireCondition(!project.rosterLockedAt, 409, 'roster_locked');
   const profile = input.email
     ? await findProfileByVerifiedEmail(tx, input.email)
     : await tx.optional<Omit<ProjectMember, 'role'>>(
@@ -65,11 +71,15 @@ export async function addProjectMember(
       );
   requireCondition(profile, 404, 'project_member_not_found');
   await requireRemovableMember(tx, project, profile.userId);
-  await tx.execute(
-    'insert into project_members(project_id,user_id) values($1,$2) on conflict do nothing',
-    [projectId, profile.userId],
+  const invitation = await tx.optional(
+    `insert into private.project_invitations(project_id,user_id,invited_by)
+     select $1,$2,$3 where not exists (select 1 from project_members where project_id=$1 and user_id=$2)
+     and not exists (select 1 from user_roles where user_id=$2)
+     on conflict do nothing returning id`,
+    [projectId, profile.userId, actorId],
   );
-  return { ...profile, role: 'member' as const };
+  requireCondition(invitation, 409, 'project_invite_unavailable');
+  return { ...profile, role: 'pending' as const };
 }
 
 export async function searchProjectMemberCandidates(
@@ -85,6 +95,7 @@ export async function searchProjectMemberCandidates(
     'project_owner_required',
   );
 
+  requireCondition(!project.rosterLockedAt, 409, 'roster_locked');
   const email = lookupEmailSchema.safeParse(term);
   if (term.includes('@') && !email.success) return [];
   const account = email.success ? await findProfileByVerifiedEmail(tx, email.data) : undefined;
@@ -93,7 +104,9 @@ export async function searchProjectMemberCandidates(
   return tx.rows<ProjectMemberCandidate>(
     `select p.id as user_id, p.user_name, p.display_name, p.avatar_path
      from profiles p
-     where p.id <> $2 and not exists (
+     where p.id <> $2 and not exists (select 1 from user_roles where user_id=p.id)
+     and not exists (select 1 from private.project_invitations i where i.project_id=$1 and i.user_id=p.id and i.response is null)
+     and not exists (
        select 1 from project_members m where m.project_id = $1 and m.user_id = p.id
      ) and not exists (
        select 1 from creative_projects c join studio_members sm on sm.studio_id=c.studio_id
@@ -122,5 +135,39 @@ export async function removeProjectMember(
     projectId,
     userId,
   ]);
+  await tx.execute(
+    "update private.project_invitations set response='revoked',responded_at=now() where project_id=$1 and user_id=$2 and response is null",
+    [projectId, userId],
+  );
   return { deleted: true as const };
+}
+
+export async function answerInvitation(
+  tx: Transaction,
+  actorId: string,
+  id: string,
+  accept: boolean,
+) {
+  // Lock the project first, in the same order as invite and removal.
+  const project = await tx.optional<{ id: string; rosterLockedAt: string | null }>(
+    `select c.id,c.roster_locked_at from private.project_invitations i
+    join creative_projects c on c.id=i.project_id
+    where i.id=$1 and i.user_id=$2 and i.response is null and c.deleted_at is null
+    for update of c`,
+    [id, actorId],
+  );
+  requireCondition(project, 404, 'project_not_found');
+  requireCondition(!accept || !project.rosterLockedAt, 409, 'roster_locked');
+  const answered = await tx.optional(
+    `update private.project_invitations set response=$3,responded_at=now()
+    where id=$1 and user_id=$2 and response is null returning id`,
+    [id, actorId, accept ? 'accepted' : 'declined'],
+  );
+  requireCondition(answered, 409, 'project_not_found');
+  if (accept)
+    await tx.execute(
+      'insert into project_members(project_id,user_id) values($1,$2) on conflict do nothing',
+      [project.id, actorId],
+    );
+  return { accepted: accept };
 }

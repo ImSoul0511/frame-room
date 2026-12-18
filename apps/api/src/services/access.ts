@@ -16,7 +16,9 @@ export async function access(
 export async function project(tx: Transaction, id: string, lock = false) {
   await access(tx, 'project', id);
   return tx.one<CreativeProject>(
-    'select p.*, b.id as booking_id from creative_projects p left join bookings b on b.project_id=p.id where p.id=$1 and p.deleted_at is null' +
+    `select p.*, (select case when count(*)=1 then (array_agg(b.id))[1] end from bookings b
+       where b.project_id=p.id and private.can_read_booking(b.id) and b.status not in ('cancelled','rejected')) as booking_id
+       from creative_projects p where p.id=$1 and p.deleted_at is null` +
       (lock ? ' for update of p' : ''),
     [id],
   );

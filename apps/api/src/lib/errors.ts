@@ -77,12 +77,19 @@ const KNOWN_CHECK_REASONS = new Set([
   'mutual_cancellation_required',
   'booking_started',
   'shoot_confirmation_closed',
+  'submission_too_early',
 ]);
 
 /** Postgres codes that map to a stable public error. Unknown codes fall through to 500. */
 function fromDatabaseError(error: DatabaseError): ApiError | undefined {
   switch (error.code) {
     case '23505':
+      if (
+        ['bookings_effective_photographer', 'bookings_effective_studio'].includes(
+          error.constraint ?? '',
+        )
+      )
+        return new ApiError(409, 'CONFLICT', 'provider_already_booked');
       return new ApiError(
         409,
         'CONFLICT',
@@ -95,6 +102,11 @@ function fromDatabaseError(error: DatabaseError): ApiError | undefined {
     case '23503':
       return new ApiError(409, 'CONFLICT', 'referenced_resource');
     case '23514': {
+      if (
+        error.message &&
+        ['roster_pending', 'roster_locked', 'roster_ineligible'].includes(error.message)
+      )
+        return new ApiError(409, 'CONFLICT', error.message);
       const reason =
         error.message && KNOWN_CHECK_REASONS.has(error.message) ? error.message : 'invalid_state';
       return new ApiError(422, 'UNPROCESSABLE', reason);

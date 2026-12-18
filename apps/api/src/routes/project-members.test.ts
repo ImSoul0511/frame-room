@@ -44,6 +44,23 @@ afterEach(async () => {
 });
 
 describe('project member HTTP boundary', () => {
+  it('denies adding or accepting by direct URL once the roster is locked', async () => {
+    tx.optional.mockResolvedValue({ ...project, rosterLockedAt: '2030-01-01T00:00:00Z' });
+    const app = await createApp();
+    for (const request of [
+      { method: 'POST', url: path + '/members', payload: { userId: memberId } },
+      {
+        method: 'PATCH',
+        url: '/v1/me/project-invitations/' + projectId,
+        payload: { accept: true },
+      },
+    ] as const) {
+      const response = await app.inject({ ...request, headers: AUTH });
+      expect(response.statusCode).toBe(409);
+      expect(response.json().error.details[0].reason).toBe('roster_locked');
+    }
+    expect(tx.execute).not.toHaveBeenCalled();
+  });
   it('returns the membership response contract for an accessible project', async () => {
     const app = await createApp(memberId);
     const result = await app.inject({ method: 'GET', url: `${path}/members`, headers: AUTH });
@@ -75,10 +92,8 @@ describe('project member HTTP boundary', () => {
       payload: { userName: ' Linh ' },
     });
     expect(result.statusCode).toBe(201);
-    expect(result.json()).toEqual({ data: { ...member, role: 'member' } });
-    expect(tx.optional).toHaveBeenLastCalledWith(expect.stringContaining('from profiles'), [
-      'linh',
-    ]);
+    expect(result.json()).toEqual({ data: { ...member, role: 'pending' } });
+    expect(tx.optional).toHaveBeenCalledWith(expect.stringContaining('from profiles'), ['linh']);
   });
 
   it('adds a uniquely matched verified email and returns only the member identity', async () => {
@@ -91,7 +106,7 @@ describe('project member HTTP boundary', () => {
       payload: { email: ' Linh@Example.Test ' },
     });
     expect(result.statusCode).toBe(201);
-    expect(result.json()).toEqual({ data: { ...member, role: 'member' } });
+    expect(result.json()).toEqual({ data: { ...member, role: 'pending' } });
     expect(tx.rows).toHaveBeenCalledWith(
       expect.stringContaining('lower(u.email) = $1 and u.email_confirmed_at is not null'),
       ['linh@example.test'],
@@ -160,9 +175,7 @@ describe('project member HTTP boundary', () => {
       payload: { userId: memberId },
     });
     expect(result.statusCode).toBe(201);
-    expect(tx.optional).toHaveBeenLastCalledWith(expect.stringContaining('where id = $1'), [
-      memberId,
-    ]);
+    expect(tx.optional).toHaveBeenCalledWith(expect.stringContaining('where id = $1'), [memberId]);
   });
 
   it('matches verified email in suggestions and blocks private lookups by non-owners', async () => {
@@ -230,4 +243,27 @@ describe('project member HTTP boundary', () => {
     expect(tx.optional).not.toHaveBeenCalled();
     expect(tx.rows).not.toHaveBeenCalled();
   });
+});
+it.each([true, false])('limits invitation response to recipient, accept %s', async (accept) => {
+  const app = await createApp(memberId);
+  const request = {
+    method: 'PATCH' as const,
+    url: '/v1/me/project-invitations/' + projectId,
+    headers: AUTH,
+    payload: { accept },
+  };
+  tx.optional.mockResolvedValueOnce(undefined);
+  expect((await app.inject(request)).statusCode).toBe(404);
+  expect(tx.optional).toHaveBeenCalledWith(expect.stringContaining('i.user_id=$2'), [
+    projectId,
+    memberId,
+  ]);
+  expect(tx.execute).not.toHaveBeenCalled();
+  expect((await app.inject(request)).statusCode).toBe(200);
+  if (accept)
+    expect(tx.execute).toHaveBeenCalledWith(
+      expect.stringContaining('insert into project_members'),
+      [projectId, memberId],
+    );
+  else expect(tx.execute).not.toHaveBeenCalled();
 });

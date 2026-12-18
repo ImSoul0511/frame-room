@@ -7,6 +7,8 @@ import {
   projectMemberInputSchema,
   projectMemberSearchInputSchema,
   projectMemberSchema,
+  projectInvitationSchema,
+  type ProjectInvitation,
   projectPatchSchema,
   projectSchema,
 } from '@frameroom/shared';
@@ -18,6 +20,7 @@ import { deleteProject, patchProject, setProjectArchived } from '../services/pro
 import { access } from '../services/access.js';
 import {
   addProjectMember,
+  answerInvitation,
   listProjectMembers,
   removeProjectMember,
   searchProjectMemberCandidates,
@@ -30,6 +33,32 @@ export const projectsModule: ApiModule = {
     const params = z.object({ id: idSchema });
     defineRoute(app, deps, {
       method: 'GET',
+      url: '/v1/me/project-invitations',
+      access: 'verified',
+      summary: 'Pending invitations for this account',
+      response: z.array(projectInvitationSchema),
+      handler: ({ actor, transaction }) =>
+        transaction((tx) =>
+          tx.rows<ProjectInvitation>(
+            `select i.id,c.title,c.roster_locked_at is not null as locked,p.display_name as inviter from private.project_invitations i join creative_projects c on c.id=i.project_id join profiles p on p.id=i.invited_by where i.user_id=$1 and i.response is null and c.deleted_at is null order by i.created_at desc`,
+            [actor.id],
+          ),
+        ),
+    });
+    defineRoute(app, deps, {
+      method: 'PATCH',
+      url: '/v1/me/project-invitations/:id',
+      access: 'verified',
+      summary: 'Accept or decline a personal invitation',
+      params,
+      body: z.object({ accept: z.boolean() }).strict(),
+      response: z.object({ accepted: z.boolean() }),
+      errors: [409],
+      handler: ({ actor, transaction, params, body }) =>
+        transaction((tx) => answerInvitation(tx, actor.id, params.id, body.accept)),
+    });
+    defineRoute(app, deps, {
+      method: 'GET',
       url: '/v1/creative-projects/:id/members',
       summary: 'List the owner and members of an accessible project.',
       access: 'verified',
@@ -40,7 +69,7 @@ export const projectsModule: ApiModule = {
     defineRoute(app, deps, {
       method: 'POST',
       url: '/v1/creative-projects/:id/members',
-      summary: 'Add an existing user to an owned project by ID, username or verified email.',
+      summary: 'Invite an existing user to an owned project by ID, username or verified email.',
       access: 'verified',
       params,
       body: projectMemberInputSchema,

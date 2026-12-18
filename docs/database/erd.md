@@ -169,6 +169,22 @@ erDiagram
     timestamptz created_at
     timestamptz updated_at
     uuid__ selected_artifact_ids
+    timestamptz roster_locked_at
+  }
+  private_project_roster {
+    uuid project_id FK
+    uuid photographer_id FK
+    uuid studio_id FK
+    boolean member_required
+  }
+  private_project_invitations {
+    uuid id PK
+    uuid project_id FK
+    uuid user_id FK
+    uuid invited_by FK
+    timestamptz created_at
+    text response
+    timestamptz responded_at
   }
   project_members {
     uuid project_id PK, FK
@@ -470,10 +486,16 @@ erDiagram
   portfolio_images ||--o{ image_tags : "portfolio_image_id"
   tags ||--o{ image_tags : "tag_id"
   profiles ||--o{ creative_projects : "owner_id"
+  creative_projects ||--o{ private_project_invitations : "project_id"
+  profiles ||--o{ private_project_invitations : "user_id"
+  profiles ||--o{ private_project_invitations : "invited_by"
   creative_projects ||--o{ project_members : "project_id"
   profiles ||--o{ project_members : "user_id"
   profiles ||--o{ bookings : "client_id"
-  creative_projects ||--o| bookings : "project_id"
+  creative_projects ||--o{ bookings : "project_id"
+  creative_projects ||--o{ private_project_roster : "project_id"
+  photographers |o--o{ private_project_roster : "photographer_id"
+  studios |o--o{ private_project_roster : "studio_id"
   services ||--o{ bookings : "service_id"
   photographers ||--o{ bookings : "photographer_id"
   studios ||--o{ bookings : "studio_id"
@@ -537,6 +559,12 @@ erDiagram
 ```
 
 See [relationships.md](relationships.md) for exact referenced columns and table specifications for nullability.
+
+`private_project_invitations` denotes `private.project_invitations` in migration
+`20261218000100_project_invitations.sql`. A partial unique index allows one
+unanswered invitation per project and recipient. Acceptance records the answer
+and inserts ordinary membership in one transaction. Declines and revocations
+retain history. Direct browser reads and writes are revoked.
 
 `project_members` is introduced by migration `20261203000100_project_members.sql`.
 Cloud replay and direct RLS verification for this addition are pending a designated

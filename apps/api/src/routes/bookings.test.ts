@@ -147,6 +147,22 @@ describe('booking routes (105a)', () => {
     vi.restoreAllMocks();
   });
 
+  it('rechecks private message attachment access before exposing storage paths', async () => {
+    const { app, tx } = createTestApp();
+    tx.one.mockRejectedValueOnce(new ApiError(404, 'NOT_FOUND', 'not_found'));
+    const response = await app.inject({
+      method: 'GET',
+      url: '/v1/conversation-messages/' + BOOKING_ID + '/file',
+      headers: { authorization: 'Bearer outsider-token' },
+    });
+    expect(response.statusCode).toBe(404);
+    expect(tx.one).toHaveBeenCalledWith(
+      expect.stringContaining('private.can_read_conversation_message(id)'),
+      [BOOKING_ID],
+    );
+    expect(response.body).not.toContain('storagePath');
+    await app.close();
+  });
   it('enforces authentication and verified email on booking endpoints', async () => {
     const { app } = createTestApp();
 
@@ -218,6 +234,8 @@ describe('booking routes (105a)', () => {
     const { app, tx } = createTestApp();
     const booking = {
       ...SAMPLE_BOOKING,
+      scheduledStart: '2020-05-10T08:00:00Z',
+      scheduledEnd: '2020-05-10T10:00:00Z',
       status: 'proofing',
       serviceSnapshot: { proofingMode: 'select' },
     };
@@ -252,6 +270,8 @@ describe('booking routes (105a)', () => {
       const { app, tx } = createTestApp();
       vi.mocked(access.booking).mockResolvedValue({
         ...SAMPLE_BOOKING,
+        scheduledStart: '2020-05-10T08:00:00Z',
+        scheduledEnd: '2020-05-10T10:00:00Z',
         status: 'proofing',
         serviceSnapshot: { proofingMode: mode },
       });
@@ -283,10 +303,31 @@ describe('booking routes (105a)', () => {
     },
   );
 
+  it.each(['completed', 'proofing'] as const)(
+    'blocks %s delivery outside its valid window',
+    async (status) => {
+      const { app, tx } = createTestApp();
+      vi.mocked(access.booking).mockResolvedValue({ ...SAMPLE_BOOKING, status } as Booking);
+      const response = await app.inject({
+        method: 'POST',
+        url: `/v1/bookings/${BOOKING_ID}/delivery-upload`,
+        headers: { authorization: 'Bearer provider-token' },
+        payload: { fileName: 'final.jpg', size: 123 },
+      });
+      expect(response.statusCode).toBe(422);
+      expect(response.json().error.details[0].reason).toBe(
+        status === 'completed' ? 'delivery_locked' : 'submission_too_early',
+      );
+      expect(tx.execute).not.toHaveBeenCalled();
+      await app.close();
+    },
+  );
   it('stages, changes and removes a Drive link only for an eligible booking and round', async () => {
     const { app, tx } = createTestApp();
     vi.mocked(access.booking).mockResolvedValue({
       ...SAMPLE_BOOKING,
+      scheduledStart: '2020-05-10T08:00:00Z',
+      scheduledEnd: '2020-05-10T10:00:00Z',
       status: 'proofing',
       serviceSnapshot: { proofingMode: 'select' },
     });
@@ -336,6 +377,8 @@ describe('booking routes (105a)', () => {
     const { app, tx } = createTestApp();
     vi.mocked(access.booking).mockResolvedValue({
       ...SAMPLE_BOOKING,
+      scheduledStart: '2020-05-10T08:00:00Z',
+      scheduledEnd: '2020-05-10T10:00:00Z',
       status: 'proofing',
       serviceSnapshot: { proofingMode: 'select' },
     });
@@ -542,12 +585,30 @@ describe('booking routes (105a)', () => {
     await app.close();
   });
 
-  it('returns 409 when project is already booked', async () => {
+  it.each([
+    [{ code: '23505', constraint: 'bookings_effective_photographer' }, 'provider_already_booked'],
+    [{ code: '23505', constraint: 'bookings_effective_studio' }, 'provider_already_booked'],
+    [{ code: '23514', message: 'roster_ineligible' }, 'roster_ineligible'],
+    [{ code: '23514', message: 'roster_pending' }, 'roster_pending'],
+  ] as const)('maps roster refusal %o to 409', async (error, reason) => {
     vi.mocked(access.project).mockResolvedValueOnce({
       ...SAMPLE_PROJECT,
       bookingId: BOOKING_ID,
     } as unknown as CreativeProject);
-    const { app } = createTestApp();
+    const { app, tx } = createTestApp();
+    tx.one
+      .mockResolvedValueOnce({
+        id: SERVICE_ID,
+        photographerId: PHOTOGRAPHER_ID,
+        studioId: null,
+        price: 1000,
+        durationMinutes: 120,
+        photoCount: 15,
+        retouchedCount: 3,
+      })
+      .mockResolvedValueOnce({ own: false })
+      .mockRejectedValueOnce(error);
+    tx.rows.mockResolvedValueOnce([]);
     const res = await app.inject({
       method: 'POST',
       url: '/v1/bookings',
@@ -561,7 +622,8 @@ describe('booking routes (105a)', () => {
     });
 
     expect(res.statusCode).toBe(409);
-    expect(res.json().error.details[0]?.reason).toBe('project_already_booked');
+    expect(res.json().error.details[0]?.reason).toBe(reason);
+    expect(tx.execute).not.toHaveBeenCalled();
     await app.close();
   });
 
@@ -737,6 +799,8 @@ describe('booking transitions and schedule (105b)', () => {
     const { app, tx } = createTestApp();
     vi.mocked(access.booking).mockResolvedValue({
       ...SAMPLE_BOOKING,
+      scheduledStart: '2020-05-10T08:00:00Z',
+      scheduledEnd: '2020-05-10T10:00:00Z',
       status: 'proofing',
       serviceSnapshot: { proofingMode: 'select', selectionQuota: 3 },
     });
@@ -1008,6 +1072,22 @@ describe('brief versions and approval (105c)', () => {
     } as unknown as Booking);
   });
 
+  it.each(['pending', 'confirmed'] as const)(
+    'forbids direct provider edits for %s',
+    async (status) => {
+      const { app, tx } = createTestApp();
+      vi.mocked(access.booking).mockResolvedValue({ ...SAMPLE_BOOKING, status } as Booking);
+      const res = await app.inject({
+        method: 'POST',
+        url: `/v1/bookings/${BOOKING_ID}/brief-versions`,
+        headers: { authorization: 'Bearer provider-token' },
+        payload: SAMPLE_BRIEF.content,
+      });
+      expect(res.statusCode).toBe(403);
+      expect(tx.execute).not.toHaveBeenCalled();
+      await app.close();
+    },
+  );
   it('recalculates deadlines from the booked package when the proposed schedule changes', async () => {
     const { app, tx } = createTestApp();
     vi.mocked(access.booking).mockResolvedValue({
@@ -1045,6 +1125,15 @@ describe('brief versions and approval (105c)', () => {
     const response = await submit('2030-05-11T08:00:00.000Z');
     expect(response.statusCode).toBe(201);
     const { requirements } = JSON.parse(tx.one.mock.calls[0]?.[1]?.[1]);
+    expect(tx.execute).toHaveBeenCalledWith(expect.stringContaining('notify_booking_parties'), [
+      BOOKING_ID,
+      'briefReviewRequired',
+      CLIENT_ID,
+    ]);
+    expect(tx.execute).not.toHaveBeenCalledWith(
+      expect.stringContaining('update bookings'),
+      expect.anything(),
+    );
     expect(requirements.scheduledEnd).toBe('2030-05-11T10:00:00.000Z');
     expect(requirements.deliveryDueAt).toBe('2030-05-18T10:00:00.000Z');
     expect(requirements).not.toHaveProperty('highlightsDueAt');
