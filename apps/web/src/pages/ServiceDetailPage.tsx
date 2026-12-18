@@ -58,14 +58,27 @@ export function ServiceDetailPage() {
           </p>
           {ownService ? (
             service.ownerType === 'photographer' && (
-              <Link className="button-link" to={`/portfolio/services/${service.id}/edit`}>
+              <Link className="button-link" to={`/service-packages/${service.id}/edit`}>
                 {t.studio.editService}
               </Link>
             )
           ) : (
-            <Link className="button-link dark" to={`/bookings/new?${bookingQuery}`}>
-              {t.provider.book}
-            </Link>
+            <>
+              <Link
+                className="button-link"
+                to={
+                  profile
+                    ? profilePath + '&intent=contact&askService=' + service.id
+                    : '/auth?next=' +
+                      encodeURIComponent(profilePath + '&intent=contact&askService=' + service.id)
+                }
+              >
+                {t.site.askService}
+              </Link>
+              <Link className="button-link dark" to={`/bookings/new?${bookingQuery}`}>
+                {t.provider.book}
+              </Link>
+            </>
           )}
         </div>
       </header>

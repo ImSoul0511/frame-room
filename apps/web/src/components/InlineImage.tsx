@@ -29,10 +29,12 @@ export function InlineImage({
   source: { kind, value },
   alt,
   className,
+  onOpen,
 }: {
   source: Source;
   alt: string;
   className?: string;
+  onOpen?: (src: string) => void;
 }) {
   const t = useStrings();
   const { ref, visible } = useVisible<HTMLDivElement>();
@@ -83,6 +85,14 @@ export function InlineImage({
           onError={() => setPreview({ error: new RequestError(422, 'invalid_image') })}
         />
       ) : null}
+      {onOpen && preview && 'src' in preview && (
+        <button
+          type="button"
+          className="inline-image-open"
+          aria-label={t.site.fullscreen + ' · ' + alt}
+          onClick={() => onOpen(preview.src)}
+        />
+      )}
       {shouldLoad && !preview ? <small role="status">{t.messaging.imageLoading}</small> : null}
       {error &&
         (isUnauthorized(error) ? (

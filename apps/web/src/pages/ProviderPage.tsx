@@ -69,38 +69,55 @@ export function ProviderPage() {
       providerId: id,
     });
     const projectId = idSchema.safeParse(params.get('project')).data;
-    if (!slot && auth.profile && projectId) {
-      writeTabDraft(JSON.stringify(['booking-slot', auth.profile.id, conversation.id]), {
-        projectId,
-      });
-    }
-    if (slot && auth.profile) {
+    if (auth.profile && detail.data) {
       const key = ['message-draft', auth.profile.id, conversation.id];
       const dateTime = new Intl.DateTimeFormat(language === 'vi' ? 'vi-VN' : 'en-GB', {
         dateStyle: 'medium',
         timeStyle: 'short',
         timeZone: 'Asia/Ho_Chi_Minh',
       });
-      const time = `${dateTime.format(new Date(slot.start))} – ${dateTime.format(new Date(slot.end))} (UTC+7)`;
-      const text = [`${t.workspaceUi.slotInquiry} ${time}`, slot.genre && t.genreLabels[slot.genre]]
-        .filter(Boolean)
-        .join(' · ');
+      const service = detail.data.services.find(
+        (s) => s.id === params.get('askService') && s.isActive,
+      );
+      const time = slot
+        ? `${dateTime.format(new Date(slot.start))} – ${dateTime.format(new Date(slot.end))} (UTC+7)`
+        : '';
+      const greeting = t.site.providerGreeting.replace(
+        '{name}',
+        () => detail.data!.provider.displayName,
+      );
+      const question = slot
+        ? [t.workspaceUi.slotInquiry, time, slot.genre && t.genreLabels[slot.genre]]
+            .filter(Boolean)
+            .join(' · ')
+        : service
+          ? t.site.serviceQuestion.replace('{service}', () => service.name) +
+            '\n/services/' +
+            service.id
+          : t.site.providerQuestion;
+      const text = greeting + '\n' + question;
 
       const previous =
         client.getQueryData<{ text?: string; storagePath?: string | null }>(key) ??
         readMessageDraft(key);
       if ((!previous?.text && !previous?.storagePath) || window.confirm(t.site.slotConflict)) {
         writeTabDraft(JSON.stringify(['booking-slot', auth.profile.id, conversation.id]), {
-          start: slot.start,
-          end: slot.end,
-          genre: slot.genre,
+          start: slot?.start,
+          end: slot?.end,
+          genre: slot?.genre,
           projectId,
         });
-        client.setQueryData(key, {
+        const draft = {
           ...previous,
           submissionId: crypto.randomUUID(),
           text,
           storagePath: previous?.storagePath ?? null,
+        };
+        client.setQueryData(key, draft);
+        writeTabDraft(JSON.stringify(key), {
+          submissionId: draft.submissionId,
+          text,
+          storagePath: draft.storagePath,
         });
       }
     }

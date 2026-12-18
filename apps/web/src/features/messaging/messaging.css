@@ -163,13 +163,31 @@
   display: flex;
   flex-direction: column;
   width: min(24rem, calc(100vw - 2rem));
-  height: min(35rem, calc(100dvh - 7rem));
+  --chat-gap: max(5.6rem, env(safe-area-inset-bottom));
+  bottom: calc(var(--chat-offset, 0px) + var(--chat-gap));
+  height: min(35rem, calc(var(--chat-height, 100dvh) - var(--chat-gap) - 0.75rem));
   overflow: hidden;
   border: 1px solid var(--fr-line);
   border-radius: 1rem;
   background: #fff;
   color: #313a4d;
   box-shadow: 0 14px 56px #26345435;
+}
+.chat-window[data-short] {
+  --chat-gap: 0.25rem;
+}
+.chat-window .messenger-conversations {
+  overscroll-behavior: contain;
+}
+.chat-window .messenger-conversation {
+  flex-shrink: 0;
+}
+.chat-window .messenger-composer {
+  max-height: min(16rem, calc(var(--chat-height, 100dvh) * 0.45));
+  overflow-y: auto;
+}
+.chat-window[data-short] .messenger-thread-header {
+  padding-block: 0.25rem;
 }
 .chat-window:has(.chat-signin) {
   height: auto;
@@ -255,7 +273,7 @@
   padding: 0.6rem 0.8rem;
 }
 .chat-window .messenger-composer-control {
-  max-height: 5rem;
+  max-height: min(7.5rem, calc(var(--chat-height, 100dvh) * 0.22));
 }
 @media (max-width: 760px) {
   .app-layout.app-layout-messages {
@@ -268,4 +286,19 @@
     grid-template-columns: minmax(0, 1fr);
     border-radius: 0;
   }
+}
+.messenger-image:has(.inline-image-open) {
+  position: relative;
+  width: fit-content;
+}
+.messenger-image .inline-image-open {
+  position: absolute;
+  inset: 0;
+  cursor: zoom-in;
+  border-radius: 0.75rem;
+  border: 0;
+  background: transparent;
+}
+.messenger-image .inline-image-open:focus-visible {
+  outline: 3px solid var(--fr-accent);
 }

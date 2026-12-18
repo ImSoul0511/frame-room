@@ -17,10 +17,11 @@ export function createOptimisticUpdate(
   if (method === 'PATCH' && /^\/v1\/bookings\/[^/]+\/gallery-groups$/.test(path)) return null;
   if (
     method === 'POST' &&
-    ((path.startsWith('/v1/uploads?') &&
-      ['portfolio-images', 'gallery-previews'].includes(
-        new URLSearchParams(path.split('?')[1]).get('bucket') ?? '',
-      )) ||
+    (/^\/v1\/(conversations|shoot-rooms)\/[^/]+\/messages$/.test(path) ||
+      (path.startsWith('/v1/uploads?') &&
+        ['portfolio-images', 'gallery-previews', 'room-files', 'conversation-files'].includes(
+          new URLSearchParams(path.split('?')[1]).get('bucket') ?? '',
+        )) ||
       /^\/v1\/portfolios\/[^/]+\/images$/.test(path) ||
       /^\/v1\/bookings\/[^/]+\/gallery-images$/.test(path))
   )

@@ -45,6 +45,7 @@ export function PhotoViewer({
   onChange,
   onClose,
   startFullscreen = false,
+  zoomable = false,
   children,
 }: {
   photos: Pick<Image, 'url' | 'caption'>[];
@@ -52,6 +53,7 @@ export function PhotoViewer({
   onChange: (index: number) => void;
   onClose: () => void;
   startFullscreen?: boolean;
+  zoomable?: boolean;
   children?: ReactNode;
 }) {
   const t = useStrings();
@@ -59,10 +61,14 @@ export function PhotoViewer({
   const stage = useRef<HTMLDivElement>(null);
   const [expanded, setExpanded] = useState(startFullscreen);
   const [failed, setFailed] = useState<string>();
+  const [zoom, setZoom] = useState(1);
   const photo = photos[index];
   const caption = photo.caption || t.profileUi.photo;
   const multiple = photos.length > 1;
-  const move = (delta: number) => onChange((index + delta + photos.length) % photos.length);
+  const move = (delta: number) => {
+    setZoom(1);
+    onChange((index + delta + photos.length) % photos.length);
+  };
   const toggleScreen = () => {
     if (!expanded) void stage.current?.requestFullscreen?.().catch(() => {});
     else if (document.fullscreenElement === stage.current) void document.exitFullscreen();
@@ -124,6 +130,27 @@ export function PhotoViewer({
     >
       <div ref={stage} className="photo-viewer-stage" data-expanded={expanded}>
         <div className="photo-viewer-tools">
+          {zoomable && (
+            <>
+              <button
+                type="button"
+                disabled={zoom === 1}
+                aria-label={t.profileUi.avatarZoom + ' −'}
+                onClick={() => setZoom(zoom - 1)}
+              >
+                −
+              </button>
+              <span>{zoom}×</span>
+              <button
+                type="button"
+                disabled={zoom === 4}
+                aria-label={t.profileUi.avatarZoom + ' +'}
+                onClick={() => setZoom(zoom + 1)}
+              >
+                +
+              </button>
+            </>
+          )}
           <button type="button" aria-label={expandLabel} title={expandLabel} onClick={toggleScreen}>
             <ExpandIcon collapse={expanded} />
           </button>
@@ -142,7 +169,23 @@ export function PhotoViewer({
           </button>
         </div>
         {photo.url && failed !== photo.url ? (
-          <img key={photo.url} src={photo.url} alt={caption} onError={() => setFailed(photo.url)} />
+          zoomable ? (
+            <div className="photo-viewer-pan" key={photo.url}>
+              <img
+                style={{ width: zoom * 100 + '%', height: zoom * 100 + '%' }}
+                src={photo.url}
+                alt={caption}
+                onError={() => setFailed(photo.url)}
+              />
+            </div>
+          ) : (
+            <img
+              key={photo.url}
+              src={photo.url}
+              alt={caption}
+              onError={() => setFailed(photo.url)}
+            />
+          )
         ) : (
           <div role="status">
             {t.discovery.noImage}{' '}

@@ -54,6 +54,19 @@ export function ChatLauncher() {
   useEffect(() => {
     if (!open || signingInAgain) return;
     panel.current?.focus();
+    const viewport = window.visualViewport;
+    const resize = () => {
+      const height = viewport?.height ?? window.innerHeight;
+      panel.current?.style.setProperty('--chat-height', height + 'px');
+      panel.current?.style.setProperty(
+        '--chat-offset',
+        Math.max(0, window.innerHeight - height - (viewport?.offsetTop ?? 0)) + 'px',
+      );
+      panel.current?.toggleAttribute('data-short', height < 540);
+    };
+    resize();
+    viewport?.addEventListener('resize', resize);
+    viewport?.addEventListener('scroll', resize);
     const onKey = (event: KeyboardEvent) => {
       if (
         event.key === 'Escape' &&
@@ -63,7 +76,11 @@ export function ChatLauncher() {
         close();
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      viewport?.removeEventListener('resize', resize);
+      viewport?.removeEventListener('scroll', resize);
+    };
   }, [open, signingInAgain]);
   if (signingInAgain) return null;
   return (

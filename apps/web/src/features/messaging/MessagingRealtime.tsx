@@ -1,5 +1,6 @@
 import { createContext, useEffect, useState, type ReactNode } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import type { Messages } from './types';
+import { useQueryClient, type InfiniteData } from '@tanstack/react-query';
 import { supabase } from '../../lib/api';
 import { refreshInbox } from './inbox-data';
 
@@ -25,14 +26,29 @@ export function MessagingRealtime({ userId, children }: { userId?: string; child
             if (!active) return;
             const roomId = message.room_id;
             const conversationId = message.conversation_id;
+            const key = [
+              'conversation',
+              userId,
+              roomId ? 'room' : 'direct',
+              roomId ?? conversationId,
+            ];
+            const history = client.getQueryData<InfiniteData<Messages>>(key);
+            if (history?.pages.some((page) => page.items.some((item) => item.id === message.id)))
+              return;
+            const outbox = client.getQueryData<{
+              draft: { submissionId: string };
+              sending: boolean;
+            } | null>(['message-outbox', userId, roomId ?? conversationId]);
+            if (
+              message.sender_id === userId &&
+              outbox?.sending &&
+              message.submission_id === outbox.draft.submissionId
+            )
+              return;
             void refreshInbox(client, userId);
             void client.invalidateQueries({
-              queryKey: [
-                'conversation',
-                userId,
-                roomId ? 'room' : 'direct',
-                roomId ?? conversationId,
-              ],
+              queryKey: key,
+              exact: true,
             });
             if (message.type === 'system' && message.text === 'booking_requested')
               void client.invalidateQueries({

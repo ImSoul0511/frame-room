@@ -462,6 +462,10 @@ details summary {
   background: #fff;
 }
 .messenger-composer-control {
+  box-sizing: border-box;
+  min-height: 2.5rem;
+  max-height: min(9rem, 22dvh);
+  overflow-y: auto;
   flex: 1;
   min-width: 0;
   height: 2.5rem;
@@ -475,7 +479,6 @@ details summary {
   resize: none;
 }
 .messenger-composer-control:focus {
-  height: clamp(4rem, 12dvh, 7rem);
   outline: 2px solid var(--fr-accent);
   outline-offset: -1px;
 }
@@ -1207,43 +1210,84 @@ details summary {
   min-width: 0;
   flex-direction: column;
   align-items: flex-start;
-  gap: 16px;
-  padding: 22px;
+  gap: 8px;
+  padding: 14px 16px;
   border: 1px solid var(--fr-line);
   border-radius: 12px;
-  background: #fff;
+  background: var(--color-background-card);
 }
 .owned-service-card-heading {
   display: flex;
   width: 100%;
-  align-items: flex-start;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 6px 12px;
 }
-.owned-service-card h3,
-.owned-service-card p {
+.owned-service-card-heading h3 {
+  flex: 1 1 8rem;
+  min-width: 0;
+  margin: 0;
   overflow-wrap: anywhere;
 }
-.owned-service-card p,
-.owned-service-details span {
+.owned-service-edit {
+  flex: 0 1 auto;
+  max-width: 100%;
+}
+.owned-service-card > p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.owned-service-card > p,
+.owned-service-facts {
   color: var(--fr-muted);
   font-size: 0.875rem;
 }
-.owned-service-status {
-  flex-shrink: 0;
-  padding: 4px 9px;
-  border-radius: 20px;
-  background: var(--fr-surface);
-  color: var(--fr-ink);
-  font-size: 0.7rem;
-}
 .owned-service-details {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 10px;
   width: 100%;
-  flex-wrap: wrap;
-  gap: 6px 16px;
-  align-items: baseline;
   margin-top: auto;
+}
+.owned-service-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  min-width: 0;
+}
+.owned-service-price {
+  overflow-wrap: anywhere;
+}
+.owned-service-price strong {
+  color: var(--fr-ink);
+  font-size: 1.125rem;
+  font-weight: 650;
+}
+.owned-service-duration,
+.owned-service-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+.owned-service-status {
+  justify-self: end;
+  margin-block-start: 3px;
+  color: var(--fr-muted);
+  font-size: 0.8125rem;
+}
+.owned-service-status::before {
+  content: '';
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 50%;
+  background: var(--color-success);
+}
+.owned-service-status[data-status='paused']::before {
+  background: var(--color-warning);
 }
 .service-add-ons {
   width: 100%;
