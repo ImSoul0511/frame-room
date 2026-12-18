@@ -138,7 +138,7 @@
 }
 .discovery-dashboard .discovery-tabs button.active {
   background: var(--fr-accent);
-  color: var(--fr-paper);
+  color: var(--fr-on-accent);
 }
 .discovery-dashboard .discovery-tab-icon {
   width: 32px;
@@ -162,7 +162,7 @@
   letter-spacing: 0;
 }
 .discovery-dashboard .fr-selector-control {
-  border-color: var(--fr-line);
+  border-color: var(--fr-control-border);
   border-radius: 12px;
   background: var(--fr-paper);
   color: var(--fr-ink);
@@ -173,7 +173,7 @@
 }
 .discovery-dashboard .astryx-button[data-variant='primary'] {
   background: var(--fr-accent);
-  color: var(--fr-paper);
+  color: var(--fr-on-accent);
 }
 .discovery-dashboard .text-button {
   color: var(--fr-accent);

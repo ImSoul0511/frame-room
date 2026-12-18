@@ -1,36 +1,10 @@
 :root,
 [data-astryx-theme='neutral'] {
-  color-scheme: light;
-  --fr-ink: #354568;
-  --fr-muted: #60677b;
-  --fr-paper: #fdfaf3;
-  --fr-frame-background: #afb4ce;
-  --fr-lavender: #e6e3ef;
-  --fr-lavender-accent: #8d83aa;
-  --fr-line: #d9d7e0;
-  --fr-accent: #54658c;
-  --fr-surface: #f0edf5;
-  --fr-soft: color-mix(in srgb, var(--fr-paper) 72%, var(--fr-surface));
   --fr-radius-card: 20px;
   --fr-radius-panel: 28px;
   --fr-radius-control: 12px;
   --font-family-body: 'Be Vietnam Pro', Arial, sans-serif;
   --font-family-heading: 'Lora', Georgia, serif;
-  --color-text-primary: #354568;
-  --color-text-secondary: #60677b;
-  --color-text-accent: #354568;
-  --color-text-disabled: #777b89;
-  --color-icon-primary: #354568;
-  --color-icon-secondary: #60677b;
-  --color-accent: #54658c;
-  --color-on-accent: #ffffff;
-  --color-background-body: #fdfaf3;
-  --color-background-surface: #ffffff;
-  --color-background-card: #fdfaf3;
-  --color-background-muted: #f0edf5;
-  --color-background-popover: #ffffff;
-  --color-border: #d9d7e0;
-  --color-border-emphasized: #929bb1;
   --text-body-size: 1rem;
   --font-size-base: 1rem;
   font-family: var(--font-family-body);
@@ -88,10 +62,6 @@ small,
   font-weight: 500;
   background: #e1dcea;
   color: #354568;
-}
-.button-link.dark {
-  background: #52638a;
-  color: #fff;
 }
 :focus-visible {
   outline-color: #536894;
@@ -233,10 +203,6 @@ small,
   outline: none;
   box-shadow: none;
 }
-.user-search input::placeholder {
-  color: #626d87;
-  opacity: 1;
-}
 .user-search button[type='submit'] {
   color: var(--fr-ink);
   border: 0;
@@ -251,7 +217,7 @@ small,
   right: 0;
   width: 360px;
   max-width: calc(100vw - 48px);
-  background: #fffdf9;
+  background: var(--fr-popover);
   border: 1px solid var(--fr-line);
   border-radius: 12px;
   padding: 20px;
@@ -386,42 +352,41 @@ small,
   font-size: 0.875rem;
   padding: 8px 17px;
   border-radius: 999px;
-  color: #4c5976;
-  border-color: #d4d2dd;
+  color: var(--fr-ink);
+  border-color: var(--fr-control-border);
   background: transparent;
   min-height: 40px;
 }
 .chip.selected {
-  background: #56678d;
-  color: #fff;
-  border-color: #56678d;
+  background: var(--fr-accent);
+  color: var(--fr-on-accent);
+  border-color: var(--fr-accent);
 }
-.chip:hover {
-  background: #e6e1ed;
-  color: #354568;
+.chip:hover:enabled {
+  background: var(--fr-hover);
 }
-.chip.selected:hover {
-  background: #46577b;
-  color: #fff;
+.chip.selected:hover:enabled {
+  background: var(--fr-accent-hover);
+  border-color: var(--fr-accent-hover);
+}
+.chip:focus-visible {
+  outline: 2px solid var(--fr-accent);
+  outline-offset: 2px;
+}
+.chip:disabled {
+  background: var(--fr-disabled-surface);
+  color: var(--fr-disabled-text);
+  border-color: var(--fr-line);
 }
 .native-field label {
   font-size: 0.875rem;
-  color: #515c77;
+  color: var(--fr-muted);
 }
 .native-field input,
 .native-field select {
-  background-color: #fffdf9;
-  border-color: #d2d1dc;
   border-radius: 5px;
   font-size: 0.875rem;
   min-height: 44px;
-}
-select {
-  appearance: none;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' fill='none' stroke='%2354658c' stroke-width='1.5'%3E%3Cpath d='m3 5 4 4 4-4'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 12px center;
-  padding-right: 34px !important;
 }
 .provider-tags {
   display: flex;
@@ -433,16 +398,16 @@ select {
 .card-tag {
   display: inline-flex;
   align-items: center;
-  background: #efecf4;
-  border: 1px solid #e1dce9;
-  color: #57617e;
+  background: var(--fr-hover);
+  border: 1px solid var(--fr-line);
+  color: var(--fr-muted);
   border-radius: 4px;
   padding: 4px 9px;
   font-size: 0.8125rem;
   line-height: 1.5;
 }
 .card-tag:hover {
-  background: #e3ddeb;
+  background: var(--fr-selected);
 }
 .page-footer {
   position: relative;
@@ -591,9 +556,6 @@ select {
   color: #3a6258;
   background: #e6f0e8;
 }
-.modal {
-  background: var(--fr-paper);
-}
 .page-heading h1 {
   font-size: 2.4rem;
 }
@@ -605,7 +567,7 @@ select {
   color: #4e6088;
 }
 .long-copy {
-  color: #59637b;
+  color: var(--fr-muted);
 }
 .provider-detail .portfolio-grid:empty {
   display: none;
