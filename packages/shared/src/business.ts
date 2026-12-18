@@ -267,9 +267,10 @@ export const portfolioInputSchema = z.object({
   genre: genreSchema,
   status: z.enum(['draft', 'published']).default('draft'),
 });
+export const photoCaptionLimit = 300;
 export const portfolioImageInputSchema = z.object({
   storagePath: z.string().min(1).max(500),
-  caption: z.string().trim().max(300).default(''),
+  caption: z.string().trim().max(photoCaptionLimit).default(''),
   provenance: provenanceSchema.default('captured'),
   source: z.string().max(500).nullable().default(null),
   licenseNote: z.string().max(500).nullable().default(null),

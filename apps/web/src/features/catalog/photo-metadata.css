@@ -1,0 +1,53 @@
+.photo-filename {
+  display: flex;
+  align-items: baseline;
+  min-width: 0;
+  max-width: 100%;
+  color: var(--fr-ink);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.photo-filename-stem {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.photo-filename-extension {
+  flex: 0 0 auto;
+  max-width: 65%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.portfolio-upload-thumbnails .photo-filename {
+  width: 100%;
+}
+
+.photo-upload-thumbnail-frame {
+  display: block;
+  position: relative;
+  width: 100%;
+}
+
+.portfolio-upload-thumbnails .photo-needs-attention {
+  top: 2px;
+  bottom: auto;
+  border: 1px solid var(--fr-danger);
+  background: var(--fr-paper);
+  color: var(--fr-danger);
+}
+
+.photo-full-filename {
+  display: block;
+  max-inline-size: min(26rem, 75vw);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 760px) {
+  .portfolio-create .portfolio-upload-thumbnails button .fitted-image {
+    aspect-ratio: 4 / 3;
+  }
+}

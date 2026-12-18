@@ -434,6 +434,7 @@ test('mobile creation keeps one draft across partial uploads and allows album an
   let transfers = 0;
   let studioRequests = 0;
   let fail = true;
+  let rejectEdit = true;
   let album = { id: 'fresh', title: '', genre: 'portrait', description: '', status: 'draft' };
   const images: { id: string; sortOrder: number; caption: string }[] = [];
   await page.route('**/v1/**', (route) => {
@@ -472,6 +473,19 @@ test('mobile creation keeps one draft across partial uploads and allows album an
       data = album;
     }
     if (path === '/v1/portfolio-images/photo-0' && req.method() === 'PATCH') {
+      if (rejectEdit) {
+        rejectEdit = false;
+        return route.fulfill({
+          status: 400,
+          json: {
+            error: {
+              code: 'VALIDATION_ERROR',
+              message: 'The request is not valid',
+              details: [{ field: 'caption', reason: 'too_big' }],
+            },
+          },
+        });
+      }
       expect(req.postDataJSON()).toEqual({ caption: 'Áo dài trắng' });
       Object.assign(images[0], req.postDataJSON());
     }
@@ -518,10 +532,18 @@ test('mobile creation keeps one draft across partial uploads and allows album an
   });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
   await page.getByRole('button', { name: 'Tạo bản nháp và tải ảnh' }).click();
-  await expect(page.locator('.portfolio-file-error')).toContainText('retry.png');
+  await expect(page.getByRole('button', { name: 'retry.png', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect(page.locator('.portfolio-file-error').getByRole('alert')).toBeVisible();
   await expect(page.getByText('Số ảnh đã lưu 1')).toBeVisible();
   await page.reload();
-  await expect(page.locator('.portfolio-file-error')).toContainText('retry.png');
+  await expect(page.getByRole('button', { name: 'retry.png', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect(page.locator('.portfolio-file-error').getByRole('alert')).toBeVisible();
   await page.getByRole('button', { name: 'Tải lại ảnh lỗi' }).click();
   await expect(page).toHaveURL('/portfolios/fresh?edit=1');
   await expect(page.locator('.album-photo-grid img')).toHaveCount(2);
@@ -534,7 +556,16 @@ test('mobile creation keeps one draft across partial uploads and allows album an
   await expect(page.getByRole('heading', { name: 'Đà Lạt' })).toBeVisible();
   await page.locator('.album-photo-grid img').first().click();
   await page.getByRole('button', { name: 'Sửa thông tin ảnh' }).click();
-  await page.getByLabel('Mô tả ảnh').fill('Áo dài trắng');
+  const caption = page.getByLabel('Mô tả ảnh');
+  await caption.fill('Áo dài trắng ');
+  await page.getByRole('button', { name: 'Lưu thay đổi' }).click();
+  await expect(caption).toHaveValue('Áo dài trắng ');
+  await expect(caption).toHaveAttribute('aria-invalid', 'true');
+  const fieldError = page.getByRole('dialog').getByText('Rút gọn mô tả còn tối đa 300 ký tự.');
+  await expect(fieldError).toBeVisible();
+  await expect(page.getByText('Kiểm tra lại thông tin đã nhập')).toHaveCount(0);
+  await caption.fill('Áo dài trắng');
+  await expect(fieldError).toHaveCount(0);
   await page.getByRole('button', { name: 'Lưu thay đổi' }).click();
   await expect(page.getByRole('dialog').getByText('Áo dài trắng')).toBeVisible();
   expect(images[0].caption).toBe('Áo dài trắng');

@@ -119,6 +119,7 @@ export function Area({
   value,
   onChange,
   placeholder,
+  description,
   required = false,
   error,
 }: {
@@ -126,6 +127,7 @@ export function Area({
   value: string;
   onChange: (v: string) => void;
   placeholder?: string;
+  description?: string;
   required?: boolean;
   error?: string;
 }) {
@@ -135,6 +137,7 @@ export function Area({
       value={value}
       onChange={onChange}
       placeholder={placeholder}
+      description={description}
       isRequired={required}
       containerClassName={required ? 'fr-required-field' : undefined}
       status={error ? { type: 'error', message: error } : undefined}

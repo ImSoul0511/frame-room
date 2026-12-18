@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
+import { Tooltip } from '@astryxdesign/core/Tooltip';
+import { PhotoFilename } from './PhotoFilename';
+import { clearPhotoFieldErrors, isPhotoCaptionTooLong, photoSubmitError } from './photo-metadata';
 import { MoneyField } from '../../components/MoneyField';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -426,7 +429,11 @@ function ServiceExampleAlbum({
 
   function updatePhoto(id: string, changes: Partial<AlbumPhotoDraft>) {
     setPhotos((current) =>
-      current.map((photo) => (photo.id === id ? { ...photo, ...changes } : photo)),
+      current.map((photo) =>
+        photo.id === id
+          ? { ...photo, error: clearPhotoFieldErrors(photo.error, changes), ...changes }
+          : photo,
+      ),
     );
   }
   function revokePreview(url: string) {
@@ -500,7 +507,7 @@ function ServiceExampleAlbum({
     title.trim().length <= 120 &&
     !photos.some((photo) => mustReplace(photo.error)) &&
     photos.length > 0 &&
-    photos.every((photo) => photo.caption.trim().length <= 300);
+    photos.every((photo) => !isPhotoCaptionTooLong(photo.caption));
   return (
     <Modal
       open={open}
@@ -556,9 +563,18 @@ function ServiceExampleAlbum({
                     aria-label={photo.file.name}
                   >
                     <img src={photo.preview} alt={photo.caption || photo.file.name} />
+                    <Tooltip
+                      content={<span className="photo-full-filename">{photo.file.name}</span>}
+                      touchTrigger="tap"
+                    >
+                      <span tabIndex={0}>
+                        <PhotoFilename name={photo.file.name} />
+                      </span>
+                    </Tooltip>
                     <fieldset className="photo-upload-fields" disabled={photo.attached}>
                       <PhotoFields
                         value={photo}
+                        error={photo.error}
                         onChange={(changes) => updatePhoto(photo.id, changes)}
                       />
                       <CopyPhotoInfo
@@ -569,10 +585,9 @@ function ServiceExampleAlbum({
                         }
                       />
                     </fieldset>
-                    {photo.error && (
+                    {photoSubmitError(photo.error) && (
                       <div className="portfolio-file-error">
-                        <strong>{photo.file.name}</strong>
-                        <Feedback error={photo.error} />
+                        <Feedback error={photoSubmitError(photo.error)} />
                       </div>
                     )}
                     <Action

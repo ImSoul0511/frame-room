@@ -10,10 +10,13 @@ import { createOptimisticUpdate } from './optimistic-updates';
 import { prepareUploadImage } from './prepare-upload-image';
 export { currency, dateTime } from './format';
 
+export type RequestErrorDetail = z.infer<typeof errorSchema>['error']['details'][number];
+
 export class RequestError extends Error {
   constructor(
     readonly status: number,
     readonly reason: string,
+    readonly details: readonly RequestErrorDetail[] = [],
   ) {
     super();
   }
@@ -34,6 +37,7 @@ async function readRequestError(response: Response) {
     response.status,
     (error.success ? error.data.error.details[0]?.reason : undefined) ??
       (response.status === 503 ? 'service_unavailable' : 'generic'),
+    error.success ? error.data.error.details : [],
   );
 }
 
