@@ -241,11 +241,11 @@
   border-color: var(--fr-accent);
 }
 
-:root[data-theme='dark'] :is(.settings-avatar-card-username, .portfolio-summary > span:last-child) {
+:root[data-theme='dark'] .portfolio-summary > span:last-child {
   color: var(--fr-muted);
 }
 
-:root[data-theme='dark'] :is(.service-price, .settings-avatar-card-name, .people-search-card-link) {
+:root[data-theme='dark'] :is(.service-price, .people-search-card-link) {
   color: var(--color-text-accent);
 }
 

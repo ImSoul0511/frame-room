@@ -9,11 +9,19 @@ import { entity } from '../../lib/optimistic-helpers';
 import { useStrings } from '../../lib/i18n';
 import { AvatarCropDialog } from './AvatarCropDialog';
 
-export function AvatarEditor({ profile, className }: { profile: Profile; className: string }) {
+export function AvatarEditor({
+  profile,
+  className,
+  labeled = false,
+}: {
+  profile: Profile;
+  className: string;
+  labeled?: boolean;
+}) {
   const client = useQueryClient();
   const current = profileImageUrl('avatars', profile.avatarPath);
   return (
-    <div className="editable-avatar">
+    <div className={labeled ? 'settings-media-item' : 'editable-avatar'}>
       <UserAvatar
         name={profile.displayName}
         avatarPath={profile.avatarPath}
@@ -21,6 +29,7 @@ export function AvatarEditor({ profile, className }: { profile: Profile; classNa
       />
       <PhotoEditButton
         kind="avatar"
+        labeled={labeled}
         current={current}
         preview={(file) => {
           const url = URL.createObjectURL(file);
@@ -51,11 +60,13 @@ export function PhotoEditButton({
   current,
   onSave,
   preview,
+  labeled = false,
 }: {
   kind: 'avatar' | 'cover';
   current?: string;
   onSave: (file: File) => Promise<void>;
   preview?: TaskPreview<File>;
+  labeled?: boolean;
 }) {
   const t = useStrings();
   const input = useRef<HTMLInputElement>(null);
@@ -68,6 +79,7 @@ export function PhotoEditButton({
   const save = useTask(onSave, { preview });
   const avatar = kind === 'avatar';
   const title = avatar ? t.profileUi.editAvatar : t.profileUi.changeCover;
+  const triggerLabel = labeled && avatar ? t.profileUi.changeAvatar : title;
   const viewLabel = avatar ? t.profileUi.viewAvatar : t.profileUi.viewCover;
   const chooseLabel = avatar ? t.profileUi.chooseAvatar : t.profileUi.chooseCover;
   useEffect(
@@ -110,29 +122,33 @@ export function PhotoEditButton({
   return (
     <>
       <button
-        className={'photo-edit-pencil photo-edit-' + kind}
+        className={`${labeled ? 'settings-button' : 'photo-edit-pencil'} photo-edit-${kind}`}
         ref={trigger}
         popoverTarget={menuId}
         disabled={save.isPending}
         type="button"
-        aria-label={title}
-        title={title}
+        aria-label={triggerLabel}
+        title={triggerLabel}
         onClick={() => {
           save.reset();
         }}
       >
-        <svg
-          width="18"
-          height="18"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.7"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          <path d="m4 16-1 5 5-1L20 8a2.8 2.8 0 0 0-4-4L4 16Z M14 6l4 4" />
-        </svg>
+        {labeled ? (
+          triggerLabel
+        ) : (
+          <svg
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.7"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="m4 16-1 5 5-1L20 8a2.8 2.8 0 0 0-4-4L4 16Z M14 6l4 4" />
+          </svg>
+        )}
       </button>
       {fileInput}
 
@@ -142,7 +158,7 @@ export function PhotoEditButton({
         popover="auto"
         ref={menu}
         role="group"
-        aria-label={title}
+        aria-label={triggerLabel}
       >
         <button
           type="button"

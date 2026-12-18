@@ -713,7 +713,7 @@ export function ProfileForm({ profile }: { profile: Profile }) {
         task.mutate(parsed.data);
       }}
     >
-      <fieldset ref={fields} className="profile-edit-fields" disabled={task.isPending}>
+      <fieldset ref={fields} className="settings-fields settings-names" disabled={task.isPending}>
         <Field
           label={t.displayName}
           value={name}

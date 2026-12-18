@@ -261,22 +261,22 @@ test('a sole studio manager creates a photographer profile without losing manage
   await expect(page.getByRole('button', { name: 'Leave studio' })).toHaveCount(0);
   await page.locator('.studio-rail').getByRole('button', { name: 'Settings' }).click();
   await expect(page.locator('.studio-profile-header .profile-cover')).toBeVisible();
-  await expect(page.locator('.studio-profile-bio')).toHaveText(
+  await expect(page.getByLabel('About', { exact: true })).toHaveValue(
     'Portraits and editorial photography',
   );
   await expect(page.getByRole('link', { name: /Preview public profile/ })).toBeVisible();
-  await page.getByRole('button', { name: 'Change studio username' }).click();
-  const rename = page.getByRole('dialog');
-  await rename.getByRole('textbox').fill('bad handle');
+  const rename = page.locator('.settings-page form');
+  const username = rename.getByRole('textbox', { name: /Studio username/ });
+  await username.fill('bad handle');
   await expect(rename.getByRole('button', { name: 'Save changes' })).toBeDisabled();
-  await rename.getByRole('textbox').fill('Already_Taken');
+  await username.fill('Already_Taken');
   await expect(rename.getByText('That username is already taken.')).toBeVisible();
   await expect(rename.getByRole('button', { name: 'Save changes' })).toBeDisabled();
-  await rename.getByRole('textbox').fill('Daylight_Studio');
+  await username.fill('Daylight_Studio');
   await expect(rename.getByText('This studio username is available.')).toBeVisible();
   await rename.getByRole('button', { name: 'Save changes' }).click();
-  await expect(rename).toBeHidden();
-  await expect(page.locator('.studio-profile-header')).toContainText('@daylight_studio');
+  await expect(username).toHaveValue('daylight_studio');
+  await expect(rename.getByRole('button', { name: 'Save changes' })).toBeDisabled();
   await expect(page.getByRole('link', { name: /Preview public profile/ })).toHaveAttribute(
     'href',
     '/providers/studio/daylight_studio',
@@ -289,11 +289,11 @@ test('a sole studio manager creates a photographer profile without losing manage
       'base64',
     ),
   };
-  await expect(page.getByRole('button', { name: 'Adjust profile photo' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Change avatar' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Change cover photo' })).toBeVisible();
   for (const [kind, selector, bucket] of [
-    ['avatar', '.editable-avatar input[type=file]', 'avatars'],
-    ['cover', '.profile-cover input[type=file]', 'profile-covers'],
+    ['avatar', '.settings-media-item:has(.settings-avatar) input[type=file]', 'avatars'],
+    ['cover', '.settings-media-item:has(.settings-cover) input[type=file]', 'profile-covers'],
   ] as const) {
     await page.locator(selector).setInputFiles(fixture);
     await page.getByRole('dialog').getByRole('button', { name: 'Use photo' }).click();

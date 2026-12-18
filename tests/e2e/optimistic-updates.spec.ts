@@ -233,12 +233,12 @@ test('profile updates immediately and rolls back without a floating synchronizat
     });
   });
   await page.goto('/settings');
-  await expect(page.locator('.settings-avatar-card')).toBeVisible();
+  await expect(page.locator('.settings-profile-panel .settings-avatar')).toBeVisible();
   await page.screenshot({ path: '.artifacts/settings-avatar.png', fullPage: true });
   await page.getByRole('textbox', { name: /^Display name/ }).fill('Changed Name');
   await page.getByRole('button', { name: /^Save/ }).click();
   try {
-    await expect(page.locator('.settings-avatar-card-name')).toHaveText('Changed Name');
+    await expect(page.locator('.settings-profile-panel .settings-avatar')).toHaveText('CN');
     await expect(page.locator('.avatar-trigger')).toHaveText('CN');
     await page.locator('.avatar-trigger').click();
     await expect(page).toHaveURL('/profile');
@@ -262,10 +262,10 @@ test('failed saves show inline feedback without synchronization cards', async ({
   await page.getByRole('button', { name: /^Lưu/ }).click();
   try {
     await expect(page.locator('.sync-status')).toHaveCount(0);
-    await expect(page.locator('.settings-avatar-card-name')).toHaveText('Tên mới');
+    await expect(page.locator('.settings-profile-panel .settings-avatar')).toHaveText('TM');
   } finally {
     gate.release();
   }
-  await expect(page.locator('.settings-avatar-card-name')).toHaveText('Original Name');
+  await expect(page.locator('.settings-profile-panel .settings-avatar')).toHaveText('ON');
   await expect(page.locator('.form-stack [role="alert"]').first()).toBeVisible();
 });

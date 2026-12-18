@@ -57,6 +57,7 @@ export const vietnamese = {
     chooseAvatar: 'Chọn ảnh đại diện',
     changeCover: 'Đổi ảnh bìa',
     editAvatar: 'Điều chỉnh ảnh đại diện',
+    changeAvatar: 'Đổi ảnh đại diện',
     avatarCropHint: 'Kéo ảnh hoặc dùng thanh trượt để điều chỉnh vị trí.',
     avatarZoom: 'Thu phóng',
     avatarHorizontal: 'Vị trí ngang',

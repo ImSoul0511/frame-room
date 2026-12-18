@@ -638,9 +638,9 @@ test('avatar opens profile, keeps settings inside it and signs out', async ({ pa
   await expect(username).toHaveValue('menu_check');
   await expect(save).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Chọn ảnh đại diện' })).toHaveCount(0);
-  await page.locator('.settings-avatar-card-photo').click();
+  await page.locator('.settings-profile-panel .settings-avatar').click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Điều chỉnh ảnh đại diện' }).click();
+  await page.getByRole('button', { name: 'Đổi ảnh đại diện' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Xem ảnh đại diện' })).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Chọn ảnh đại diện' })).toBeVisible();
@@ -709,7 +709,7 @@ test('avatar opens profile, keeps settings inside it and signs out', async ({ pa
   await expect(name).toBeEnabled();
   await expect(username).toBeEnabled();
   await expect(username).toHaveValue('new_check');
-  await expect(page.locator('.settings-avatar-card-username')).toHaveText('@new_check');
+  await expect(page.locator('.settings-avatar-card')).toHaveCount(0);
   await name.fill('Another draft');
   await cancel.click();
   await expect(name).toHaveValue('New Check');
