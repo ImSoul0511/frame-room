@@ -507,6 +507,7 @@ export function Modal({
   pending = false,
   open = true,
   closeDisabled = false,
+  className,
 }: {
   title: string;
   onClose: () => void;
@@ -514,6 +515,7 @@ export function Modal({
   pending?: boolean;
   open?: boolean;
   closeDisabled?: boolean;
+  className?: string;
 }) {
   const t = useStrings();
   const ref = useRef<HTMLDialogElement>(null);
@@ -532,7 +534,7 @@ export function Modal({
         if (!closeDisabled) onClose();
       }}
       aria-labelledby={id}
-      className="modal"
+      className={className ? `modal ${className}` : 'modal'}
     >
       <div className="row between">
         <h2 id={id}>{title}</h2>

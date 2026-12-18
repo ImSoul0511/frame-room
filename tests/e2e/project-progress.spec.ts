@@ -76,6 +76,7 @@ test('a completed project can be archived, opened with its delivery and restored
   await expect(button('Lưu trữ dự án')).toBeEnabled();
   await expect(button('Xóa dự án')).toHaveCount(0);
   await button('Lưu trữ dự án').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Lưu trữ dự án' }).click();
   await expect(page).toHaveURL('/projects?archived=true');
   await expect(card).toContainText(details.title);
   await button('Hiện tại').click();
@@ -93,6 +94,7 @@ test('a completed project can be archived, opened with its delivery and restored
   await expect(button('Khôi phục dự án')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
   await button('Khôi phục dự án').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Khôi phục dự án' }).click();
   await expect(page).toHaveURL('/projects');
   await expect(card).toContainText(details.title);
   await button('Đã lưu trữ').click();
@@ -192,7 +194,7 @@ test('role-specific stages, sorting, portfolio consent and star ratings', async 
   });
   await page.setViewportSize({ width: 375, height: 780 });
   await page.goto('/portfolio');
-  await page.getByRole('button', { name: 'Quyền dùng ảnh làm portfolio' }).click();
+  await page.getByRole('button', { name: 'Quyền sử dụng ảnh' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('button', { name: 'Tạo yêu cầu' }).click();
   await expect(dialog.getByText('Chưa gửi yêu cầu')).toBeVisible();
@@ -204,7 +206,7 @@ test('role-specific stages, sorting, portfolio consent and star ratings', async 
   await expect(dialog.getByRole('img', { name: 'Frame.jpg' })).toBeVisible();
   expect(status).toBe('');
   await dialog.getByRole('button', { name: 'Gửi yêu cầu' }).click();
-  await expect(dialog.getByText('Đang chờ', { exact: true })).toBeVisible();
+  await expect(dialog.getByText('Chờ khách hàng phản hồi', { exact: true })).toBeVisible();
   expect(status).toBe('pending');
   await dialog.getByRole('link', { name: 'Mở ảnh bàn giao' }).click();
   await expect(page).toHaveURL('/bookings/' + booking + '?tab=delivery');
@@ -234,7 +236,7 @@ test('role-specific stages, sorting, portfolio consent and star ratings', async 
   await page.reload();
   await expect(page.getByText('Vai trò của bạn · Nhiếp ảnh gia')).toBeVisible();
   await page.getByRole('button', { name: 'Sao chép vào bản nháp' }).click();
-  await expect(page.getByText('Đã sao chép vào portfolio')).toBeVisible();
+  await expect(page.getByText('Đã thêm vào bộ ảnh nháp')).toBeVisible();
 });
 
 for (const source of ['upload', 'Drive']) {
