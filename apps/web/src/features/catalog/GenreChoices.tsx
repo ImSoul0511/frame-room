@@ -4,18 +4,26 @@ import { useStrings } from '../../lib/i18n';
 export function GenreChoices({
   value,
   onChange,
+  label,
+  required = true,
 }: {
   value: OwnPhotographer['genres'];
   onChange: (genres: OwnPhotographer['genres']) => void;
+  label?: string;
+  required?: boolean;
 }) {
   const t = useStrings();
   return (
     <fieldset className="genre-choices">
       <legend>
-        {t.portfolio.genre}{' '}
-        <span className="required-marker" aria-hidden="true">
-          *
-        </span>{' '}
+        {label ?? t.portfolio.genre}{' '}
+        {required && (
+          <>
+            <span className="required-marker" aria-hidden="true">
+              *
+            </span>{' '}
+          </>
+        )}
         <small>({value.length}/5)</small>
       </legend>
       <div>

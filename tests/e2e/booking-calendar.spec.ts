@@ -336,7 +336,7 @@ test('booking statuses and calendar form fields are readable in both themes', as
     await expectReadableText(date);
     await page.getByRole('button', { name: 'Thêm khoảng bận' }).click();
     const dialog = page.getByRole('dialog');
-    await expectReadableText(dialog.locator('input[type="datetime-local"]').first());
+    await expectReadableText(dialog.locator('input[type="text"]').first());
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
     await date.click();
@@ -428,8 +428,9 @@ test('personal and studio booking details share agreement layout', async ({ page
     await expect(facts).toHaveCSS('display', 'grid');
     await expect(page.locator('.project-agreement-metrics')).toHaveCSS('display', 'grid');
     await expect(page.locator('.booking-progress')).toBeVisible();
-    await expect(page.locator('.booking-progress time')).toContainText('7:00 PM');
-    await expect(page.getByRole('button', { name: 'Confirm shoot completed' })).toBeEnabled();
+    await expect(page.locator('.booking-progress time')).toContainText('19:00');
+    await expect(page.getByRole('button', { name: 'Confirm shoot completed' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Report a booking issue' })).toHaveCount(0);
     for (const width of [1280, 375]) {
       await page.setViewportSize({ width, height: 900 });
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
@@ -449,7 +450,6 @@ test('personal and studio booking details share agreement layout', async ({ page
   const finish = page.getByRole('button', { name: 'Confirm shoot completed' });
   // The fixture clock is 2030-12-06 17:30 UTC. Exercise early, ongoing and overdue shoots.
   for (const slot of [
-    confirmed[0],
     confirmed[1],
     { scheduledStart: '2030-12-04T16:00:00Z', scheduledEnd: '2030-12-04T18:00:00Z' },
   ]) {
@@ -466,6 +466,19 @@ test('personal and studio booking details share agreement layout', async ({ page
   await page.goto('/bookings/parity');
   await expect(page.locator('.booking-progress')).toBeVisible();
   await expect(finish).toHaveCount(0);
+  let report: unknown;
+  await page.route('**/v1/bookings/parity/issues', (route) => {
+    report = route.request().postDataJSON();
+    return route.fulfill({ json: { data: { open: true } } });
+  });
+  await page.getByRole('button', { name: 'Report a booking issue' }).click();
+  const dialog = page.getByRole('dialog');
+  const submit = dialog.getByRole('button', { name: 'Report a booking issue' });
+  await expect(submit).toBeDisabled();
+  await dialog.getByRole('textbox').fill('  Nobody arrived  ');
+  await submit.click();
+  await expect.poll(() => report).toEqual({ reason: 'Nobody arrived' });
+  await expect(dialog).toHaveCount(0);
 });
 
 async function captureDashboard(page: Page, state: 'populated' | 'empty') {

@@ -2,12 +2,19 @@ import { BackControl } from '../components/BackControl';
 import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { profileInputSchema, type Profile } from '@frameroom/shared';
+import {
+  onboardingInputSchema,
+  profileInputSchema,
+  type OwnPhotographer,
+  type Profile,
+} from '@frameroom/shared';
 import { supabase, post, isUnauthorized, RequestError } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { useApi, useTask } from '../lib/hooks';
-import { Action, Field, Feedback, Form } from '../components/ui';
+import { Action, Area, Field, Feedback, Form, LoadingState } from '../components/ui';
 import { Botanical } from '../components/Botanical';
+import { GenreChoices } from '../features/catalog/GenreChoices';
+import { ProvinceSelect } from '../features/catalog/ProvinceSelect';
 import { useStrings } from '../lib/i18n';
 import { signedInDestination, safeReturnPath, authErrorReason } from '../lib/auth-navigation';
 
@@ -354,12 +361,7 @@ export function OnboardingPage() {
   const t = useStrings();
   const auth = useAuth();
   const [params] = useSearchParams();
-  if (auth.loading || auth.profileLoading)
-    return (
-      <p className="loading" role="status">
-        {t.pending}
-      </p>
-    );
+  if (auth.loading || auth.profileLoading) return <LoadingState />;
   if (!auth.session)
     return (
       <Navigate
@@ -379,35 +381,85 @@ export function OnboardingPage() {
   return <OnboardingForm key={auth.session.user.id} />;
 }
 
+const PROFESSIONAL_ROLE_OPTIONS = ['photographer', 'retoucher', 'art_director'] as const;
+
 function OnboardingForm() {
   const t = useStrings();
   const auth = useAuth();
   const client = useQueryClient();
   const metadata = auth.session?.user.user_metadata;
-  const [name, setName] = useState(
-    auth.profile?.displayName ?? String(metadata?.display_name ?? ''),
-  );
-  const [username, setUsername] = useState(
-    auth.profile?.userName ?? String(metadata?.user_name ?? ''),
-  );
+  const initialName = auth.profile?.displayName ?? String(metadata?.display_name ?? '');
+  const initialUsername = auth.profile?.userName ?? String(metadata?.user_name ?? '');
+  const metadataValid = profileInputSchema.safeParse({
+    displayName: initialName,
+    userName: initialUsername,
+  }).success;
+  const [name, setName] = useState(initialName);
+  const [username, setUsername] = useState(initialUsername);
+  const [editingIdentity, setEditingIdentity] = useState(!metadataValid);
+  const [accountType, setAccountType] = useState<'client' | 'photographer'>('client');
+  const [city, setCity] = useState('');
+  const [district, setDistrict] = useState('');
+  const [bio, setBio] = useState('');
+  const [selectedGenres, setSelectedGenres] = useState<OwnPhotographer['genres']>([]);
+  const [professionalRoles, setProfessionalRoles] = useState<
+    ('photographer' | 'retoucher' | 'art_director')[]
+  >(['photographer']);
+  const [validationError, setValidationError] = useState<string>();
   const profile = useProfileValidation(name, username);
   const section = useRef<HTMLElement>(null);
   const task = useTask(
     async () => {
       if (!profile.data) return;
-      const saved = await post<Profile>('/v1/me', profile.data);
+      const payload =
+        accountType === 'photographer'
+          ? onboardingInputSchema.parse({
+              accountType: 'photographer',
+              displayName: profile.data.displayName,
+              userName: profile.data.userName,
+              city,
+              district,
+              bio,
+              genres: selectedGenres,
+              styles: [],
+              professionalRoles: professionalRoles.length ? professionalRoles : ['photographer'],
+            })
+          : onboardingInputSchema.parse({
+              accountType: 'client',
+              displayName: profile.data.displayName,
+              userName: profile.data.userName,
+              city,
+              interestedGenres: selectedGenres,
+            });
+      const saved = await post<Profile>('/v1/me/onboarding', payload);
+      if (accountType === 'client' && supabase && (city || selectedGenres.length)) {
+        await supabase.auth
+          .updateUser({
+            data: {
+              ...(city ? { preferred_city: city } : {}),
+              ...(selectedGenres.length ? { interested_genres: selectedGenres } : {}),
+            },
+          })
+          .catch(() => {});
+      }
       client.setQueryData(['profile', saved.id], saved);
     },
     {
       onError: (error) => {
-        if (error instanceof RequestError && error.reason === 'user_name_taken')
-          section.current
-            ?.querySelector<HTMLInputElement>('input[autocomplete="username"]')
-            ?.focus();
+        if (error instanceof RequestError && error.reason === 'user_name_taken') {
+          setEditingIdentity(true);
+          window.requestAnimationFrame(() =>
+            section.current
+              ?.querySelector<HTMLInputElement>('input[autocomplete="username"]')
+              ?.focus(),
+          );
+        }
       },
     },
   );
-  const candidate = profileInputSchema.shape.userName.safeParse(username).data;
+  const candidate = editingIdentity
+    ? profileInputSchema.shape.userName.safeParse(username).data
+    : undefined;
   const [checked, setChecked] = useState<string>();
   useEffect(() => {
     const timer = window.setTimeout(() => setChecked(candidate), 350);
@@ -425,53 +477,173 @@ function OnboardingForm() {
   const taken =
     (task.error instanceof RequestError && task.error.reason === 'user_name_taken') ||
     result === false;
-  if (auth.loading)
-    return (
-      <p className="loading" role="status">
-        {t.pending}
-      </p>
-    );
+  if (auth.loading) return <LoadingState />;
   if (!auth.session) return <Navigate to="/auth" replace />;
   return (
     <section className="onboarding-page narrow-page" ref={section}>
       <p className="eyebrow">FRAMEROOM</p>
       <h1>{t.onboarding}</h1>
-      <p className="auth-description">{t.adminAuth.profileHint}</p>
+      <p className="auth-description">{t.onboardingFlow.subtitle}</p>
       <Form
         onSubmit={() => {
           if (task.isPending || taken) return;
-          if (!profile.validate(section.current)) return task.reset();
+          setValidationError(undefined);
+          if (!profile.validate(section.current)) {
+            setEditingIdentity(true);
+            return task.reset();
+          }
+          if (accountType === 'photographer') {
+            if (!city.trim()) {
+              setValidationError(t.onboardingFlow.cityRequired);
+              return;
+            }
+            if (!selectedGenres.length) {
+              setValidationError(t.onboardingFlow.genresRequired);
+              return;
+            }
+          }
           task.mutate();
         }}
       >
-        <Field
-          label={t.displayName}
-          value={name}
-          onChange={setName}
-          autoComplete="name"
-          error={profile.displayNameError}
-          required
-        />
-        <Field
-          label={t.userName}
-          value={username}
-          onChange={(value) => {
-            setUsername(value);
-            if (taken) task.reset();
-          }}
-          autoComplete="username"
-          description={profile.usernameError || taken ? undefined : t.profileUi.usernameHint}
-          error={taken ? t.errors.user_name_taken : profile.usernameError}
-          required
-        />
-        <div role="status">
-          {!taken && candidate && (!checking || availability.isFetching) ? t.pending : null}
-          {!taken && result && t.adminAuth.available}
-          {checking && availability.isError && <Feedback error={availability.error} />}
+        <fieldset className="onboarding-roles">
+          <legend>{t.onboardingFlow.roleLabel}</legend>
+          <div className="onboarding-role-grid">
+            <button
+              type="button"
+              className={`onboarding-role-card${accountType === 'client' ? ' is-selected' : ''}`}
+              aria-pressed={accountType === 'client'}
+              onClick={() => {
+                setAccountType('client');
+                setValidationError(undefined);
+              }}
+            >
+              <strong>{t.onboardingFlow.clientTitle}</strong>
+              <span>{t.onboardingFlow.clientDescription}</span>
+            </button>
+            <button
+              type="button"
+              className={`onboarding-role-card${accountType === 'photographer' ? ' is-selected' : ''}`}
+              aria-pressed={accountType === 'photographer'}
+              onClick={() => {
+                setAccountType('photographer');
+                setValidationError(undefined);
+              }}
+            >
+              <strong>{t.onboardingFlow.photographerTitle}</strong>
+              <span>{t.onboardingFlow.photographerDescription}</span>
+            </button>
+          </div>
+        </fieldset>
+
+        <div className="onboarding-details">
+          <h2>
+            {accountType === 'photographer'
+              ? t.onboardingFlow.photographerBasicsTitle
+              : t.onboardingFlow.clientBasicsTitle}
+          </h2>
+          {accountType === 'photographer' ? (
+            <>
+              <div className="two-col">
+                <ProvinceSelect value={city} onChange={setCity} required />
+                <Field
+                  label={t.onboardingFlow.photographerDistrictLabel}
+                  value={district}
+                  onChange={setDistrict}
+                />
+              </div>
+              <GenreChoices value={selectedGenres} onChange={setSelectedGenres} />
+              <fieldset className="genre-choices">
+                <legend>{t.onboardingFlow.photographerRolesLabel}</legend>
+                <div>
+                  {PROFESSIONAL_ROLE_OPTIONS.map((role) => {
+                    const checkedRole = professionalRoles.includes(role);
+                    return (
+                      <label key={role}>
+                        <input
+                          type="checkbox"
+                          checked={checkedRole}
+                          onChange={() =>
+                            setProfessionalRoles((current) => {
+                              if (checkedRole) {
+                                return current.length > 1
+                                  ? current.filter((item) => item !== role)
+                                  : current;
+                              }
+                              return [...current, role];
+                            })
+                          }
+                        />
+                        {t.onboardingFlow.photographerRoles[role]}
+                      </label>
+                    );
+                  })}
+                </div>
+              </fieldset>
+              <Area
+                label={t.onboardingFlow.photographerBioLabel}
+                placeholder={t.onboardingFlow.photographerBioPlaceholder}
+                value={bio}
+                onChange={setBio}
+              />
+            </>
+          ) : (
+            <>
+              <ProvinceSelect value={city} onChange={setCity} />
+              <GenreChoices
+                value={selectedGenres}
+                onChange={setSelectedGenres}
+                label={t.onboardingFlow.clientGenresLabel}
+                required={false}
+              />
+            </>
+          )}
         </div>
-        <Feedback error={taken ? null : task.error} />
+
+        {editingIdentity ? (
+          <div className="onboarding-identity">
+            <Field
+              label={t.displayName}
+              value={name}
+              onChange={setName}
+              autoComplete="name"
+              error={profile.displayNameError}
+              required
+            />
+            <Field
+              label={t.userName}
+              value={username}
+              onChange={(value) => {
+                setUsername(value);
+                if (taken) task.reset();
+              }}
+              autoComplete="username"
+              description={profile.usernameError || taken ? undefined : t.profileUi.usernameHint}
+              error={taken ? t.errors.user_name_taken : profile.usernameError}
+              required
+            />
+            <div role="status">
+              {!taken && candidate && (!checking || availability.isFetching) ? t.pending : null}
+              {!taken && result && t.adminAuth.available}
+              {checking && availability.isError && <Feedback error={availability.error} />}
+            </div>
+          </div>
+        ) : (
+          <p className="onboarding-identity-summary muted">
+            {t.onboardingFlow.identityNote}{' '}
+            <strong>
+              {name} (@{username})
+            </strong>{' '}
+            <button type="button" className="text-button" onClick={() => setEditingIdentity(true)}>
+              {t.onboardingFlow.changeIdentity}
+            </button>
+          </p>
+        )}
+
+        <Feedback
+          error={validationError ? new Error(validationError) : taken ? null : task.error}
+        />
         <Action type="submit" disabled={taken} pending={task.isPending}>
-          {t.continue}
+          {t.onboardingFlow.finish}
         </Action>
       </Form>
     </section>

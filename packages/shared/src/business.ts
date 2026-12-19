@@ -70,6 +70,28 @@ export const profileInputSchema = z.object({
     .regex(/^[a-z0-9][a-z0-9_]{2,29}$/),
   displayName: z.string().trim().min(1).max(60),
 });
+export const professionalRoleSchema = z.enum(['photographer', 'retoucher', 'art_director']);
+export const onboardingInputSchema = z.discriminatedUnion('accountType', [
+  profileInputSchema
+    .extend({
+      accountType: z.literal('client'),
+      city: z.string().trim().max(100).default(''),
+      interestedGenres: z.array(genreSchema).max(5).default([]),
+    })
+    .strict(),
+  profileInputSchema
+    .extend({
+      accountType: z.literal('photographer'),
+      city: z.string().trim().min(1).max(100),
+      district: z.string().trim().max(100).default(''),
+      bio: description,
+      genres: z.array(genreSchema).min(1).max(5),
+      styles: z.array(z.string().trim().max(30)).max(10).default([]),
+      professionalRoles: z.array(professionalRoleSchema).max(3).default(['photographer']),
+    })
+    .strict(),
+]);
+export type OnboardingInput = z.output<typeof onboardingInputSchema>;
 export const profileSchema = profileInputSchema.extend({
   id: idSchema,
   avatarPath: z.string().nullable().optional(),

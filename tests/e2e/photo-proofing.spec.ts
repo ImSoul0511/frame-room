@@ -197,18 +197,18 @@ test('clients select previews and providers can add a Drive folder or upload the
   );
   await expect(page.getByText('Grouping similar photos…')).toBeVisible();
   await expect(page.locator('.photographer-account-sidebar a[href="/projects"]')).toBeVisible();
-  await expect(page.getByText(/Frame 7/)).toBeVisible();
-  await page.getByRole('button', { name: 'Select photo: Frame 5' }).click();
+  await expect(page.getByRole('button', { name: 'Select photo: Photo 3' })).toBeVisible();
+  await page.getByRole('button', { name: 'Select photo: Photo 1' }).click();
   ready = true;
   const group = page
     .getByRole('figure')
-    .filter({ has: page.getByRole('img', { name: 'Frame 5' }) });
+    .filter({ has: page.getByRole('button', { name: /full screen · Photo 1/ }) });
   const compare = group.getByRole('button', { name: 'Compare photos' });
   await expect(group).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-  await expect(group.getByText('Frame 5')).toBeVisible();
+  await expect(group.getByRole('button', { name: 'Remove selection: Photo 1' })).toBeVisible();
   const individual = page
     .getByRole('figure')
-    .filter({ has: page.getByRole('img', { name: 'Frame 7' }) });
+    .filter({ has: page.getByRole('button', { name: /full screen · Photo 3/ }) });
   await expect(individual).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   await expect
     .poll(() =>
@@ -255,9 +255,9 @@ test('clients select previews and providers can add a Drive folder or upload the
   const viewer = page.locator('.photo-viewer');
   await expect(viewer).toContainText('Group 1');
   await page.keyboard.press('ArrowRight');
-  await expect(viewer.locator('img')).toHaveAttribute('alt', 'Frame 6');
+  await expect(viewer.locator('img')).toHaveAttribute('alt', 'Photo 2');
   await page.keyboard.press('ArrowRight');
-  await expect(viewer.locator('img')).toHaveAttribute('alt', 'Frame 5');
+  await expect(viewer.locator('img')).toHaveAttribute('alt', 'Photo 1');
   await viewer.getByRole('button', { name: 'Close', exact: true }).click();
   await page.getByRole('button', { name: 'Group 1 · 2' }).click();
   await expect(page.locator('.proofing-gallery-grid figure')).toHaveCount(2);
@@ -266,18 +266,9 @@ test('clients select previews and providers can add a Drive folder or upload the
   await expect(page.getByRole('button', { name: /^(Select photo|Remove selection):/ })).toHaveCount(
     0,
   );
-  await expect(page.getByRole('img', { name: 'Frame 7' })).toHaveCount(0);
-  await page
-    .getByRole('button', { name: /Compare photos/ })
-    .first()
-    .click();
-  await expect(dialog).toBeVisible();
-  await expect(dialog.locator('.photo-comparison-pick')).toHaveCount(0);
-  await page.keyboard.press('Escape');
+  await expect(page.locator('.proofing-photo-nav button[aria-label="Photo 3"]')).toHaveCount(0);
   await page.setViewportSize({ width: 1280, height: 900 });
-  const frame5 = page
-    .getByRole('figure')
-    .filter({ has: page.getByRole('img', { name: 'Frame 5' }) });
+  const frame5 = page.locator('.proofing-gallery-review figure').filter({ hasText: 'Photo 1' });
   await expect
     .poll(() => frame5.evaluate((figure) => figure.getBoundingClientRect().width))
     .toBeGreaterThan(700);
@@ -290,7 +281,9 @@ test('clients select previews and providers can add a Drive folder or upload the
       }),
     )
     .toBe(true);
-  for (const photo of await page.locator('.proofing-gallery-review img').all()) {
+  for (const photo of await page
+    .locator('.proofing-gallery-review .proofing-frame img[alt="Photo"]')
+    .all()) {
     await photo.scrollIntoViewIfNeeded();
     await expect(photo).toHaveCSS('object-fit', 'contain');
     await expect(photo).not.toHaveCSS('border-radius', '0px');
@@ -306,25 +299,35 @@ test('clients select previews and providers can add a Drive folder or upload the
   await frame5
     .getByRole('button', { name: 'Annotate photo' })
     .click({ position: { x: 60, y: 60 } });
-  await frame5.getByRole('textbox', { name: '1. Annotation' }).fill('Brighten the face');
+  await frame5.getByRole('textbox', { name: 'Marked point #1' }).fill('Brighten the face');
   await frame5
     .getByRole('button', { name: 'Annotate photo' })
     .click({ position: { x: 90, y: 90 } });
-  await frame5.getByRole('textbox', { name: '2. Annotation' }).fill('Reduce the background glare');
+  await frame5
+    .getByRole('textbox', { name: 'Marked point #2' })
+    .fill('Reduce the background glare');
   await page.reload();
-  await expect(frame5.getByRole('textbox', { name: '2. Annotation' })).toHaveValue(
+  await frame5.locator('.proofing-marker-list button').nth(1).click();
+  await expect(frame5.getByRole('textbox', { name: 'Marked point #2' })).toHaveValue(
     'Reduce the background glare',
   );
   await expect(page.getByRole('button', { name: 'Submit photos and feedback' })).toBeEnabled();
   const photoNav = page.getByRole('navigation', { name: 'Mark selected photos' });
-  await photoNav.getByRole('button', { name: '2. Frame 6' }).click();
-  await expect(page.getByRole('img', { name: 'Frame 6' })).toBeVisible();
-  await photoNav.getByRole('button', { name: '1. Frame 5' }).click();
+  await photoNav.getByRole('button', { name: 'Photo 2' }).click();
+  await expect(
+    page.locator('.proofing-photo-caption strong').filter({ hasText: 'Photo 2' }),
+  ).toBeVisible();
+  await photoNav.getByRole('button', { name: 'Photo 1' }).click();
   await photoNav.getByRole('button', { name: 'Next photo' }).click();
-  await expect(page.getByRole('img', { name: 'Frame 6' })).toBeVisible();
-  await expect(page.getByRole('img', { name: 'Frame 5' })).toHaveCount(0);
+  await expect(
+    page.locator('.proofing-photo-caption strong').filter({ hasText: 'Photo 2' }),
+  ).toBeVisible();
+  await expect(
+    page.locator('.proofing-photo-caption strong').filter({ hasText: 'Photo 1' }),
+  ).toHaveCount(0);
   await photoNav.getByRole('button', { name: 'Previous photo' }).click();
-  await expect(frame5.getByRole('textbox', { name: '1. Annotation' })).toHaveValue(
+  await frame5.locator('.proofing-marker-list button').first().click();
+  await expect(frame5.getByRole('textbox', { name: 'Marked point #1' })).toHaveValue(
     'Brighten the face',
   );
   await expect(page.getByRole('button', { name: 'Submit photos and feedback' })).toBeEnabled();
@@ -341,22 +344,19 @@ test('clients select previews and providers can add a Drive folder or upload the
   await page.setViewportSize({ width: 375, height: 850 });
   await page.reload();
   await expect(
-    page
-      .getByRole('figure')
-      .filter({ has: page.getByRole('img', { name: 'Frame 5' }) })
-      .locator('.proofing-pin'),
+    page.getByRole('figure').filter({ hasText: 'Photo 1' }).locator('.proofing-pin'),
   ).toHaveCount(2);
   await expect(page.getByRole('button', { name: /^(Select photo|Remove selection):/ })).toHaveCount(
     0,
   );
-  const mobilePhotos = page.locator('.proofing-gallery-grid img');
+  const mobilePhotos = page.locator('.proofing-filmstrip img');
   await expect(mobilePhotos).toHaveCount(3);
   for (const photo of await mobilePhotos.all()) await photo.scrollIntoViewIfNeeded();
   await expect
     .poll(() =>
       mobilePhotos.evaluateAll(
         (images) =>
-          new Set(images.map((image) => Math.round(image.getBoundingClientRect().left))).size,
+          new Set(images.map((image) => Math.round(image.getBoundingClientRect().top))).size,
       ),
     )
     .toBe(1);
@@ -366,7 +366,8 @@ test('clients select previews and providers can add a Drive folder or upload the
   const edit = page.getByRole('button', { name: 'Edit photo groups' });
   const editor = page.getByRole('dialog', { name: 'Edit photo groups' });
   await edit.click();
-  const frame = (part: number) => editor.getByRole('button', { name: new RegExp('Frame ' + part) });
+  const frame = (part: number) =>
+    editor.getByRole('button', { name: new RegExp('Photo ' + (part - 4)) });
   const merge = editor.getByRole('button', { name: 'Group together' });
   await frame(5).click();
   await expect(merge).toBeDisabled();
@@ -460,7 +461,7 @@ test('clients select previews and providers can add a Drive folder or upload the
   const previewTab = page.getByRole('tabpanel', { name: 'Preview photos' });
   const send = previewTab.getByRole('button', { name: 'Send previews', exact: true });
   await expect(send).toBeEnabled();
-  const bookingPhotos = previewTab.locator('.proofing-gallery-grid img');
+  const bookingPhotos = previewTab.locator('.proofing-filmstrip img');
   await expect(bookingPhotos).toHaveCount(3);
   for (const photo of await bookingPhotos.all()) await photo.scrollIntoViewIfNeeded();
   await expect
@@ -471,13 +472,14 @@ test('clients select previews and providers can add a Drive folder or upload the
       return (await send.evaluate((button) => button.getBoundingClientRect().top)) - imageBottom;
     })
     .toBeGreaterThanOrEqual(16);
-  const remove = previewTab.getByRole('button', { name: 'Delete photo: Frame 7' });
+  await previewTab.locator('.proofing-filmstrip').getByRole('button', { name: 'Photo 3' }).click();
+  const remove = previewTab.getByRole('button', { name: 'Delete photo: Photo 3' });
   await expect(remove.locator('svg')).toHaveCSS('stroke', 'rgb(255, 255, 255)');
   await expect(remove).toHaveText('');
   page.once('dialog', (dialog) => void dialog.accept());
   await remove.click();
   await expect.poll(() => removedPhoto).toBe(id(7));
-  await expect(previewTab.getByRole('img', { name: 'Frame 7' })).toHaveCount(0);
+  await expect(previewTab.getByRole('button', { name: 'Photo 3', exact: true })).toHaveCount(0);
 
   provider = false;
   await page.goto(`/projects/${projectId}?tab=photos`);

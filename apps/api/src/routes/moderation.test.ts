@@ -78,6 +78,25 @@ const FOREIGN_VIEWER_ID = '77777777-7777-4777-8777-777777777777';
 describe('read-only administration', () => {
   const headers = { authorization: 'Bearer viewer' };
 
+  it('keeps booking complaints and decisions private from viewers', async () => {
+    const app = createTestApp();
+    queue.push(
+      { kind: 'one', value: { allowed: false } },
+      { kind: 'one', value: { allowed: false } },
+    );
+    const read = await app.inject({ url: '/v1/admin/booking-issues', headers });
+    const decide = await app.inject({
+      method: 'PATCH',
+      url: `/v1/admin/bookings/${TARGET_ID}/issue`,
+      headers,
+      payload: { version: 2, issueId: TARGET_ID, cancel: true, reason: 'No show' },
+    });
+    expect([read.statusCode, decide.statusCode]).toEqual([403, 403]);
+    expect(executedSql.map(({ sql }) => sql)).toEqual(
+      Array(2).fill('select private.is_admin() as allowed'),
+    );
+  });
+
   it('checks the viewer role for every admin read including report details', async () => {
     const app = createTestApp();
     for (const path of [

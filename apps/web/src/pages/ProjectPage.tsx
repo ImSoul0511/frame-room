@@ -14,6 +14,7 @@ import { useStrings } from '../lib/i18n';
 import { useAuth } from '../lib/auth';
 import { Action, Feedback, Modal, QueryState } from '../components/ui';
 import { belongsToStudio, projectRole } from '../features/projects/project-list';
+import { ProjectRoster } from '../features/projects/ProjectRoster';
 import { ProjectMembers } from '../features/projects/ProjectMembers';
 import { ProjectArchiveAction } from '../features/projects/ProjectArchiveAction';
 import { ProjectHeader } from '../features/projects/ProjectHeader';
@@ -168,6 +169,7 @@ export function ProjectPage() {
               </div>
             ) : null}
             <aside className="project-content-sidebar">
+              <ProjectRoster project={p} owner={isOwner && !p.studioId} selected={bookingId} />
               {workspace.data && <BookingProgress workspace={workspace.data} now={now} />}
               <ProjectMembers
                 canBook={isOwner && !p.studioId && !p.pendingPhotographers && !p.rosterLockedAt}

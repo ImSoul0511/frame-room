@@ -107,6 +107,11 @@ export function DateField({
           }}
           onKeyDown={(e) => {
             if (!onChange || e.ctrlKey || e.metaKey || e.altKey) return;
+            if (e.key === 'Home' || e.key === 'End') {
+              e.preventDefault();
+              selectSection(e.key === 'Home' ? 0 : ranges.length - 1);
+              return;
+            }
             const index = section.current;
             const parts = draft.match(/[a-z]+|[0-9]+/gi) ?? [...placeholders];
             while (parts.length < 5) parts.push(placeholders[parts.length]);

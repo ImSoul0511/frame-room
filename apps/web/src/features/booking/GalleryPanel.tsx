@@ -318,6 +318,15 @@ function GalleryEditor({
               groupLeads.get(photo.similarityGroupKey) === photo.id,
           )
         : candidates;
+  // Keep a pending replacement mounted when the photographer moves to another frame.
+  // Unmounting aborts its transfer and loses the retry action.
+  const frames = displayedPhotos.slice(0, page * 48);
+  if (singlePhoto && replacements.size) {
+    for (const photo of annotationPhotos) {
+      if (photo !== displayedPhotos[0] && replacements.has(photo.originalImageId ?? photo.id))
+        frames.push(photo);
+    }
+  }
   const groupKey = visibleImages.find((photo) => photo.id === comparisonKey)?.similarityGroupKey;
   const expandedGroup = showGrouping && viewerGroup ? groups.get(viewerGroup) : undefined;
   const viewerPhotos = singlePhoto ? annotationPhotos : (expandedGroup ?? displayedPhotos);
@@ -805,16 +814,18 @@ function GalleryEditor({
       <div
         className={`proofing-gallery-grid${annotationStep ? ' proofing-gallery-review' : allowPick ? ' proofing-gallery-select' : ''}`}
       >
-        {displayedPhotos.slice(0, page * 48).map((i, index) => (
+        {frames.map((i, index) => (
           <figure
             key={i.originalImageId ?? i.id}
             className={!picking && !annotationStep ? 'proofing-retouch-card' : undefined}
             style={
-              i.width && i.height
-                ? ({
-                    '--proof-width': `calc(${i.width / i.height} * min(70svh, 42rem))`,
-                  } as CSSProperties)
-                : undefined
+              singlePhoto && index > 0
+                ? { display: 'none' }
+                : i.width && i.height
+                  ? ({
+                      '--proof-width': `calc(${i.width / i.height} * min(70svh, 42rem))`,
+                    } as CSSProperties)
+                  : undefined
             }
             data-selected={chosen.has(i.originalImageId ?? i.id) || undefined}
           >
@@ -944,7 +955,7 @@ function GalleryEditor({
               <button
                 type="button"
                 className="proofing-delete-action"
-                aria-label={`${t.workspaceUi.deletePhoto}: ${t.profileUi.photo} ${index + 1}`}
+                aria-label={`${t.workspaceUi.deletePhoto}: ${t.profileUi.photo} ${singlePhoto ? currentAnnotationIndex + 1 : index + 1}`}
                 title={t.workspaceUi.deletePhoto}
                 disabled={
                   publish.isPending ||
@@ -1051,7 +1062,7 @@ function GalleryEditor({
                   setAnnotationIndex(0);
                 }}
               >
-                {annotationPhotos.length ? t.workspaceUi.continueToAnnotation : t.site.reviewPhotos}
+                {reviewPhotos.length ? t.workspaceUi.continueToAnnotation : t.site.reviewPhotos}
               </Action>
             )}
             {annotationStep && invalidNotes.length > 0 && (

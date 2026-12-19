@@ -38,27 +38,27 @@ export const curationEnglish = {
     'A collection of photographs, individual stories and the people who can bring your idea to life.',
   otherGenres: 'Discover other genres',
   aboutKicker: 'About FrameRoom',
-  aboutTitle: 'What would you like',
-  aboutAccent: 'to remember?',
+  aboutTitle: 'Where great ideas find',
+  aboutAccent: 'the right lens',
   aboutDescription:
-    'Maybe it’s the way your family crowds around the kitchen table, or the light in your first apartment. FrameRoom helps you find a photographer or studio and plan a shoot around what matters to you.',
-  aboutExplore: 'Find a photographer or studio',
-  aboutSteps: 'From a first idea to the final photos',
-  aboutStepOne: 'Start with a photo',
+    'FrameRoom connects clients, photographers, and studios in one clear workspace — from finding a visual direction you trust to planning the shoot, selecting favorites, and receiving finished files.',
+  aboutExplore: 'Explore photographers & studios',
+  aboutSteps: 'A clear workflow from brief to delivery',
+  aboutStepOne: 'Curate your direction',
   aboutStepOneDescription:
-    'Look through the gallery. Is it the warm light you like, or the way nobody looks at the camera? One detail gives your photographer a place to start.',
-  aboutStepTwo: 'Plan the shoot',
+    'Browse real portfolios by genre, lighting, and color tone. Save references that reflect the look you want so every collaborator starts on the same page.',
+  aboutStepTwo: 'Align and book with confidence',
   aboutStepTwoDescription:
-    'Compare packages, check availability and send a message. Agree on the time, location and number of edited photos before you book.',
-  aboutStepThree: 'Choose your favourites',
+    'Compare transparent service packages, review availability, and discuss dates, locations, and deliverables directly before confirming your booking.',
+  aboutStepThree: 'Review, select, and deliver',
   aboutStepThreeDescription:
-    'Open your project after the shoot to review previews, pick the photos you love and leave notes about edits. Come back here for the finished files.',
-  aboutExample: 'A first message',
+    'After the shoot, open your project workspace to compare previews, lock your selections, share concise edit notes, and download final images in one place.',
+  aboutExample: 'Sample project brief',
   aboutQuote:
-    '“We’re moving next month. Could you photograph the three of us making breakfast in our old kitchen? That’s when the morning light comes in.”',
-  aboutProvider: 'Behind the camera?',
+    '“We’re launching a seasonal menu next month and need 20 warm, natural-light photos of our signature dishes and drinks. Shoot window: weekday mornings before 10 AM at our District 3 café.”',
+  aboutProvider: 'For photographers & studios',
   aboutProviderText:
-    'Show people how you work through your albums. Describe what each package includes, discuss the details with your clients and keep their selections and feedback together.',
+    'Present your work through structured portfolios, define clear packages and turnaround times, manage team assignments, and keep client conversations, proofing, and deliveries organized under every booking.',
   genreStories: {
     portrait: {
       title: 'Simply, beautifully you',
@@ -162,27 +162,27 @@ export const curationVietnamese: typeof curationEnglish = {
   genreDescription: 'Ngắm bộ ảnh, đọc câu chuyện phía sau và tìm người kể chuyện cùng bạn.',
   otherGenres: 'Khám phá thể loại khác',
   aboutKicker: 'Về FrameRoom',
-  aboutTitle: 'Bạn muốn giữ lại',
-  aboutAccent: 'khoảnh khắc nào?',
+  aboutTitle: 'Kết nối ý tưởng với',
+  aboutAccent: 'đúng ống kính',
   aboutDescription:
-    'Có thể là bữa sáng cả nhà quây quần bên nhau, hay vệt nắng trong căn hộ đầu tiên của bạn. FrameRoom giúp bạn tìm nhiếp ảnh gia hoặc studio để cùng lên kế hoạch cho buổi chụp ấy.',
-  aboutExplore: 'Tìm nhiếp ảnh gia hoặc studio',
-  aboutSteps: 'Từ ý tưởng đến bộ ảnh',
-  aboutStepOne: 'Bắt đầu từ một tấm ảnh',
+    'FrameRoom là nền tảng kết nối khách hàng, nhiếp ảnh gia và studio trong một quy trình liền mạch — từ tìm kiếm phong cách phù hợp, lên kế hoạch buổi chụp, duyệt ảnh cho đến bàn giao thành phẩm.',
+  aboutExplore: 'Khám phá nhiếp ảnh gia & studio',
+  aboutSteps: 'Quy trình rõ ràng từ ý tưởng đến bàn giao',
+  aboutStepOne: 'Định hình phong cách hình ảnh',
   aboutStepOneDescription:
-    'Thử xem vài bộ ảnh và để ý điều khiến bạn dừng lại. Là màu nắng ấm hay dáng cười tự nhiên? Chỉ một chi tiết như thế cũng giúp người chụp hiểu gu của bạn.',
-  aboutStepTwo: 'Hẹn một buổi chụp',
+    'Khám phá các bộ ảnh thực tế theo thể loại, ánh sáng và tông màu. Chỉ cần chọn vài khung hình đúng tinh thần, cả bạn và ê-kíp đã có chung một điểm khởi đầu rõ ràng.',
+  aboutStepTwo: 'Trao đổi và đặt lịch minh bạch',
   aboutStepTwoDescription:
-    'Xem các gói dịch vụ và lịch trống trên hồ sơ. Nhắn cho người chụp để thống nhất giờ hẹn, địa điểm và số ảnh được chỉnh sửa trước khi đặt lịch.',
-  aboutStepThree: 'Chọn ảnh bạn thích',
+    'So sánh gói dịch vụ, xem lịch trống và nhắn trực tiếp với nhiếp ảnh gia hoặc studio để thống nhất thời gian, địa điểm, số lượng ảnh chỉnh sửa và thời hạn bàn giao trước khi chốt lịch.',
+  aboutStepThree: 'Chọn ảnh, góp ý và nhận tệp gọn gàng',
   aboutStepThreeDescription:
-    'Sau buổi chụp, mở dự án để xem ảnh, đánh dấu những tấm bạn thích và ghi chú chỗ cần chỉnh. Khi ảnh hoàn tất, bạn có thể quay lại đây để nhận tệp.',
-  aboutExample: 'Gợi ý cho tin nhắn đầu tiên',
+    'Sau buổi chụp, mọi ảnh xem trước, ghi chú chỉnh sửa và tệp hoàn thiện đều nằm tập trung trong cùng một dự án — không lo thất lạc tin nhắn hay nhầm phiên bản.',
+  aboutExample: 'Ví dụ một lời nhắn mở đầu rõ ràng',
   aboutQuote:
-    '“Tháng sau nhà mình chuyển đi rồi. Bạn có thể chụp cảnh cả nhà mình cùng làm bữa sáng trong căn bếp cũ không? Tầm tám giờ nắng vừa vào cửa sổ.”',
-  aboutProvider: 'Bạn là người đứng sau ống kính?',
+    '“Tháng tới quán mình ra mắt thực đơn mới và cần chụp khoảng 20 ảnh món ăn, đồ uống theo ánh sáng tự nhiên ấm áp. Thời gian phù hợp là buổi sáng ngày thường trước 10 giờ tại Quận 3.”',
+  aboutProvider: 'Dành cho nhiếp ảnh gia & studio',
   aboutProviderText:
-    'Chọn những bộ ảnh thể hiện rõ cách bạn chụp và mô tả cụ thể từng gói dịch vụ. Khi khách đặt lịch, bạn có thể trao đổi, gửi ảnh xem trước và đọc góp ý cho từng tấm ngay trong dự án.',
+    'Giới thiệu năng lực qua những bộ ảnh được phân loại rõ ràng, công khai gói chụp cùng điều khoản bàn giao, đồng thời quản lý lịch hẹn, phân công ê-kíp, duyệt ảnh và phản hồi khách hàng ngay trong một không gian làm việc thống nhất.',
   genreStories: {
     portrait: {
       title: 'Là bạn, thật tự nhiên',

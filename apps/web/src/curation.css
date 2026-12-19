@@ -1545,7 +1545,7 @@
   overflow: hidden;
   padding: 0;
   max-width: 100%;
-  background: var(--fr-surface);
+  background: transparent;
 }
 .media-card-image .fitted-image {
   border-radius: inherit;
@@ -1674,5 +1674,6 @@
   margin: 0;
 }
 .directory-featured[data-custom-cover='true'] .media-card-image .fitted-image img {
-  object-fit: contain;
+  object-fit: cover;
+  object-position: center;
 }

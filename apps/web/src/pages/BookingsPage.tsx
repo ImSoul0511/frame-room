@@ -1,3 +1,4 @@
+import { BookingIssue } from '../features/booking/BookingIssue';
 import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
@@ -274,6 +275,7 @@ export function BookingDetails({
       <div className="booking-detail">
         {!inProject && (stage || showDelivery) && <Status status={b.status} label={statusLabel} />}
         {completion}
+        <BookingIssue key={b.id} workspace={w} now={now} refresh={() => void data.refetch()} />
         {photoDeadlines}
         {delivery}
         {['delivered', 'completed'].includes(b.status) ? null : canProof &&
@@ -447,6 +449,7 @@ export function BookingDetails({
           hidePhotoActions
           sentInvitation={sentInvitation}
         />
+        <BookingIssue key={b.id} workspace={w} now={now} refresh={() => void data.refetch()} />
       </section>
       {!inProject && <BookingProgress workspace={w} now={now} />}
       {completion}
@@ -972,6 +975,7 @@ function BriefChanges({
 function BriefContent({
   workspace: w,
   brief,
+  inProject,
 }: {
   workspace: Workspace;
   brief: Workspace['briefs'][number];
@@ -980,6 +984,9 @@ function BriefContent({
   const t = useStrings();
   return (
     <>
+      {brief.content.concept && (!inProject || brief.content.concept !== w.project.idea) && (
+        <p className="brief-concept">{brief.content.concept}</p>
+      )}
       {brief.content.requirements && (
         <>
           <BriefRequirements booking={w.booking} brief={brief} />

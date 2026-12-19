@@ -92,7 +92,8 @@ test('one of five photos can be viewed, saved and submitted with a ten-photo lim
     )
     .toBe(true);
   await page.keyboard.press('ArrowRight');
-  await expect(viewer.locator('img')).toHaveAttribute('alt', images[1].caption);
+  await expect(viewer.locator('img')).toHaveAttribute('alt', 'Ảnh 2');
+  await expect(viewer.locator('img')).toHaveAttribute('src', images[1].url);
   await viewer.getByRole('button', { name: 'Chọn ảnh', exact: true }).click();
   await expect(viewer.getByRole('button', { name: 'Bỏ chọn' })).toHaveAttribute(
     'aria-pressed',
@@ -347,7 +348,7 @@ for (const [mode, request, prepare] of [
       isClient = false;
       await page.reload();
       await expect(page.getByLabel('Tải bộ ảnh lên')).toHaveCount(0);
-      await expect(page.getByText(/Tải lên hoặc nhập bản cuối cho từng ảnh đã chọn/)).toBeVisible();
+      await expect(button('Thay bằng ảnh đã sửa')).toBeVisible();
       await button('Thêm liên kết Google Drive').click();
       const dialog = page.getByRole('dialog');
       await dialog
@@ -355,10 +356,11 @@ for (const [mode, request, prepare] of [
         .fill('https://drive.google.com/file/d/revision/view');
       await dialog.getByRole('button', { name: 'Lưu thay đổi' }).click();
       await expect(page.getByRole('link', { name: 'Mở trong Google Drive' })).toBeVisible();
-      const cards = page.locator('.proofing-gallery-grid figure');
-      await expect(cards).toHaveCount(2);
-      await expect(cards.first()).toContainText('portrait');
-      await expect(cards.last()).toContainText('family');
+      const cards = page.locator('.proofing-gallery-grid figure:visible');
+      const strip = page.locator('.proofing-filmstrip');
+      await expect(cards).toHaveCount(1);
+      await expect(cards).toContainText('Ảnh 1');
+      await expect(strip.getByRole('button', { name: 'Ảnh 3' })).toBeVisible();
       for (const version of [1, 2]) {
         await cards
           .first()
@@ -374,7 +376,14 @@ for (const [mode, request, prepare] of [
           const familyPicker = cards.last().getByLabel('Thay bằng ảnh đã sửa');
           await expect(portraitPicker).toBeDisabled();
           await expect(publish).toBeDisabled();
-          await expect(cards.first().getByRole('status')).toHaveText('Đang tải và lưu ảnh…');
+          await expect(cards.first().locator('div[role="status"]')).toHaveText(
+            'Đang tải và lưu ảnh…',
+          );
+          await strip.getByRole('button', { name: 'Ảnh 3' }).click();
+          await expect(cards).toContainText('Ảnh 3');
+          await expect(familyPicker).toHaveCount(0);
+          await strip.getByRole('button', { name: 'Ảnh 2' }).click();
+          await expect(cards).toContainText('Ảnh 2');
           await expect(familyPicker).toBeEnabled();
           await familyPicker.setInputFiles({
             name: 'family-edit.jpg',
@@ -383,6 +392,7 @@ for (const [mode, request, prepare] of [
           });
           await expect(cards.last()).toContainText('Bản đã sửa');
           await expect(familyPicker).toBeEnabled();
+          await strip.getByRole('button', { name: 'Ảnh 1' }).click();
           await expect(portraitPicker).toBeDisabled();
           releasePortrait?.();
           await expect(cards.first().getByRole('alert')).toContainText(
@@ -406,12 +416,12 @@ for (const [mode, request, prepare] of [
         expect(uploads).toBe(version + 1);
         await expect(cards.first().getByLabel('Thay bằng ảnh đã sửa')).toBeEnabled();
         await expect(cards.first()).toContainText('Bản đã sửa');
-        await expect(cards.first().getByRole('status')).toHaveText('Đã lưu ảnh thay thế');
+        await expect(cards.first().locator('div[role="status"]')).toHaveText('Đã lưu ảnh thay thế');
         await expect(cards.first()).not.toContainText('Ảnh chỉnh sửa bằng AI');
-        await expect(cards).toHaveCount(2);
+        await expect(cards).toHaveCount(1);
       }
       await page.reload();
-      await expect(cards.first().getByRole('status')).toHaveText('Đã lưu ảnh thay thế');
+      await expect(cards.first().locator('div[role="status"]')).toHaveText('Đã lưu ảnh thay thế');
       const photo = cards.first().locator('.fitted-image img');
       await expect
         .poll(() => photo.evaluate((image: HTMLImageElement) => image.naturalWidth))
@@ -452,18 +462,21 @@ for (const [mode, request, prepare] of [
             ratio: image.width / image.height,
             excessWidth: stage.width - image.width,
             footerGap: footer.top - stage.bottom,
-            footerOffset: Math.abs(footer.left - stage.left) + Math.abs(footer.right - stage.right),
+            footerOverflow: Math.max(
+              footer.right - card.getBoundingClientRect().right,
+              card.getBoundingClientRect().left - footer.left,
+            ),
           };
         });
         expect(layout.centerOffset).toBeLessThan(1);
         expect(Math.abs(layout.excessWidth)).toBeLessThan(1);
         expect(layout.ratio).toBeCloseTo(564 / 1000, 2);
         expect(layout.footerGap).toBeGreaterThanOrEqual(8);
-        expect(layout.footerOffset).toBeLessThan(1);
+        expect(layout.footerOverflow).toBeLessThan(1);
         await cards.first().screenshot({ path: testInfo.outputPath(`retouch-${width}.png`) });
       }
       await page.setViewportSize({ width: 1280, height: 900 });
-      await expect(button('Sửa nhóm ảnh')).toBeVisible();
+      await expect(button('Sửa nhóm ảnh')).toHaveCount(0);
     } else {
       isClient = false;
       preview = true;
@@ -476,7 +489,8 @@ for (const [mode, request, prepare] of [
     isClient = true;
     await page.reload();
     await expect(page.locator('.status-proofing')).toHaveText('Xem và góp ý về ảnh');
-    await expect(page.getByRole('heading', { name: 'Xem và góp ý' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Ảnh xem trước' })).toBeVisible();
+    await expect(button('Ghi chú trên ảnh')).toBeVisible();
     await expect(button('Gửi nhận xét')).toHaveCount(0);
     await expect(button('Duyệt bản cuối')).toBeEnabled();
     if (mode === 'select') {
@@ -484,19 +498,32 @@ for (const [mode, request, prepare] of [
         'href',
         'https://drive.google.com/file/d/revision/view',
       );
-      await expect(page.locator('.proofing-gallery-grid img')).toHaveAttribute('src', /portrait2/);
+      await expect(page.locator('.proofing-gallery-grid img[alt="Ảnh"]')).toHaveAttribute(
+        'src',
+        /portrait2/,
+      );
       await expect(page.getByText('unselected')).toHaveCount(0);
     }
     await expect(page.locator('.proofing-gallery-select')).toHaveCount(0);
     if (mode === 'select') {
-      await page.getByLabel('Góp ý chung').fill('Tăng sáng');
+      await page.getByLabel('Nhận xét chung về ảnh').fill('Tăng sáng');
       await button('Gửi nhận xét').click();
       await expect(page.locator('.status-proofing')).toHaveText('Đến lượt bạn duyệt bản cuối');
-      await expect(page.getByText('Vòng 2 · Tăng sáng')).toBeVisible();
+      await expect(
+        page
+          .locator('li')
+          .filter({ has: page.getByText('Tăng sáng', { exact: true }) })
+          .last(),
+      ).toContainText('Vòng 2');
       isClient = false;
       await page.reload();
       await expect(page.locator('.status-proofing')).toHaveText('Chờ khách duyệt bản cuối');
-      await expect(page.getByText('Vòng 2 · Tăng sáng')).toBeVisible();
+      await expect(
+        page
+          .locator('li')
+          .filter({ has: page.getByText('Tăng sáng', { exact: true }) })
+          .last(),
+      ).toContainText('Vòng 2');
     } else {
       await button('Duyệt bản cuối').click();
       await expect(page.getByText('Đã duyệt bản cuối.')).toBeVisible();
@@ -632,7 +659,10 @@ for (const viaDrive of [false, true]) {
     await provider.getByRole('link', { name: 'Ảnh & retouch' }).click();
     await expect(provider.getByLabel('Chỉ hiện ảnh đã chọn')).toHaveCount(0);
     await expect(provider.locator('.proofing-gallery-grid figure')).toHaveCount(1);
-    await expect(provider.locator('.proofing-gallery-grid')).toContainText('family');
+    await expect(provider.locator('.proofing-gallery-grid figure img[alt="Ảnh"]')).toHaveAttribute(
+      'src',
+      '/src/assets/genres/family.webp',
+    );
     await provider.getByRole('tab', { name: 'Bàn giao' }).click();
     if (viaDrive) {
       await provider.getByRole('button', { name: 'Thêm liên kết Google Drive' }).click();
@@ -776,7 +806,8 @@ for (const isClient of [true, false]) {
     await expect(completion.locator('time')).toHaveAttribute('datetime', due);
     if (isClient)
       await expect(completion.getByRole('button', { name: 'Xác nhận hoàn thành' })).toBeEnabled();
-    else await expect(completion).toContainText('Chỉ khách đặt lịch');
+    else
+      await expect(completion.getByRole('button', { name: 'Xác nhận hoàn thành' })).toHaveCount(0);
     for (const width of [1280, 375]) {
       await page.setViewportSize({ width, height: 900 });
       for (const theme of ['light', 'dark']) {
@@ -890,15 +921,15 @@ test('client skips retouching and provider uploads a ZIP and individual photos i
     });
   }
   await client.goto('/bookings/' + id + '?tab=gallery');
-  const track = client.locator('.shoot-track');
-  await expect(track).toHaveAttribute('value', '5');
+  const track = client.locator('.booking-progress [aria-current="step"]');
+  await expect(track).toContainText('Chọn ảnh');
   const skip = client.getByRole('button', { name: 'Bỏ qua retouch' });
   await skip.click();
   await client.getByRole('dialog').getByText('Hủy').click();
   expect(skipped).toBe(false);
   await skip.click();
   await client.getByText('Xác nhận giữ nguyên ảnh').click();
-  await expect(track).toHaveAttribute('value', '7');
+  await expect(track).toContainText('Bàn giao');
   await expect.poll(() => skipped).toBe(true);
   await provider.goto('/bookings/' + id + '?tab=delivery');
   const input = provider.getByLabel('Thêm ảnh hoặc tệp ZIP');

@@ -938,8 +938,13 @@ test('quick chat loads the whole image inline without a bubble after retrying', 
   await message.locator('.inline-image-open').click();
   const viewer = page.locator('dialog.photo-viewer');
   await expect(viewer).toBeVisible();
-  await viewer.getByRole('button', { name: 'Zoom +' }).click();
-  await expect(viewer.getByText('2×')).toBeVisible();
+  const imagePane = viewer.locator('.photo-viewer-pan img');
+  const initial = (await imagePane.boundingBox())!.width;
+  await imagePane.hover();
+  await page.mouse.wheel(0, -350);
+  await expect
+    .poll(async () => (await imagePane.boundingBox())!.width)
+    .toBeGreaterThan(initial * 1.9);
   await page.keyboard.press('Escape');
   await expect(viewer).toHaveCount(0);
   await expect(chat).toBeVisible();
@@ -1481,7 +1486,7 @@ for (const fromProject of [false, true])
         page
           .getByRole('dialog', { name: 'Create brief and book' })
           .getByLabel('Starts', { exact: true }),
-      ).toHaveValue('2040-01-01T10:00');
+      ).toHaveValue('01/01/2040 10:00');
     },
   );
 

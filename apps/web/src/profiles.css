@@ -18,10 +18,13 @@
   min-height: 0;
   margin-inline: auto;
 }
+.profile-cover.profile-cover-custom {
+  background: transparent;
+}
 .profile-cover-custom > img {
   width: 100%;
   height: 100%;
-  object-fit: contain;
+  object-fit: cover;
 }
 .profile-cover.profile-cover-custom,
 .account-portrait .profile-cover.profile-cover-custom {
@@ -637,7 +640,9 @@
   min-height: 0;
   margin: 0;
   border-radius: 0;
-  background: linear-gradient(135deg, #eee5e9, #d0c9db 65%, #baccc6);
+}
+.account-portrait .profile-cover.profile-cover-custom {
+  background: transparent;
 }
 .account-portrait .profile-cover > .fitted-image,
 .account-portrait .profile-cover > .fitted-image img {
@@ -1043,8 +1048,8 @@
   width: 100%;
   aspect-ratio: 1;
   border-radius: 0.4rem;
-  border: 1px solid var(--fr-line);
-  background: var(--fr-soft);
+  border: 0;
+  background: transparent;
 }
 .portfolio-upload-thumbnails button .fitted-image img {
   height: 100%;

@@ -8,6 +8,7 @@ import { Navigate, useLocation } from 'react-router-dom';
 import { api, isServiceUnavailable, isUnauthorized, RequestError, supabase } from './api';
 import { useStrings } from '../lib/i18n';
 import { SessionExpired } from '../components/SessionExpired';
+import { LoadingState } from '../components/ui';
 import { hotSingleton } from './hot-singleton';
 import { authConfigured, hasSessionHint, loadSessionClient, sessionKey } from './session-client';
 import { optimisticCache } from './query-client';
@@ -156,12 +157,7 @@ export function RequireAuth({
 
   const auth = useAuth();
   const location = useLocation();
-  if (auth.loading || auth.profileLoading)
-    return (
-      <p className="loading" role="status">
-        {strings.pending}
-      </p>
-    );
+  if (auth.loading || auth.profileLoading) return <LoadingState />;
   if (!auth.session)
     return (
       <Navigate

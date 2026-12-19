@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { mockSession } from './session-fixture';
 
-test('onboarding submits profile fields only and recovers from a taken username', async ({
+test('client onboarding submits the selected preferences and recovers from a taken username', async ({
   page,
 }) => {
   const id = '11111111-1111-4111-8111-111111111111';
@@ -14,7 +14,8 @@ test('onboarding submits profile fields only and recovers from a taken username'
     if (request.method() === 'POST') writes.push([path, request.postDataJSON()]);
     if (path === '/v1/me/username-availability')
       return route.fulfill({ json: { data: { available: true } } });
-    if (path !== '/v1/me') return route.fulfill({ json: { data: [] } });
+    if (path !== '/v1/me' && path !== '/v1/me/onboarding')
+      return route.fulfill({ json: { data: [] } });
     if (request.method() === 'POST') {
       if (writes.length === 1)
         return route.fulfill({
@@ -43,7 +44,7 @@ test('onboarding submits profile fields only and recovers from a taken username'
   const name = form.locator('input[autocomplete="name"]');
   const username = form.locator('input[autocomplete="username"]');
   await name.fill('Lan');
-  await expect(form.locator('input')).toHaveCount(2);
+  await expect(form.locator('input[autocomplete="username"]')).toHaveCount(1);
   await username.fill('Taken');
   await username.press('Enter');
   await expect(username).toHaveAttribute('aria-invalid', 'true');
@@ -53,8 +54,26 @@ test('onboarding submits profile fields only and recovers from a taken username'
   await username.press('Enter');
   await expect(page).toHaveURL(/\/profile$/);
   expect(writes).toEqual([
-    ['/v1/me', { userName: 'taken', displayName: 'Lan' }],
-    ['/v1/me', { userName: 'lan_123', displayName: 'Lan' }],
+    [
+      '/v1/me/onboarding',
+      {
+        accountType: 'client',
+        city: '',
+        interestedGenres: [],
+        userName: 'taken',
+        displayName: 'Lan',
+      },
+    ],
+    [
+      '/v1/me/onboarding',
+      {
+        accountType: 'client',
+        city: '',
+        interestedGenres: [],
+        userName: 'lan_123',
+        displayName: 'Lan',
+      },
+    ],
   ]);
 });
 

@@ -8,9 +8,9 @@ import {
   type Booking,
 } from '@frameroom/shared';
 import type { Transaction } from '../repositories/database.js';
-import { project, providerSide } from './access.js';
+import { project } from './access.js';
 import { requireCondition } from '../lib/errors.js';
-import { createBooking, createBrief, reschedule } from './bookings.js';
+import { assignPhotographer, createBooking, createBrief, reschedule } from './bookings.js';
 import { milestone } from './collaboration.js';
 
 export async function confirmAction(tx: Transaction, userId: string, id: string) {
@@ -57,34 +57,10 @@ export async function confirmAction(tx: Transaction, userId: string, id: string)
   } else if (a.kind === 'assign_photographer') {
     requireCondition(b && b.studioId, 422, 'studio_booking_required');
     const input = z.object({ assignedPhotographerId: z.string().uuid() }).parse(a.payload);
-    if (b.status === 'pending') {
-      await providerSide(tx, b.id);
-      const allowed = await tx.one<{ allowed: boolean }>(
-        'select private.is_manager($1) as allowed',
-        [b.studioId],
-      );
-      requireCondition(allowed.allowed);
-      await tx.one(
-        'select p.id from photographers p join studio_members m on m.user_id=p.user_id where p.id=$1 and m.studio_id=$2',
-        [input.assignedPhotographerId, b.studioId],
-      );
-      await tx.execute(
-        'update bookings set assigned_photographer_id=$2,version=version+1 where id=$1',
-        [b.id, input.assignedPhotographerId],
-      );
-    } else {
-      const resources = await tx.rows<{ resourceId: string }>(
-        'select resource_id from booking_resources where booking_id=$1',
-        [b.id],
-      );
-      await reschedule(tx, b.id, {
-        version: b.version,
-        scheduledStart: b.scheduledStart,
-        scheduledEnd: b.scheduledEnd,
-        assignedPhotographerId: input.assignedPhotographerId,
-        resourceIds: resources.map((r) => r.resourceId),
-      });
-    }
+    await assignPhotographer(tx, b.id, userId, {
+      version: b.version,
+      photographerId: input.assignedPhotographerId,
+    });
   }
   // Every confirmed write invalidates other proposals, even when only room data changed.
   await tx.execute('update creative_projects set version=version+1 where id=$1', [p.id]);

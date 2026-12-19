@@ -18,7 +18,7 @@ it('rejects a personal booking on an occupied interval before inserting the book
       price: 100,
     })
     .mockResolvedValueOnce({ own: false });
-  const optional = vi.fn().mockResolvedValueOnce(undefined).mockResolvedValueOnce({ id: 'busy' });
+  const optional = vi.fn().mockResolvedValueOnce({ id: 'busy' });
   const tx = { one, optional, rows: vi.fn().mockResolvedValue([]) } as unknown as Transaction;
   const start = new Date(Date.now() + 86400000).toISOString();
   await expect(

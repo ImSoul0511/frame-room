@@ -34,6 +34,7 @@ export function ProjectRoster({
           b.status !== 'rejected',
       ),
   );
+  if (history.length < 2 && (!owner || !open.length)) return null;
   return (
     <section className="panel project-roster">
       <div className="row wrap">
@@ -42,29 +43,30 @@ export function ProjectRoster({
       </div>
       {owner && <p className="muted">{t.project.lockHint}</p>}
       <ul role="list">
-        {open.map((person) => (
-          <li key={person.providerType + person.providerId}>
-            <div>
-              <strong>{person.name}</strong>
-              <small>{person.available ? t.project.available : t.project.unavailable}</small>
-            </div>
-            {person.available && (
-              <Link
-                className="button-link"
-                to={
-                  '/bookings/new?' +
-                  new URLSearchParams({
-                    project: project.id,
-                    providerType: person.providerType,
-                    providerId: person.providerId,
-                  })
-                }
-              >
-                {t.project.request}
-              </Link>
-            )}
-          </li>
-        ))}
+        {owner &&
+          open.map((person) => (
+            <li key={person.providerType + person.providerId}>
+              <div>
+                <strong>{person.name}</strong>
+                <small>{person.available ? t.project.available : t.project.unavailable}</small>
+              </div>
+              {person.available && (
+                <Link
+                  className="button-link"
+                  to={
+                    '/bookings/new?' +
+                    new URLSearchParams({
+                      project: project.id,
+                      providerType: person.providerType,
+                      providerId: person.providerId,
+                    })
+                  }
+                >
+                  {t.project.request}
+                </Link>
+              )}
+            </li>
+          ))}
         {history.map((b) => (
           <li key={b.id}>
             <div>

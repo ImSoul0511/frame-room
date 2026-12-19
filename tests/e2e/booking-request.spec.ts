@@ -1,6 +1,12 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 
 test.use({ timezoneId: 'America/New_York' });
+
+async function typeTime(field: Locator, digits: string) {
+  await field.focus();
+  await field.press('Home');
+  await field.pressSequentially(digits, { delay: 45 });
+}
 
 const userId = '11111111-1111-4111-8111-111111111111';
 const providerId = '22222222-2222-4222-8222-222222222222';
@@ -181,7 +187,9 @@ async function prepare(page: Page, language = 'vi') {
   return submissions;
 }
 
-test('project hides the roster while booking still enforces team eligibility', async ({ page }) => {
+test('project displays the roster while booking still enforces team eligibility', async ({
+  page,
+}) => {
   const submissions = await prepare(page, 'en');
   const projectId = '77777777-7777-4777-8777-777777777777';
   const other = '88888888-8888-4888-8888-888888888888';
@@ -255,8 +263,8 @@ test('project hides the roster while booking still enforces team eligibility', a
       await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
       const panel = page.locator('.project-heading');
       await expect(panel).toBeVisible();
-      await expect(page.locator('.project-roster')).toHaveCount(0);
-      await expect(page.getByText('Team locked', { exact: true })).toHaveCount(0);
+      await expect(page.locator('.project-roster')).toBeVisible();
+      await expect(page.getByText('Team locked', { exact: true })).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
         width,
       );
@@ -267,7 +275,7 @@ test('project hides the roster while booking still enforces team eligibility', a
       new URLSearchParams({ project: projectId, providerType: 'photographer', providerId }),
   );
   await page.getByRole('link', { name: /Two-hour shoot.*Package/ }).click();
-  await page.getByLabel('Starts', { exact: true }).fill('2040-01-01T09:00');
+  await typeTime(page.getByLabel('Starts', { exact: true }), '010120400900');
   const send = page.getByRole('button', { name: 'Send booking invitation' });
   await send.click();
   await expect.poll(() => submissions.length).toBe(1);
@@ -298,12 +306,12 @@ test('missing dates show required markers, inline errors and a focused summary',
   const submissions = await prepare(page);
   await page.goto(bookingPath);
   const start = page.getByLabel('Bắt đầu', { exact: true });
-  const end = page.getByLabel('Kết thúc', { exact: true });
+  const end = page.getByLabel(/^Kết thúc/);
   await expect(start).toHaveAttribute('required', '');
   await expect(end).not.toBeEditable();
   await expect(page.locator('.required-marker')).toHaveCount(2);
   await expect(page.locator('.required-marker').first()).toHaveCSS('color', 'rgb(180, 35, 24)');
-  await expect(page.locator('.fr-required-field')).toHaveCount(2);
+  await expect(page.locator('.fr-required-field')).toHaveCount(1);
   expect(
     await page
       .locator('.fr-required-field label')
@@ -325,17 +333,17 @@ test('package duration fixes the end across midnight regardless of quantity', as
   await page.getByLabel(/^Tên dự án/).fill('Chụp qua nửa đêm');
   await page.getByLabel(/^Ý tưởng/).fill('Chụp chân dung với ánh sáng tự nhiên.');
   const start = page.getByLabel('Bắt đầu', { exact: true });
-  const end = page.getByLabel('Kết thúc', { exact: true });
-  await start.fill('2040-12-31T23:30');
-  await expect(end).toHaveValue('2041-01-01T01:30');
+  const end = page.getByLabel(/^Kết thúc/);
+  await typeTime(start, '311220402330');
+  await expect(end).toHaveValue('01/01/2041 01:30');
   await expect(page.getByLabel('Hạn bàn giao', { exact: true })).toHaveCount(0);
   const deadline = page.locator('p').filter({ hasText: 'Hạn bàn giao' }).locator('time');
   await expect(deadline).toHaveAttribute('datetime', '2041-01-03T18:30:00.000Z');
   await expect(end).not.toBeEditable();
   await page.getByRole('spinbutton', { name: 'Số lượng' }).fill('2');
-  await expect(end).toHaveValue('2041-01-01T01:30');
-  await start.fill('2040-12-31T23:45');
-  await expect(end).toHaveValue('2041-01-01T01:45');
+  await expect(end).toHaveValue('01/01/2041 01:30');
+  await typeTime(start, '311220402345');
+  await expect(end).toHaveValue('01/01/2041 01:45');
   await start.blur();
   for (const width of [375, 768, 1280]) {
     await page.setViewportSize({ width, height: 900 });
@@ -360,7 +368,7 @@ test('package duration fixes the end across midnight regardless of quantity', as
   expect(heights[0]).toEqual(heights[1]);
   expect(submissions).toHaveLength(0);
   await dialog.getByRole('button', { name: 'Quay lại' }).click();
-  await expect(start).toHaveValue('2040-12-31T23:45');
+  await expect(start).toHaveValue('31/12/2040 23:45');
   await page.getByRole('button', { name: 'Gửi lời mời đặt lịch' }).click();
   await dialog.getByRole('button', { name: 'Chốt và tạo yêu cầu đặt chụp' }).click();
   await expect.poll(() => submissions.length).toBe(1);
@@ -509,8 +517,8 @@ test('sent invitations can be edited and withdrawn only while pending', async ({
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
   await sent.getByRole('link', { name: 'Chỉnh lời mời' }).click();
   const dialog = page.getByRole('dialog');
-  await dialog.getByLabel('Bắt đầu', { exact: true }).fill('2040-01-01T11:00');
-  await expect(dialog.getByLabel('Kết thúc', { exact: true })).toHaveValue('2040-01-01T13:00');
+  await typeTime(dialog.getByLabel('Bắt đầu', { exact: true }), '010120401100');
+  await expect(dialog.getByLabel(/^Kết thúc/)).toHaveValue('01/01/2040 13:00');
   await dialog.getByLabel('Yêu cầu bàn giao').fill('Ảnh màu');
   await dialog.getByRole('button', { name: 'Cập nhật lời mời' }).click();
   await expect(dialog).toHaveCount(0);
@@ -591,11 +599,11 @@ test('sending an invitation opens its project with a pending booking', async ({ 
   await page.goto(bookingPath);
   await page.getByLabel(/^Tên dự án/).fill(project.title);
   await page.getByLabel(/^Ý tưởng/).fill('Ánh sáng tự nhiên');
-  await page.getByLabel('Bắt đầu', { exact: true }).fill('2040-01-01T10:00');
+  await typeTime(page.getByLabel('Bắt đầu', { exact: true }), '010120401000');
   await page.reload();
   await expect(page.getByLabel(/^Tên dự án/)).toHaveValue(project.title);
   await expect(page.getByLabel(/^Ý tưởng/)).toHaveValue('Ánh sáng tự nhiên');
-  await expect(page.getByLabel('Bắt đầu', { exact: true })).toHaveValue('2040-01-01T10:00');
+  await expect(page.getByLabel('Bắt đầu', { exact: true })).toHaveValue('01/01/2040 10:00');
   await page.getByRole('button', { name: 'Gửi lời mời đặt lịch' }).click();
   await page.getByRole('button', { name: 'Chốt và tạo yêu cầu đặt chụp' }).click();
   await expect(page).toHaveURL(`/projects/${projectId}?tab=details`);
@@ -621,37 +629,37 @@ test('hourly quotes use the quoted quantity and slot links only select the start
   await page.getByLabel(/^Project name/).fill('Quote booking');
   await page.getByLabel(/^Concept/).fill('A natural-light portrait session.');
   const start = page.getByLabel('Starts', { exact: true });
-  const end = page.getByLabel('Ends', { exact: true });
+  const end = page.getByLabel(/^Ends/);
   const submit = page.getByRole('button', { name: 'Send booking invitation', exact: true });
-  await start.fill('2040-01-01T10:00');
-  await expect(end).toHaveValue('2040-01-01T13:00');
+  await typeTime(start, '010120401000');
+  await expect(end).toHaveValue('01/01/2040 13:00');
   await expect(end).not.toBeEditable();
-  await start.fill('2000-01-01T10:00');
+  await typeTime(start, '010120001000');
   await submit.click();
   await expect(page.locator('.native-field').filter({ has: start }).getByRole('alert')).toHaveText(
     'Choose a start time in the future.',
   );
   expect(submissions).toHaveLength(0);
-  await start.fill('2040-01-01T10:00');
+  await typeTime(start, '010120401000');
   await submit.click();
   await page.getByRole('button', { name: 'Lock team and create booking' }).click();
   await expect.poll(() => submissions.length).toBe(1);
   expect(submissions[0]).toMatchObject({ quoteId, scheduledEnd: '2040-01-01T06:00:00.000Z' });
 
   await page.goto(`${bookingPath}&start=2040-01-01T08:00&end=2040-01-01T11:00`);
-  await expect(page.getByLabel('Starts', { exact: true })).toHaveValue('2040-01-01T08:00');
-  await expect(page.getByLabel('Ends', { exact: true })).toHaveValue('2040-01-01T10:00');
+  await expect(page.getByLabel('Starts', { exact: true })).toHaveValue('01/01/2040 08:00');
+  await expect(page.getByLabel(/^Ends/)).toHaveValue('01/01/2040 10:00');
 });
 
 test('hourly bookings update the end and deadline when the quantity changes', async ({ page }) => {
   await prepare(page, 'en');
   await page.goto(bookingPath.replace(serviceId, hourlyServiceId));
-  await page.getByLabel('Starts', { exact: true }).fill('2040-01-01T10:00');
-  const end = page.getByLabel('Ends', { exact: true });
-  await expect(end).toHaveValue('2040-01-01T11:00');
+  await typeTime(page.getByLabel('Starts', { exact: true }), '010120401000');
+  const end = page.getByLabel(/^Ends/);
+  await expect(end).toHaveValue('01/01/2040 11:00');
   await page.getByRole('spinbutton', { name: 'Quantity' }).fill('3');
   await expect(end).not.toBeEditable();
-  await expect(end).toHaveValue('2040-01-01T13:00');
+  await expect(end).toHaveValue('01/01/2040 13:00');
   await expect(
     page.locator('p').filter({ hasText: 'Retouched photo deadline' }).locator('time'),
   ).toHaveAttribute('datetime', '2040-01-04T06:00:00.000Z');
@@ -678,19 +686,19 @@ test('busy photographer reports a conflict and lets the customer change the time
   await page.goto(bookingPath);
   await page.getByLabel(/^Tên dự án/).fill('Chụp chân dung');
   await page.getByLabel(/^Ý tưởng/).fill('Chụp ngoài trời');
-  await page.getByLabel('Bắt đầu', { exact: true }).fill('2040-01-01T09:00');
+  await typeTime(page.getByLabel('Bắt đầu', { exact: true }), '010120400900');
   await page.getByRole('button', { name: 'Gửi lời mời đặt lịch', exact: true }).click();
   await page.getByRole('button', { name: 'Chốt và tạo yêu cầu đặt chụp' }).click();
   await expect(page.getByRole('alert').filter({ hasText: 'Có lịch trùng' })).toBeVisible();
   await expect.poll(() => attempts).toBe(1);
   await expect(page.getByLabel(/^Tên dự án/)).toHaveValue('Chụp chân dung');
-  await page.getByLabel('Bắt đầu', { exact: true }).fill('2040-01-02T09:00');
+  await typeTime(page.getByLabel('Bắt đầu', { exact: true }), '020120400900');
   await page.getByRole('button', { name: 'Gửi lời mời đặt lịch', exact: true }).click();
   await page.getByRole('button', { name: 'Chốt và tạo yêu cầu đặt chụp' }).click();
   await expect.poll(() => attempts).toBe(2);
 });
 
-test('confirmed project cannot be selected for another photographer', async ({ page }) => {
+test('a confirmed project remains available for another roster photographer', async ({ page }) => {
   await prepare(page);
   const projectId = '77777777-7777-4777-8777-777777777777';
   await page.route('**/v1/creative-projects', (r) =>
@@ -701,6 +709,8 @@ test('confirmed project cannot be selected for another photographer', async ({ p
             id: projectId,
             ownerId: userId,
             title: 'Đã xác nhận',
+            rosterLockedAt: '2026-03-01T00:00:00Z',
+            roster: [{ providerId, providerType: 'photographer' }],
             bookingStatus: 'confirmed',
             projectBookings: [
               {
@@ -723,6 +733,6 @@ test('confirmed project cannot be selected for another photographer', async ({ p
   await page.goto(bookingPath);
   const select = page.getByLabel('Dự án', { exact: true });
   await select.click();
-  await expect(page.getByRole('option', { name: 'Đã xác nhận' })).toHaveCount(0);
+  await expect(page.getByRole('option', { name: 'Đã xác nhận' })).toBeVisible();
   await expect(page.getByRole('option', { name: 'Chưa đặt lịch' })).toBeVisible();
 });

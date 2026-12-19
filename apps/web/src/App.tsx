@@ -15,6 +15,7 @@ import { useTheme } from './lib/theme-store';
 import { AuthProvider, RequireAuth, useAuth } from './lib/auth';
 import { AppLayout } from './components/AppLayout';
 import { ProfileLayout } from './components/ProfileLayout';
+import { LoadingState, PageLoading } from './components/ui';
 
 const HomePage = lazy(() => import('./pages/HomePage').then((m) => ({ default: m.HomePage })));
 const AuthPage = lazy(() => import('./pages/AuthPage').then((m) => ({ default: m.AuthPage })));
@@ -131,19 +132,13 @@ const BookingCompletionsPage = lazy(() =>
 function UserWorkspace() {
   const { loading, profileLoading, profile, profileError } = useAuth();
   const { pathname, search } = useLocation();
-  const t = useStrings();
   const params = new URLSearchParams(search);
-  if (loading || profileLoading)
-    return (
-      <p className="loading" role="status">
-        {t.pending}
-      </p>
-    );
+  if (loading || profileLoading) return <PageLoading />;
   if (!profile || !hasAdminAccess(profile.roles)) return <AppLayout />;
   const path = pathname.toLowerCase().replace(/\/+$/, '');
   if (path === '/reset-password' || (path === '/auth' && params.has('reauth') && profileError))
     return (
-      <Suspense fallback={<p role="status">{t.pending}</p>}>
+      <Suspense fallback={<LoadingState />}>
         <AuthPage recovery={path === '/reset-password'} />
       </Suspense>
     );

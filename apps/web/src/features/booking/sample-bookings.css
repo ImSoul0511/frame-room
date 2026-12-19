@@ -82,7 +82,7 @@
   display: block;
   width: 100%;
   aspect-ratio: 1;
-  background: var(--fr-surface);
+  background: transparent;
   border-radius: 0.5rem;
   object-fit: contain;
 }

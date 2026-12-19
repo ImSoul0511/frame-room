@@ -18,6 +18,7 @@ export function TagFilterDialog({
   const [open, setOpen] = useState(false);
   const [selected, onChange] = useState(applied);
   const [filter, setFilter] = useState('');
+  const [expanded, setExpanded] = useState<string[]>([]);
   const normalize = (text: string) =>
     text
       .toLocaleLowerCase('vi')
@@ -26,15 +27,21 @@ export function TagFilterDialog({
       .replaceAll('đ', 'd')
       .trim();
   const tags = useApi<Tag[]>('/v1/tags', open, undefined, 300_000);
+  const query = normalize(filter);
   const secondary = (tags.data ?? []).filter(
     (tag) =>
       tag.category !== 'genre' &&
       isVisiblePhotoTag(tag) &&
-      normalize([tag.name, tag.nameVi, tag.slug, ...(tag.aliases ?? [])].join(' ')).includes(
-        normalize(filter),
-      ),
+      normalize([tag.name, tag.nameVi, tag.slug, ...(tag.aliases ?? [])].join(' ')).includes(query),
   );
   const categories = [...new Set(secondary.map((tag) => tag.category || tag.kind))];
+  const toggleCategory = (category: string) => {
+    setExpanded((current) =>
+      current.includes(category)
+        ? current.filter((item) => item !== category)
+        : [...current, category],
+    );
+  };
   return (
     <>
       <button
@@ -48,6 +55,7 @@ export function TagFilterDialog({
         onClick={() => {
           onChange(applied);
           setFilter('');
+          setExpanded([]);
           setOpen(true);
         }}
       >
@@ -97,36 +105,58 @@ export function TagFilterDialog({
             >
               {t.all}
             </button>
-            {categories.map((category) => (
-              <fieldset key={category}>
-                <legend>
-                  {t.design.tagCategories[category as keyof typeof t.design.tagCategories] ??
-                    category}
-                </legend>
-                <div className="genre-chips">
-                  {secondary
-                    .filter((tag) => (tag.category || tag.kind) === category)
-                    .map((tag) => (
-                      <button
-                        type="button"
-                        key={tag.id}
-                        className={selected.includes(tag.slug) ? 'chip selected' : 'chip'}
-                        aria-pressed={selected.includes(tag.slug)}
-                        disabled={selected.length >= 10 && !selected.includes(tag.slug)}
-                        onClick={() =>
-                          onChange(
-                            selected.includes(tag.slug)
-                              ? selected.filter((slug) => slug !== tag.slug)
-                              : [...selected, tag.slug],
-                          )
-                        }
-                      >
-                        {language === 'vi' ? tag.nameVi || tag.name : tag.name}
-                      </button>
-                    ))}
-                </div>
-              </fieldset>
-            ))}
+            <div className="tag-filter-groups">
+              {categories.map((category) => {
+                const groupTags = secondary.filter(
+                  (tag) => (tag.category || tag.kind) === category,
+                );
+                const selectedCount = groupTags.filter((tag) => selected.includes(tag.slug)).length;
+                const isOpen = Boolean(query) || expanded.includes(category);
+                const panelId = `${fieldId}-group-${category}`;
+                return (
+                  <section className="tag-filter-group" key={category} data-open={isOpen}>
+                    <button
+                      type="button"
+                      className="tag-filter-group-toggle"
+                      aria-expanded={isOpen}
+                      aria-controls={panelId}
+                      onClick={() => toggleCategory(category)}
+                    >
+                      <span className="tag-filter-caret" aria-hidden="true">
+                        ▸
+                      </span>
+                      <span className="tag-filter-group-label">
+                        {t.design.tagCategories[category as keyof typeof t.design.tagCategories] ??
+                          category}
+                      </span>
+                      <span className="tag-filter-group-count">({selectedCount})</span>
+                    </button>
+                    {isOpen && (
+                      <div id={panelId} className="genre-chips tag-filter-group-panel">
+                        {groupTags.map((tag) => (
+                          <button
+                            type="button"
+                            key={tag.id}
+                            className={selected.includes(tag.slug) ? 'chip selected' : 'chip'}
+                            aria-pressed={selected.includes(tag.slug)}
+                            disabled={selected.length >= 10 && !selected.includes(tag.slug)}
+                            onClick={() =>
+                              onChange(
+                                selected.includes(tag.slug)
+                                  ? selected.filter((slug) => slug !== tag.slug)
+                                  : [...selected, tag.slug],
+                              )
+                            }
+                          >
+                            {language === 'vi' ? tag.nameVi || tag.name : tag.name}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </section>
+                );
+              })}
+            </div>
             {tags.isSuccess && !secondary.length && <p role="status">{t.explore.noResults}</p>}
             <QueryState query={tags} />
           </div>

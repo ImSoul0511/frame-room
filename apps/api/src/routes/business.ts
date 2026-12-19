@@ -22,6 +22,7 @@ import {
 } from '../services/portfolio-samples.js';
 import { createPortfolioUploadVerifier } from '../lib/portfolio-upload.js';
 import { assertProviderOwnership } from '../services/catalog.js';
+import { listIssues, reportIssue, resolveIssue } from '../services/booking-issues.js';
 import * as bookings from '../services/bookings.js';
 import * as room from '../services/collaboration.js';
 import * as conversations from '../services/conversations.js';
@@ -525,6 +526,34 @@ function registerBusiness(app: FastifyInstance, deps: ApiDependencies) {
     };
   });
   route('GET', '/v1/bookings/:id', empty, (c, tx) => booking(tx, c.params.id));
+  route('POST', '/v1/bookings/:id/issues', schemas.bookingReasonSchema, (c, tx, input) =>
+    reportIssue(tx, c.params.id, c.userId, input.reason),
+  );
+  route('GET', '/v1/admin/booking-issues', empty, async (c, tx) => {
+    await admin(tx);
+    return listIssues(
+      tx,
+      z.coerce
+        .number()
+        .int()
+        .min(1)
+        .max(10000)
+        .parse(c.query.page ?? 1),
+    );
+  });
+  route(
+    'PATCH',
+    '/v1/admin/bookings/:id/issue',
+    schemas.bookingReasonSchema.extend({
+      issueId: schemas.idSchema,
+      version: z.number().int().positive(),
+      cancel: z.boolean(),
+    }),
+    async (c, tx, input) => {
+      await admin(tx);
+      return resolveIssue(tx, c.params.id, c.userId, input);
+    },
+  );
   route('GET', '/v1/admin/booking-completions', empty, async (c, tx) => {
     await requireAdminRead(tx);
     const page = z.coerce

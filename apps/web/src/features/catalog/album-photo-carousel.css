@@ -5,18 +5,24 @@
 }
 .album-photo-stage {
   position: relative;
-  display: grid;
-  place-items: center;
-  height: clamp(16rem, 45vh, 32rem);
-  overflow: hidden;
-  border: 1px solid var(--fr-line);
-  border-radius: 0.8rem;
-  background: var(--fr-surface);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  background: transparent;
 }
-.album-photo-stage > .album-photo-edit {
+.album-photo-frame {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  max-height: clamp(16rem, 48vh, 34rem);
+  border-radius: 0.8rem;
+  overflow: hidden;
+  line-height: 0;
+}
+.album-photo-frame > .album-photo-edit {
   display: block;
-  width: 100%;
-  height: 100%;
+  max-width: 100%;
   min-height: 0;
   padding: 0;
   border: 0;
@@ -24,14 +30,17 @@
   background: transparent;
   cursor: pointer;
 }
-.album-photo-stage > .album-photo-edit > img {
+.album-photo-frame > .album-photo-edit > img {
   display: block;
-  width: 100%;
-  height: 100%;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: clamp(16rem, 48vh, 34rem);
   min-height: 0;
   object-fit: contain;
+  border-radius: 0.8rem;
 }
-.album-photo-stage > .album-photo-remove,
+.album-photo-frame > .album-photo-remove,
 .album-photo-navigation > .album-photo-arrow {
   display: grid;
   place-items: center;
@@ -43,7 +52,7 @@
   border-radius: 50%;
   line-height: 1;
 }
-.album-photo-stage > .album-photo-remove {
+.album-photo-frame > .album-photo-remove {
   position: absolute;
   top: 0.6rem;
   right: 0.6rem;

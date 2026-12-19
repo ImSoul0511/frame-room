@@ -169,22 +169,14 @@ export function BookingForm({
     projectId ? 30_000 : undefined,
   );
   const [confirmation, setConfirmation] = useState<z.output<typeof initialBookingInputSchema>>();
-  const hasOtherConfirmed = (p: CreativeProject) =>
-    providerType === 'photographer' &&
-    (p.projectBookings ?? []).some(
-      (b) =>
-        b.status === 'confirmed' &&
-        (b.providerType !== 'photographer' || b.providerId !== providerId),
-    );
   const options = (projects.data ?? []).filter(
-    (p) => !p.studioId && p.ownerId === session?.user.id && !hasOtherConfirmed(p),
+    (p) => !p.studioId && p.ownerId === session?.user.id,
   );
   if (
     project &&
     !options.some((p) => p.id === project.id) &&
     project.ownerId === session?.user.id &&
-    !project.studioId &&
-    !hasOtherConfirmed(project)
+    !project.studioId
   )
     options.push(project);
   const chosen = options.find((p) => p.id === projectId);
