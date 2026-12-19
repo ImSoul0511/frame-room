@@ -273,8 +273,8 @@ test('personal settings group the profile and avatar, security, and language', a
   await crop.getByLabel('Thu phóng').press('ArrowRight');
   await crop.getByRole('button', { name: 'Dùng ảnh này' }).click();
   await expect(crop).toHaveCount(0);
+  await expect.poll(() => avatarWrites, { timeout: 15000 }).toBe(1);
   await expect(account.locator('.settings-avatar img')).toHaveAttribute('src', /avatar\.webp$/);
-  expect(avatarWrites).toBe(1);
   await captureSettings(page, 'personal', 'vi');
   await settings
     .locator('.settings-language-panel')

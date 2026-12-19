@@ -228,22 +228,10 @@
   border-radius: 0;
   aspect-ratio: auto;
 }
-.discovery-dashboard .directory-featured .fitted-image img {
-  object-fit: cover;
-}
+.discovery-dashboard .directory-featured .fitted-image img,
 .discovery-dashboard .directory-featured[data-custom-cover='true'] .fitted-image img {
-  /* The saved composition sits over the backdrop at its original proportions. */
-  position: relative;
-  object-fit: contain;
-}
-.discovery-dashboard .directory-featured[data-legacy-cover] .media-card-image::before {
-  /* Older files can have a different ratio. Fill only the space outside the image. */
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: var(--directory-cover-image) center / cover;
-  filter: blur(14px);
-  transform: scale(1.2);
+  object-fit: cover;
+  object-position: center;
 }
 .discovery-dashboard .directory-featured :is(.directory-no-photo, .image-unavailable) {
   display: grid;

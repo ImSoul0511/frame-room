@@ -1016,6 +1016,10 @@ describe('booking transitions and schedule (105b)', () => {
     expect(overlap.statusCode).toBe(409);
     expect(overlap.json().error.details[0]?.reason).toBe('slot_overlap');
 
+    vi.mocked(access.booking).mockResolvedValueOnce({
+      ...SAMPLE_BOOKING,
+      scheduledStart: '2020-01-01T00:00:00Z',
+    });
     tx.one.mockRejectedValueOnce({ code: '23514', message: 'brief_required' });
     const briefReq = await app.inject({
       method: 'POST',

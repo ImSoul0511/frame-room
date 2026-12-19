@@ -66,12 +66,15 @@ export function BookingControls({
     {
       to: 'in_progress',
       label: t.workspaceUi.confirmShootCompleted,
-      allowed: b.status === 'confirmed' && w.isProvider,
+      allowed: !beforeShoot && b.status === 'confirmed' && w.isProvider,
     },
     {
       to: 'proofing',
       label: t.booking.proofing,
-      allowed: b.status === 'in_progress' && w.isProvider,
+      allowed:
+        b.status === 'in_progress' &&
+        w.isProvider &&
+        (!b.studioId || w.canManage || !!w.attendanceConfirmed),
     },
     {
       to: 'delivered',
@@ -148,6 +151,18 @@ export function BookingControls({
                 {c.label}
               </Action>
             ),
+          )}
+        {b.studioId &&
+          b.status === 'in_progress' &&
+          w.isProvider &&
+          !w.canManage &&
+          !w.attendanceConfirmed &&
+          photoDeliveryOnly && <p role="status">{t.errors.attendance_required}</p>}
+        {!photoDeliveryOnly &&
+          b.studioId &&
+          w.canManage &&
+          ['in_progress', 'proofing'].includes(b.status) && (
+            <AssignmentForm workspace={w} mode="attendance" />
           )}
         {!photoDeliveryOnly &&
         b.studioId &&

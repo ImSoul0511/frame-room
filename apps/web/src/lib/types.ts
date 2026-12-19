@@ -123,6 +123,8 @@ export interface Invitation {
   role: string;
 }
 export interface Workspace {
+  attendanceConfirmed?: boolean;
+  incident?: { open: boolean; decision?: string } | null;
   previewSentAt?: string | null;
   finalSentAt?: string | null;
   booking: Booking & { serviceSnapshot?: unknown };

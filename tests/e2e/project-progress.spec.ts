@@ -70,7 +70,7 @@ test('a completed project can be archived, opened with its delivery and restored
   const card = page.locator('.project-list-link');
   await page.goto('/projects/' + project + '?tab=settings');
   await expect(button('Xóa dự án')).toBeDisabled();
-  await expect(button('Lưu trữ dự án')).toHaveCount(0);
+  await expect(button('Lưu trữ dự án')).toBeEnabled();
   status = 'completed';
   const capture = async (view: string) => {
     for (const [width, theme] of [
@@ -263,7 +263,8 @@ test('role-specific stages, sorting, portfolio consent and star ratings', async 
   await expect(review).toBeDisabled();
   await dialog.getByRole('checkbox', { name: 'Frame.jpg' }).check();
   await review.click();
-  await expect(dialog.getByRole('img', { name: 'Frame.jpg' })).toBeVisible();
+  await expect(dialog.getByRole('img', { name: 'Ảnh' })).toBeVisible();
+  await expect(dialog.getByText('Frame.jpg', { exact: true })).toBeVisible();
   expect(status).toBe('');
   await dialog.getByRole('button', { name: 'Gửi yêu cầu' }).click();
   await expect(dialog.getByText('Chờ khách hàng phản hồi', { exact: true })).toBeVisible();
@@ -439,7 +440,7 @@ for (const source of ['upload', 'Drive']) {
     }
     await expect.poll(() => captions).toEqual(files.map((file) => file.name));
     expect(uploads).toHaveLength(3);
-    await expect(page.locator('.proofing-gallery-grid img')).toHaveCount(3);
+    await expect(page.locator('.proofing-gallery-grid button img[alt=""]')).toHaveCount(3);
     expect(groups.map((photo) => photo.id)).toEqual(['0', '1']);
     expect(linked).toBe(false);
     await page.getByRole('button', { name: 'Gửi ảnh xem trước' }).click();
@@ -456,9 +457,9 @@ for (const source of ['upload', 'Drive']) {
       .click();
     await expect(page.getByRole('dialog').getByRole('img')).toHaveCount(2);
     await page.keyboard.press('Escape');
-    await grid.getByRole('button', { name: 'Chọn ảnh: Frame 02.webp' }).click();
+    await grid.getByRole('button', { name: 'Chọn ảnh: Ảnh 2' }).click();
     await page.getByRole('button', { name: 'Tiếp tục đánh dấu ảnh' }).click();
-    await page.getByLabel('Góp ý chung').fill('Tăng sáng');
+    await page.getByLabel('Nhận xét chung về ảnh').fill('Tăng sáng');
     await page.getByRole('button', { name: 'Gửi ảnh và nhận xét' }).click();
     await expect
       .poll(() => selection)

@@ -24,6 +24,7 @@ async function prepare(page: Page, roles: string[], destination = '/admin') {
     '/v1/admin/review-reassessments': [
       { id, rating: 4, comment: 'Đã chỉnh sửa', reassessmentRequestedAt: createdAt, history: [] },
     ],
+    '/v1/admin/booking-issues': { items: [], hasNext: false },
     '/v1/admin/booking-completions': {
       items: [{ id, serviceName: 'Ảnh chân dung', completionDueAt: createdAt }],
       hasNext: false,
@@ -346,6 +347,49 @@ test('admin report decisions retain the reason on failure and update the queue o
   expect(submitted).toEqual(
     Array(2).fill({ decision: 'dismissed', reason: 'Reviewed against the content guidelines' }),
   );
+});
+
+test('admin reviews a no-show and confirms cancellation with the current report and booking version', async ({
+  page,
+}) => {
+  await prepare(page, ['system_admin']);
+  const issue = {
+    id: userId,
+    bookingId: id,
+    version: 3,
+    serviceName: 'Chụp nhóm',
+    status: 'confirmed',
+    byClient: false,
+    reason: 'Khách không đến',
+    scheduledStart: createdAt,
+    createdAt,
+  };
+  let body: unknown;
+  await page.route('**/v1/admin/booking-issues?page=1', (route) =>
+    route.fulfill({ json: { data: { items: body ? [] : [issue], hasNext: false } } }),
+  );
+  await page.route('**/v1/admin/bookings/' + id + '/issue', (route) => {
+    body = route.request().postDataJSON();
+    return route.fulfill({ json: { data: { open: false } } });
+  });
+  await page.getByRole('link', { name: 'Tranh chấp lịch chụp' }).click();
+  await page.getByRole('button', { name: 'Xem xét phản ánh' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText(issue.reason);
+  const cancel = dialog.getByRole('button', { name: /Hủy/ }).last();
+  await expect(cancel).toBeDisabled();
+  await dialog.getByLabel('Phản hồi của quản trị viên').fill(' Đã kiểm tra với hai bên ');
+  page.once('dialog', (prompt) => prompt.accept());
+  await cancel.click();
+  await expect
+    .poll(() => body)
+    .toEqual({
+      issueId: issue.id,
+      version: issue.version,
+      cancel: true,
+      reason: 'Đã kiểm tra với hai bên',
+    });
+  await expect(page.getByText(issue.reason)).toHaveCount(0);
 });
 
 test('admin booking completion list places and releases versioned holds', async ({ page }) => {

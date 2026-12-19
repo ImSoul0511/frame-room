@@ -10,7 +10,6 @@ import { AvatarEditor, PhotoEditButton } from '../features/catalog/AvatarEditor'
 import { coverFrameStyle } from '../features/catalog/cover-frame';
 import { ProviderProfile } from '../features/profiles/ProviderProfile';
 import { PersonalServices } from '../features/catalog/PersonalServices';
-import { BotanicalSpray } from '../components/BotanicalSpray';
 import { AvailabilitySetting } from '../features/booking/Availability';
 import { useState } from 'react';
 import { entity } from '../lib/optimistic-helpers';
@@ -83,14 +82,7 @@ function ClientProfile() {
             cover ? 'profile-cover profile-cover-custom' : 'profile-cover profile-cover-empty'
           }
         >
-          {cover ? (
-            <img src={cover} alt="" />
-          ) : (
-            <>
-              <BotanicalSpray className="account-sprig" />
-              <BotanicalSpray className="account-sprig-secondary" blue flowers={false} />
-            </>
-          )}
+          {cover ? <img src={cover} alt="" /> : <span aria-hidden="true">FrameRoom.</span>}
           <PhotoEditButton
             kind="cover"
             current={cover}

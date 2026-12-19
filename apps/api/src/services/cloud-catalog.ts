@@ -4,6 +4,7 @@ import {
   lookupEmailSchema,
   profileSchema,
   ownPhotographerSchema,
+  type OnboardingInput,
   type Profile,
 } from '@frameroom/shared';
 
@@ -503,6 +504,40 @@ export function createCloudCatalog(env: ApiEnv) {
         if (retry.data) return { profile: await profile(userId), created: false };
       }
       check(error, 'user_name_taken');
+      return { profile: await profile(userId), created: true };
+    },
+    async completeOnboarding(userId: string, input: OnboardingInput) {
+      const client = accountClient();
+      const existing = await client.from('profiles').select('id').eq('id', userId).maybeSingle();
+      check(existing.error);
+      if (existing.data) return { profile: await profile(userId), created: false };
+      const { error } = await client.from('profiles').insert({
+        id: userId,
+        user_name: input.userName,
+        display_name: input.displayName,
+      });
+      if (error?.code === '23505') {
+        const retry = await client.from('profiles').select('id').eq('id', userId).maybeSingle();
+        check(retry.error);
+        if (retry.data) return { profile: await profile(userId), created: false };
+      }
+      check(error, 'user_name_taken');
+      if (input.accountType === 'photographer') {
+        const { error: photoError } = await client.from('photographers').insert({
+          user_id: userId,
+          display_name: input.displayName,
+          bio: input.bio,
+          city: input.city,
+          district: input.district,
+          genres: input.genres,
+          styles: input.styles,
+          professional_roles: input.professionalRoles,
+        });
+        if (photoError) {
+          await client.from('profiles').delete().eq('id', userId);
+          check(photoError);
+        }
+      }
       return { profile: await profile(userId), created: true };
     },
     async updateProfile(userId: string, input: { userName: string; displayName: string }) {

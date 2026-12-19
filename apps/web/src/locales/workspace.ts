@@ -274,8 +274,7 @@ export const workspaceEnglish = {
   deliveryDetails: 'Deliverables',
   noCrew: 'No crew requirements specified',
   additionalNotes: 'Additional requirements',
-  submissionWait:
-    'Confirm when the shoot is finished. You can send previews from the scheduled start.',
+  submissionWait: 'Confirm the finished shoot at or after the scheduled start.',
   bookingConfirmed: 'Booking confirmed',
   assignmentUpdated: 'Photographer assignment updated',
   newInvitation: 'New studio invitation',
@@ -627,8 +626,7 @@ export const workspaceVietnamese: typeof workspaceEnglish = {
   deliveryDetails: 'Sản phẩm bàn giao',
   noCrew: 'Chưa có yêu cầu về ê-kíp',
   additionalNotes: 'Yêu cầu bổ sung',
-  submissionWait:
-    'Xác nhận khi đã chụp xong. Bạn có thể gửi ảnh xem trước từ giờ bắt đầu theo lịch.',
+  submissionWait: 'Từ giờ bắt đầu theo lịch, bạn có thể xác nhận khi đã chụp xong.',
   bookingConfirmed: 'Lịch chụp đã được xác nhận',
   assignmentUpdated: 'Phân công đã cập nhật',
   newInvitation: 'Lời mời tham gia studio',

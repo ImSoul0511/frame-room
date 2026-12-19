@@ -1,4 +1,9 @@
-import type { Profile, photographerInputSchema, profileInputSchema } from '@frameroom/shared';
+import type {
+  OnboardingInput,
+  Profile,
+  photographerInputSchema,
+  profileInputSchema,
+} from '@frameroom/shared';
 import type { z } from 'zod';
 
 import { ApiError, requireCondition } from '../lib/errors.js';
@@ -43,6 +48,36 @@ export async function createOwnProfile(
   if (existing) return { profile: existing, created: false };
   // A competing normalized username raises a unique violation, mapped to 409 user_name_taken.
   await profiles.insertProfile(tx, userId, input);
+  return { profile: await getOwnProfile(tx, userId), created: true };
+}
+
+/**
+ * First-time onboarding: creates the account profile and, when the user chooses
+ * the photographer role, their public photographer record in the same transaction.
+ */
+export async function completeOnboarding(
+  tx: Transaction,
+  userId: string,
+  input: OnboardingInput,
+): Promise<{ profile: Profile; created: boolean }> {
+  await profiles.lockUser(tx, userId);
+  const existing = await profiles.findProfile(tx, userId);
+  if (existing) return { profile: existing, created: false };
+  await profiles.insertProfile(tx, userId, {
+    userName: input.userName,
+    displayName: input.displayName,
+  });
+  if (input.accountType === 'photographer') {
+    await profiles.insertPhotographer(tx, userId, {
+      displayName: input.displayName,
+      bio: input.bio,
+      city: input.city,
+      district: input.district,
+      genres: input.genres,
+      styles: input.styles,
+      professionalRoles: input.professionalRoles,
+    });
+  }
   return { profile: await getOwnProfile(tx, userId), created: true };
 }
 

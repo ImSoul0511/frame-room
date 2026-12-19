@@ -281,7 +281,7 @@ PRJ-04 · PRJ-05 · PRJ-07. Tạo DA-P cho luồng cá nhân, DA-S cho studio, D
 - [ ] **DA-06** · K thử đặt khi còn lời mời nhiếp ảnh gia đang chờ → Bị chặn kể cả khi đặt người khác. Cho P2 nhận lời trước lần đặt chính thức.
 - [ ] **DA-07** · K bắt đầu đặt lần đầu, mở hộp chốt đội ngũ rồi bấm Quay lại → Không khóa đội ngũ, không tạo lịch, không mất dữ liệu đã nhập.
 - [ ] **DA-08** · [L] Thử gửi yêu cầu đầu tiên khi mạng lỗi hoặc khung giờ vừa bị chiếm → Kiểm tra lại danh sách trước khi gửi lại, không có lịch, brief hay trạng thái khóa dở dang.
-- [ ] **DA-09** · Gửi lần đầu thành công trên DA-N → Khóa danh sách nhà cung cấp đủ điều kiện, gồm bên được đặt và nhiếp ảnh gia đã tham gia. Việc đặt không tự cấp quyền thành viên dự án.
+- [ ] **DA-09** · Gửi lần đầu thành công trên DA-N → Khóa danh sách nhà cung cấp đủ điều kiện, gồm bên được đặt cùng các nhiếp ảnh gia và studio đã nhận lời. Việc đặt không tự cấp quyền thành viên dự án.
 - [ ] **DA-10** · Thử thêm nhà cung cấp ngoài danh sách sau khi khóa → Không đặt được, giao diện hướng dẫn tạo dự án phù hợp.
 - [ ] **DA-11** · Đặt P2 còn đủ điều kiện trong DA-N, thử đặt trùng P đang có lịch hiệu lực → Cho phép lịch khác nhà cung cấp, chặn hợp đồng trùng kể cả khi lịch trước đã hoàn tất.
 - [ ] **DA-12** · Trên dự án phụ đã khóa, gỡ một thành viên rồi thử đặt lại người đó → Không tự mở khóa hoặc cho phép đặt người đã rời, các lịch cũ không bị xóa.
@@ -370,7 +370,7 @@ Dùng DA-S cho phân công. Dùng các lịch phụ H1–H4 để thử hủy, t
 BKG-10 · BKG-13. Chuẩn bị bốn lịch đã chốt riêng cho BUOI-02 đến BUOI-05. Tính các mốc theo giờ máy chủ.
 
 - [ ] **BUOI-01** · Mở lịch cá nhân và studio đang chờ hoặc đã xác nhận → Đúng bước hiện tại, số bước, người cần hành động và thời gian chụp.
-- [ ] **BUOI-02** · [T] Trước giờ bắt đầu, P mở lịch đang chờ rồi mở lịch đã chốt → Chỉ lịch đã chốt có nút xác nhận đã chụp. Bấm nút và tải lại → Có thể chuẩn bị ảnh, giờ hẹn giữ nguyên. Chưa thể gửi ảnh xem trước cho khách trước giờ bắt đầu.
+- [ ] **BUOI-02** · [T] Trước giờ bắt đầu, P mở lịch đang chờ và lịch đã chốt → Cả hai đều chưa cho xác nhận chụp xong. Lịch đã chốt vẫn cho đề nghị hủy.
 - [ ] **BUOI-03** · [T] Đúng hoặc sau giờ bắt đầu nhưng trước giờ kết thúc, P xác nhận buổi chụp thử đã thực sự xong → Chuyển sang chuẩn bị ảnh, không tự sửa giờ bắt đầu và kết thúc đã thỏa thuận.
 - [ ] **BUOI-04** · [T] Sau giờ kết thúc nhưng chưa đủ 24 giờ, bên cung cấp có quyền xác nhận → Chuyển đúng một lần, không sinh hai bộ ảnh khi bấm liên tiếp.
 - [ ] **BUOI-05** · [T] Sau giờ kết thúc ít nhất 24 giờ và sau lần kiểm tra lịch tự động, mở lịch đã chốt → Lịch không tự hủy, phòng vẫn mở. Bên cung cấp xác nhận đã chụp thành công, giờ hẹn giữ nguyên.
@@ -378,6 +378,10 @@ BKG-10 · BKG-13. Chuẩn bị bốn lịch đã chốt riêng cho BUOI-02 đế
 - [ ] **BUOI-07** · Theo dõi lịch qua gửi ảnh, chọn ảnh, chỉnh sửa, bàn giao và hoàn tất → Đúng bước, đúng vòng và bên cần thao tác sau mỗi lần tải lại.
 - [ ] **BUOI-08** · [T] Mở lịch gần hạn và quá hạn gửi ảnh, chọn ảnh hoặc giao ảnh → Đúng loại hạn, mốc giờ và cảnh báo, không tự bỏ qua bước duyệt.
 - [ ] **BUOI-09** · So sánh gói có chọn ảnh với album hoặc hạn mức bằng 0 → Chỉ gói cần chọn ảnh mới có bước chọn, trạng thái hủy và từ chối không hiện tiến độ đang làm.
+- [ ] **BUOI-10** · Đến giờ, khách vắng mặt. P báo sự cố hai lần → Chỉ nhận một phản ánh đang mở. Lịch giữ nguyên đến khi quản trị viên xem xét.
+- [ ] **BUOI-11** · Quản trị viên mở phản ánh, nhập lý do và xác nhận hủy lịch chưa bàn giao → Phòng đóng, lịch được giải phóng. Người gửi xem được kết quả. Tài khoản chỉ xem không được đọc phản ánh.
+- [ ] **BUOI-12** · Studio phân công hai người, chỉ một người đến chụp → Quản lý xác nhận riêng người có mặt trước khi gửi ảnh xem trước. Chỉ người này được tính tham gia.
+- [ ] **BUOI-13** · Khách báo chưa nhận ảnh hoặc không mở được liên kết bàn giao → Phản ánh chuyển cho quản trị viên. Khi đã bàn giao, chỉ thao tác tạm dừng mới ngắt bộ đếm hoàn tất.
 
 ## TAI
 

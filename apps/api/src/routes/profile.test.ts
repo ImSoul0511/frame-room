@@ -170,6 +170,89 @@ describe('POST /v1/me', () => {
   });
 });
 
+describe('POST /v1/me/onboarding', () => {
+  it('creates a client profile on first onboarding (201)', async () => {
+    vi.mocked(repo.findProfile).mockResolvedValueOnce(NONE).mockResolvedValueOnce(PROFILE);
+    const app = await buildTestApp();
+    const res = await app.inject({
+      method: 'POST',
+      url: '/v1/me/onboarding',
+      payload: {
+        ...PROFILE_INPUT,
+        accountType: 'client',
+        city: 'Hồ Chí Minh',
+        interestedGenres: ['portrait'],
+      },
+      headers: AUTH,
+    });
+    expect(res.statusCode).toBe(201);
+    expect(repo.insertProfile).toHaveBeenCalledTimes(1);
+    expect(repo.insertPhotographer).not.toHaveBeenCalled();
+  });
+
+  it('creates both profile and photographer record when photographer role is chosen', async () => {
+    const photographerProfile = { ...PROFILE, roles: ['client', 'photographer'] };
+    vi.mocked(repo.findProfile)
+      .mockResolvedValueOnce(NONE)
+      .mockResolvedValueOnce(photographerProfile);
+    const app = await buildTestApp();
+    const res = await app.inject({
+      method: 'POST',
+      url: '/v1/me/onboarding',
+      payload: {
+        ...PROFILE_INPUT,
+        accountType: 'photographer',
+        city: 'Hồ Chí Minh',
+        district: 'Quận 1',
+        bio: 'Chụp chân dung tự nhiên.',
+        genres: ['portrait', 'outdoor'],
+      },
+      headers: AUTH,
+    });
+    expect(res.statusCode).toBe(201);
+    expect(bodyData(res)).toMatchObject({ roles: ['client', 'photographer'] });
+    expect(repo.insertProfile).toHaveBeenCalledTimes(1);
+    expect(repo.insertPhotographer).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects admin roles or missing photographer genres', async () => {
+    const app = await buildTestApp();
+    const adminRes = await app.inject({
+      method: 'POST',
+      url: '/v1/me/onboarding',
+      payload: { ...PROFILE_INPUT, accountType: 'system_admin' },
+      headers: AUTH,
+    });
+    expect(adminRes.statusCode).toBe(400);
+    const missingGenres = await app.inject({
+      method: 'POST',
+      url: '/v1/me/onboarding',
+      payload: { ...PROFILE_INPUT, accountType: 'photographer', city: 'Hồ Chí Minh', genres: [] },
+      headers: AUTH,
+    });
+    expect(missingGenres.statusCode).toBe(400);
+  });
+
+  it('returns existing profile (200) without creating photographer on retry', async () => {
+    vi.mocked(repo.findProfile).mockResolvedValue(PROFILE);
+    const app = await buildTestApp();
+    const res = await app.inject({
+      method: 'POST',
+      url: '/v1/me/onboarding',
+      payload: {
+        ...PROFILE_INPUT,
+        accountType: 'photographer',
+        city: 'Hồ Chí Minh',
+        genres: ['portrait'],
+      },
+      headers: AUTH,
+    });
+    expect(res.statusCode).toBe(200);
+    expect(repo.insertProfile).not.toHaveBeenCalled();
+    expect(repo.insertPhotographer).not.toHaveBeenCalled();
+  });
+});
+
 describe('PATCH /v1/me', () => {
   it('updates the profile (200)', async () => {
     vi.mocked(repo.updateProfile).mockResolvedValue(UPDATED);

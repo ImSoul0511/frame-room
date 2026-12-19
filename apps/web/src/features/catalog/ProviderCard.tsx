@@ -1,8 +1,8 @@
-import { coverAspectRatio, coverFrameStyle } from './cover-frame';
+import { coverFrameStyle } from './cover-frame';
 import { authorPhotos } from './photo-links';
 import { UserAvatar } from '../../components/UserAvatar';
 import { useVisible } from './use-visible';
-import { useState, type CSSProperties } from 'react';
+import { useState } from 'react';
 import { Popover } from '@astryxdesign/core/Popover';
 import { MediaCard } from './MediaCard';
 import { profileImageUrl } from '../../lib/api';
@@ -41,20 +41,11 @@ export function ProviderCard({
   const portfolios = detail.data?.portfolios ?? [];
   const featured = portfolios.find((portfolio) => portfolio.coverUrl) ?? portfolios[0];
   const [failedCover, setFailedCover] = useState<string>();
-  const [legacyCoverUrl, setLegacyCoverUrl] = useState<string>();
   const coverPath = provider.coverPath ?? detail.data?.coverPath;
   const albumCover = provider.coverUrl ?? featured?.coverUrl;
   const coverUrl = profileImageUrl('profile-covers', coverPath);
   const profileCover = coverUrl && coverUrl !== failedCover ? coverUrl : undefined;
-  const legacyCover = inlineProfile && profileCover && profileCover === legacyCoverUrl;
-  const coverStyle = inlineProfile
-    ? ({
-        ...coverFrameStyle,
-        ...(legacyCover && { '--directory-cover-image': `url(${JSON.stringify(profileCover)})` }),
-      } as CSSProperties)
-    : profileCover
-      ? coverFrameStyle
-      : undefined;
+  const coverStyle = inlineProfile || profileCover ? coverFrameStyle : undefined;
   const project = params.get('project');
   const userName = provider.userName ?? detail.data?.userName;
   const location = [provider.district, provider.city].filter(Boolean).join(', ');
@@ -94,16 +85,8 @@ export function ProviderCard({
       <div
         style={coverStyle}
         data-custom-cover={Boolean(profileCover)}
-        data-legacy-cover={legacyCover ? true : undefined}
         className="directory-featured"
         aria-label={t.curation.recentWork}
-        onLoadCapture={(event) => {
-          if (!inlineProfile || !profileCover || !(event.target instanceof HTMLImageElement))
-            return;
-          const { naturalWidth, naturalHeight } = event.target;
-          if (Math.abs(naturalWidth - naturalHeight * coverAspectRatio) > 1)
-            setLegacyCoverUrl(profileCover);
-        }}
       >
         {profileCover || albumCover ? (
           <MediaCard

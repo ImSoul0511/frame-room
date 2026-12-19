@@ -65,19 +65,21 @@ export function PortfolioPhotoCarousel({
           if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 2) move(dx < 0 ? 1 : -1);
         }}
       >
-        <button
-          type="button"
-          className="album-photo-edit"
-          onClick={() => onOpen(index)}
-          aria-label={t.portfolio.editPhoto + ': ' + t.profileUi.photo + ' ' + (index + 1)}
-        >
-          <img
-            key={photo.id}
-            src={photo.url}
-            alt={photo.caption || t.profileUi.photo + ' ' + (index + 1)}
-          />
-        </button>
-        <ExpandPhoto onClick={() => onExpand(index)} caption={photo.caption} />
+        <div className="album-photo-frame">
+          <button
+            type="button"
+            className="album-photo-edit"
+            onClick={() => onOpen(index)}
+            aria-label={t.portfolio.editPhoto + ': ' + t.profileUi.photo + ' ' + (index + 1)}
+          >
+            <img
+              key={photo.id}
+              src={photo.url}
+              alt={photo.caption || t.profileUi.photo + ' ' + (index + 1)}
+            />
+          </button>
+          <ExpandPhoto onClick={() => onExpand(index)} caption={photo.caption} />
+        </div>
       </div>
       <div className="album-photo-navigation">
         <button

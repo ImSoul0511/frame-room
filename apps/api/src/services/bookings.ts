@@ -72,13 +72,6 @@ export async function createBooking(
           `select s.* from services s where id=$1 and is_active and deleted_at is null and private.provider_visible(photographer_id,studio_id) for share`,
           [input.serviceId],
         );
-  if (s.photographerId) {
-    const confirmed = await tx.optional(
-      "select id from bookings where project_id=$1 and status='confirmed' and photographer_id is distinct from $2 limit 1",
-      [p.id, s.photographerId],
-    );
-    requireCondition(!confirmed, 409, 'roster_ineligible');
-  }
   const own = await tx.one<{ own: boolean }>('select private.owns_provider($1,$2) as own', [
     s.photographerId,
     s.studioId,
@@ -234,26 +227,16 @@ export async function transition(
   id: string,
   input: z.infer<typeof transitionInputSchema>,
 ) {
-  if (input.to === 'proofing' || input.to === 'delivered') {
+  if (['in_progress', 'proofing', 'delivered'].includes(input.to)) {
     const current = await booking(tx, id, true);
-    if (current.studioId) {
-      await providerSide(tx, id);
-      await tx.execute(
-        `insert into booking_attendance(booking_id,photographer_id)
-         select $1,t.photographer_id from booking_team t
-         where t.booking_id=$1 and not exists
-           (select 1 from booking_attendance a where a.booking_id=$1)
-         on conflict do nothing`,
+    await providerSide(tx, id);
+    requireCondition(Date.parse(current.scheduledStart) <= Date.now(), 422, 'submission_too_early');
+    if (current.studioId && input.to !== 'in_progress') {
+      const present = await tx.optional(
+        'select 1 from booking_attendance where booking_id=$1 limit 1',
         [id],
       );
-      if (current.assignedPhotographerId)
-        await tx.execute(
-          `insert into booking_attendance(booking_id,photographer_id)
-           select $1,$2 where not exists
-             (select 1 from booking_attendance where booking_id=$1)
-           on conflict do nothing`,
-          [id, current.assignedPhotographerId],
-        );
+      requireCondition(present, 422, 'attendance_required');
     }
   }
   return tx.one<Booking>('select * from public.frameroom_transition($1,$2,$3,$4,$5,$6,$7,$8)', [
@@ -373,8 +356,8 @@ export async function assignPhotographer(
   await manageProvider(tx, null, b.studioId);
   const eligible = await tx.optional(
     `select p.id from studio_members m join photographers p on p.user_id=m.user_id
-     where m.studio_id=$1 and p.id=$2 and not p.is_hidden`,
-    [b.studioId, input.photographerId],
+     where m.studio_id=$1 and p.id=$2 and not p.is_hidden and p.user_id<>$3`,
+    [b.studioId, input.photographerId, b.clientId],
   );
   requireCondition(eligible, 422, 'invalid_assignment');
   await tx.execute('delete from booking_team where booking_id=$1 and photographer_id=$2', [
@@ -449,8 +432,8 @@ export async function availablePhotographers(
         then exists (select 1 from booking_attendance where booking_id=$1 and photographer_id=p.id)
         else exists (select 1 from booking_team where booking_id=$1 and photographer_id=p.id)
       end as is_assigned
-    from eligible e join photographers p on p.id=e.id order by p.display_name,p.id`,
-      [id],
+    from eligible e join photographers p on p.id=e.id where p.user_id<>$2 order by p.display_name,p.id`,
+      [id, b.clientId],
     );
   const latest =
     forAcceptance && b.status === 'pending'
@@ -470,12 +453,13 @@ export async function availablePhotographers(
       from schedule_entries e where e.photographer_id=p.id and e.booking_id is distinct from $2::uuid
         and e.during && tstzrange($3,$4,'[)')
     ) busy
-     where m.studio_id=$1 and not p.is_hidden order by p.display_name,p.id`,
+     where m.studio_id=$1 and not p.is_hidden and p.user_id<>$5 order by p.display_name,p.id`,
     [
       b.studioId,
       id,
       scope?.scheduledStart ?? b.scheduledStart,
       scope?.scheduledEnd ?? b.scheduledEnd,
+      b.clientId,
     ],
   );
 }
@@ -608,14 +592,7 @@ export async function recordAttendance(
     'invalid_assignment',
   );
   await manageProvider(tx, null, b.studioId);
-  const eligible = await tx.rows<{ id: string }>(
-    `select photographer_id as id from booking_team where booking_id=$1
-    union select jsonb_array_elements_text(details->'previousPhotographerIds')::uuid
-      from private.booking_events where booking_id=$1 and event='reassigned'
-    union select (details->>'previousPhotographerId')::uuid
-      from private.booking_events where booking_id=$1 and event='reassigned'`,
-    [id],
-  );
+  const eligible = (await availablePhotographers(tx, id, true)) as { id: string }[];
   requireCondition(
     ids.every((person) => eligible.some((record) => record.id === person)),
     422,
@@ -1065,6 +1042,12 @@ export async function workspace(
     finalSentAt: isProvider.finalSentAt,
     canManage: canManage.value,
     isClient: b.clientId === userId,
+    attendanceConfirmed:
+      b.studioId && ['in_progress', 'proofing'].includes(b.status)
+        ? Boolean(
+            await tx.optional('select 1 from booking_attendance where booking_id=$1 limit 1', [id]),
+          )
+        : undefined,
     briefs: await tx.rows(
       `select v.*, (select p.display_name from profiles p where p.id=v.created_by) as author_name, case when $2::boolean then (
          select e.details->>'reason' from private.booking_events e
@@ -1075,6 +1058,15 @@ export async function workspace(
        from brief_versions v where v.booking_id=$1 order by v.version desc`,
       [id, b.clientId === userId || canManage.value],
     ),
+    incident:
+      (await tx.optional(
+        `select r.id is null as open, r.details->>'reason' as decision
+      from private.booking_events e left join private.booking_events r on r.booking_id=e.booking_id
+        and r.event='issue_resolved' and r.details->>'issueId'=e.id::text
+      where e.booking_id=$1 and e.actor_id=$2 and e.event='issue_opened'
+      order by e.created_at desc,e.id desc limit 1`,
+        [id, userId],
+      )) ?? null,
     cancellation:
       b.status === 'confirmed' && Date.parse(b.scheduledStart) > Date.now()
         ? ((await tx.optional(

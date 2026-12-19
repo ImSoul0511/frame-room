@@ -112,12 +112,6 @@ export function BookingProgress({ workspace: w, now }: { workspace: Workspace; n
           {index + 1} / {stages.length} · {l[current]}
         </span>
       </header>
-      <progress
-        className="shoot-track"
-        aria-label={t.site.steps}
-        max={stages.length}
-        value={index + 1}
-      />
       <ol data-count={stages.length}>
         {stages.map((stage, i) => (
           <li

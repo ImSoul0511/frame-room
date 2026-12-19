@@ -13,6 +13,7 @@ import { ScrollHeader } from './ScrollHeader';
 import { ChatLauncher } from '../features/messaging/ChatLauncher';
 import { MessagingRealtime } from '../features/messaging/MessagingRealtime';
 import { DetailBack, PageFooter, ScrollToTop } from './PageNavigation';
+import { LoadingState } from './ui';
 
 const positions = new Map<string, number>();
 export function AppLayout() {
@@ -138,13 +139,7 @@ export function AppLayout() {
         )}
         <main id="main" className="main-content">
           {!studioId && <DetailBack />}
-          <Suspense
-            fallback={
-              <p className="loading" role="status">
-                {t.pending}
-              </p>
-            }
-          >
+          <Suspense fallback={<LoadingState />}>
             <Outlet />
           </Suspense>
         </main>

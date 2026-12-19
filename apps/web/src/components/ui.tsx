@@ -332,6 +332,41 @@ export function Feedback({ error, success }: { error?: Error | null; success?: s
     );
   return null;
 }
+export function LoadingState({ label }: { label?: string }) {
+  const t = useStrings();
+  return (
+    <div className="loading" role="status" aria-live="polite">
+      <span className="loading-spinner" aria-hidden="true" />
+      <span>{label ?? t.pending}</span>
+    </div>
+  );
+}
+export function PageLoading({ label }: { label?: string }) {
+  const t = useStrings();
+  return (
+    <div className="app-layout">
+      <div className="app-body workspace-loading" role="status" aria-live="polite" aria-busy="true">
+        <div className="workspace-loading-bar" aria-hidden="true">
+          <span className="skeleton-pill skeleton-brand" />
+          <div className="workspace-loading-actions">
+            <span className="skeleton-pill skeleton-circle" />
+            <span className="skeleton-pill skeleton-sm" />
+          </div>
+        </div>
+        <div className="workspace-loading-nav" aria-hidden="true">
+          <span className="skeleton-pill skeleton-sm" />
+          <span className="skeleton-pill skeleton-sm" />
+          <span className="skeleton-pill skeleton-sm" />
+          <span className="skeleton-pill skeleton-sm" />
+        </div>
+        <div className="workspace-loading-content">
+          <span className="loading-spinner" aria-hidden="true" />
+          <span className="muted">{label ?? t.pending}</span>
+        </div>
+      </div>
+    </div>
+  );
+}
 export function QueryState({
   query,
   empty = false,
@@ -344,12 +379,7 @@ export function QueryState({
   const t = useStrings();
   if (isUnauthorized(query.error)) return <SessionExpired />;
   if (query.isPending && query.fetchStatus === 'idle') return null;
-  if (query.isPending)
-    return (
-      <div className="loading" role="status">
-        {t.pending}
-      </div>
-    );
+  if (query.isPending) return <LoadingState />;
   if (query.error)
     return (
       <div className="notice error" role="alert">

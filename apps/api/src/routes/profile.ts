@@ -1,4 +1,9 @@
-import { photographerInputSchema, profileInputSchema, profileSchema } from '@frameroom/shared';
+import {
+  onboardingInputSchema,
+  photographerInputSchema,
+  profileInputSchema,
+  profileSchema,
+} from '@frameroom/shared';
 import { z } from 'zod';
 
 import { defineRoute, Respond, validateResponse, type ApiModule } from '../plugins/route.js';
@@ -93,6 +98,23 @@ export const profileModule: ApiModule = {
         const { profile, created } = cloud
           ? await cloud.createProfile(actor.id, body)
           : await transaction((tx) => profiles.createOwnProfile(tx, actor.id, body));
+        return created ? profile : new Respond(200, profile);
+      },
+    });
+
+    defineRoute(app, deps, {
+      method: 'POST',
+      url: '/v1/me/onboarding',
+      summary: 'Complete first-time onboarding with chosen role and basic details.',
+      access: 'verified',
+      body: onboardingInputSchema,
+      response: profileSchema,
+      successStatuses: [200],
+      errors: [409],
+      handler: async ({ actor, body, transaction }) => {
+        const { profile, created } = cloud
+          ? await cloud.completeOnboarding(actor.id, body)
+          : await transaction((tx) => profiles.completeOnboarding(tx, actor.id, body));
         return created ? profile : new Respond(200, profile);
       },
     });

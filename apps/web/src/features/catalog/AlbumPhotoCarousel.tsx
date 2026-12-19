@@ -133,41 +133,43 @@ export function AlbumPhotoCarousel({
     >
       <div className="album-photo-stage">
         {active.src ? (
-          <button
-            type="button"
-            className="album-photo-edit"
-            disabled={pending}
-            aria-label={t.portfolio.editSelection + ': ' + currentPhoto}
-            onClick={() => {
-              setEditingId(active.id);
-              selection.setSelectedId(active.approved ? undefined : active.id);
-            }}
-          >
-            <img key={active.id} src={active.src} alt={currentPhoto} />
-          </button>
+          <div className="album-photo-frame">
+            <button
+              type="button"
+              className="album-photo-edit"
+              disabled={pending}
+              aria-label={t.portfolio.editSelection + ': ' + currentPhoto}
+              onClick={() => {
+                setEditingId(active.id);
+                selection.setSelectedId(active.approved ? undefined : active.id);
+              }}
+            >
+              <img key={active.id} src={active.src} alt={currentPhoto} />
+            </button>
+            <button
+              type="button"
+              className="album-photo-remove"
+              disabled={pending}
+              aria-label={t.site.removeFile + ': ' + currentPhoto}
+              onClick={remove}
+            >
+              <svg
+                viewBox="0 0 24 24"
+                width="18"
+                height="18"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                aria-hidden="true"
+              >
+                <path d="m6 6 12 12M18 6 6 18" />
+              </svg>
+            </button>
+          </div>
         ) : remote ? (
           <QueryState query={remote} />
         ) : null}
-        <button
-          type="button"
-          className="album-photo-remove"
-          disabled={pending}
-          aria-label={t.site.removeFile + ': ' + currentPhoto}
-          onClick={remove}
-        >
-          <svg
-            viewBox="0 0 24 24"
-            width="18"
-            height="18"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            aria-hidden="true"
-          >
-            <path d="m6 6 12 12M18 6 6 18" />
-          </svg>
-        </button>
       </div>
       <div className="album-photo-navigation">
         <button
